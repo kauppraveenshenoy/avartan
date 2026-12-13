@@ -1108,8 +1108,8 @@
               <strong>${esc(club.location)}</strong> · Srinivas Institute of Technology, Valachil, Mangaluru
             </div>
             <div class="feed-item">
-              <div style="font-size:0.75rem;text-transform:uppercase;color:var(--ink-subtle);font-weight:700;">Faculty Coordinator &amp; Department Head</div>
-              <strong>${esc(facultyLead ? facultyLead.full_name : "Department Faculty Coordinator")}</strong> · HOD: <strong>Dr. Praveen Shenoy</strong>
+              <div style="font-size:0.75rem;text-transform:uppercase;color:var(--ink-subtle);font-weight:700;">Faculty Coordinator &amp; Head of Department</div>
+              <strong>${esc(facultyLead ? facultyLead.full_name : "Dr. Praveen Shenoy")}</strong> — Professor, HOD &amp; Sole Faculty Coordinator
             </div>
             <div class="feed-item">
               <div style="font-size:0.75rem;text-transform:uppercase;color:var(--ink-subtle);font-weight:700;">Selective Induction Status</div>

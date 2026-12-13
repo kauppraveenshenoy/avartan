@@ -462,32 +462,17 @@ def seed_data(conn: sqlite3.Connection) -> None:
         clubs,
     )
 
-    # 2. Users (with recruiter headlines, skills, LinkedIn, Instagram & GitHub)
+    # 2. Users (default trial password: "avartan2026" for all seeded trial accounts)
+    # Sole Faculty Coordinator & HOD: Dr. Praveen Shenoy (no other faculty names included)
     demo_pw = hash_password("avartan2026")
     users = [
         (
             "hod.aero@sitmng.ac.in", "FAC-AERO-01", "Dr. Praveen Shenoy", demo_pw, "hod", None,
-            "Aeronautical Engineering", "Professor & Head of Department",
-            "Head of Department · Aeronautical Engineering, SIT Mangaluru",
+            "Aeronautical Engineering", "Professor, HOD & Faculty Coordinator",
+            "Head of Department & Sole Faculty Coordinator · Aeronautical Engineering, SIT Mangaluru",
             "Aerodynamics, UAV Systems, Space Propulsion Mentorship, Academic Leadership",
-            "Head of the Department of Aeronautical Engineering at Srinivas Institute of Technology, Mangaluru—guiding SAOSC, Srinivas Lakshya Innovation Centre, and Aero Parallax.",
+            "Head of the Department of Aeronautical Engineering and Faculty Coordinator at Srinivas Institute of Technology, Mangaluru—guiding SAOSC, Srinivas Lakshya Innovation Centre, and Aero Parallax.",
             "", "https://linkedin.com/in/dr-praveen-shenoy-sit", "https://instagram.com/sit_aero_mangaluru", "", 1, ts(-180)
-        ),
-        (
-            "raghavendra.aero@sitmng.ac.in", "FAC-AERO-04", "Prof. Raghavendra Rao", demo_pw, "faculty", None,
-            "Aeronautical Engineering", "Faculty Coordinator — Lakshya",
-            "Assistant Professor · Propulsion & Experimental Rocketry",
-            "Solid Rocket Motors, Static-Fire Safety, Nozzle Design, CubeSat Guidance",
-            "Faculty mentor overseeing propulsion safety protocols and student rocketry campaigns at Srinivas Lakshya Innovation Centre.",
-            "", "https://linkedin.com/in/raghavendra-rao-aero", "", "", 1, ts(-170)
-        ),
-        (
-            "shruthi.aero@sitmng.ac.in", "FAC-AERO-07", "Prof. Shruthi Kulkarni", demo_pw, "faculty", None,
-            "Aeronautical Engineering", "Faculty Coordinator — SAOSC & Parallax",
-            "Assistant Professor · Autonomous UAVs & XR Visualization",
-            "Flight Control, ArduPilot, Aircraft Structures, AR/VR Pedagogy",
-            "Faculty coordinator guiding student teams in open-source drones, RC workshops, and immersive aeronautical modules.",
-            "", "https://linkedin.com/in/shruthi-kulkarni-aero", "", "", 1, ts(-160)
         ),
         (
             "karthik.saosc@sitmng.ac.in", "4SN23AE014", "Karthik Nayak", demo_pw, "student", 2027,
@@ -584,11 +569,11 @@ def seed_data(conn: sqlite3.Connection) -> None:
 
     uid = {row["email"]: row["id"] for row in conn.execute("SELECT id, email FROM users").fetchall()}
 
-    # 3. Curated Club Memberships
+    # 3. Curated Club Memberships (Dr. Praveen Shenoy is sole Faculty Coordinator across all 3 clubs)
     memberships = [
-        (uid["shruthi.aero@sitmng.ac.in"], "saosc", "faculty_coordinator", "active", ts(-160)),
-        (uid["shruthi.aero@sitmng.ac.in"], "parallax", "faculty_coordinator", "active", ts(-160)),
-        (uid["raghavendra.aero@sitmng.ac.in"], "lakshya", "faculty_coordinator", "active", ts(-170)),
+        (uid["hod.aero@sitmng.ac.in"], "saosc", "faculty_coordinator", "active", ts(-180)),
+        (uid["hod.aero@sitmng.ac.in"], "lakshya", "faculty_coordinator", "active", ts(-180)),
+        (uid["hod.aero@sitmng.ac.in"], "parallax", "faculty_coordinator", "active", ts(-180)),
         (uid["karthik.saosc@sitmng.ac.in"], "saosc", "club_lead", "active", ts(-120)),
         (uid["nikhil.grad@sitmng.ac.in"], "saosc", "custodian", "active", ts(-300)),
         (uid["shreya.saosc@sitmng.ac.in"], "saosc", "member", "active", ts(-85)),
@@ -724,9 +709,9 @@ def seed_data(conn: sqlite3.Connection) -> None:
         (item_id["SAOSC-ACT-07"], "saosc", "issue", "SN-EMAX-25-001, SN-EMAX-25-002", "Nikhil Hegde", "4SN22AE021", "nikhil.grad@sitmng.ac.in", 1, 2, "Thrust Bench Characterization for Inter-College Race", uid["karthik.saosc@sitmng.ac.in"], ts(-4), dstr(3), "issued", None, None, None, "All 8 bullet connectors checked."),
         (item_id["SAOSC-SRV-11"], "saosc", "issue", "SN-MG99-25-001, SN-MG99-25-002", "Karthik Nayak", "4SN23AE014", "karthik.saosc@sitmng.ac.in", 1, 2, "Zephyr-FW Aileron Hinge Upgrade", uid["nikhil.grad@sitmng.ac.in"], ts(-2), dstr(5), "issued", None, None, None, "Horns and screws included."),
         (item_id["SAOSC-TX-02"], "saosc", "issue", "SN-TX16-25-001", "Karthik Nayak", "4SN23AE014", "karthik.saosc@sitmng.ac.in", 1, 1, "Weekend Field Flight Training — SIT Ground", uid["nikhil.grad@sitmng.ac.in"], ts(-1), dstr(2), "issued", None, None, None, "Battery charged to 8.2V."),
-        (item_id["LAK-DAQ-01"], "lakshya", "issue", "SN-LDAQ-25-001", "Ananya Shetty", "4SN23AE007", "ananya.lakshya@sitmng.ac.in", 1, 1, "Lakshya-SR2 Static Thrust Stand Calibration", uid["raghavendra.aero@sitmng.ac.in"], ts(-2), dstr(5), "issued", None, None, None, "Faculty signed off calibration run."),
+        (item_id["LAK-DAQ-01"], "lakshya", "issue", "SN-LDAQ-25-001", "Ananya Shetty", "4SN23AE007", "ananya.lakshya@sitmng.ac.in", 1, 1, "Lakshya-SR2 Static Thrust Stand Calibration", uid["hod.aero@sitmng.ac.in"], ts(-2), dstr(5), "issued", None, None, None, "Faculty signed off calibration run."),
         (item_id["LAK-FIL-05"], "lakshya", "consume", "LOT-CFP-25-001..003", "Ananya Shetty", "4SN23AE007", "ananya.lakshya@sitmng.ac.in", 1, 3, "Printed Ogive Nose Cones & Fin Cans for SR2", uid["ananya.lakshya@sitmng.ac.in"], ts(-6), None, "consumed", ts(-6), uid["ananya.lakshya@sitmng.ac.in"], "Good", "3 spools logged against Mission LAK-SR2."),
-        (item_id["LAK-PRG-02"], "lakshya", "consume", "LOT-KNS-25-001..002", "Ananya Shetty", "4SN23AE007", "ananya.lakshya@sitmng.ac.in", 1, 2, "Supervised Static-Fire Test #04 (Cleared by Faculty)", uid["raghavendra.aero@sitmng.ac.in"], ts(-10), None, "consumed", ts(-10), uid["raghavendra.aero@sitmng.ac.in"], "Good", "Supervised burn completed safely; thrust curve archived."),
+        (item_id["LAK-PRG-02"], "lakshya", "consume", "LOT-KNS-25-001..002", "Ananya Shetty", "4SN23AE007", "ananya.lakshya@sitmng.ac.in", 1, 2, "Supervised Static-Fire Test #04 (Cleared by Faculty)", uid["hod.aero@sitmng.ac.in"], ts(-10), None, "consumed", ts(-10), uid["hod.aero@sitmng.ac.in"], "Good", "Supervised burn completed safely; thrust curve archived."),
     ]
     conn.executemany(
         """
@@ -805,15 +790,15 @@ def seed_data(conn: sqlite3.Connection) -> None:
     # 8. Verified Member Contributions (Recruiter Portfolio Ecosystem — Requirement 4!)
     contributions_data = [
         (uid["karthik.saosc@sitmng.ac.in"], "saosc", "Competition Award", "Garuda-X4 Autonomous Drone — 2nd Place (Coastal Karnataka Challenge)", "Team Captain & Flight-Stack Integrator", "2nd Place · 18 Colleges", "Architected Pixhawk 6C + ArduPilot 4.5 + TFmini-S LiDAR GPS-denied autonomous indoor navigation and precision payload drop.", "Nov 2026", "Dr. Praveen Shenoy, HOD — Aeronautical Engg.", ts(-12)),
-        (uid["karthik.saosc@sitmng.ac.in"], "saosc", "Hardware Stewardship", "Digitized SAOSC Serialized Sensor & Actuator Inventory", "Lead Lab Custodian", "55+ Assets Tracked", "Cataloged and serialized all flight controllers, IMUs, GPS modules, servos, and BLDC motors with QR shelf stickers and audit logs.", "Oct 2026", "Prof. Shruthi Kulkarni, Faculty Coordinator", ts(-30)),
-        (uid["karthik.saosc@sitmng.ac.in"], "saosc", "Workshop Conducted", "Hands-On RC Trainer & Mission Planner Student Camp", "Lead Instructor", "24 Juniors Trained", "Delivered practical sessions on PID loop tuning, failsafe configuration, and buddy-box flight testing.", "Sep 2026", "Dr. Praveen Shenoy, HOD — Aeronautical Engg.", ts(-45)),
-        (uid["nikhil.grad@sitmng.ac.in"], "saosc", "Project Lead", "Zephyr-FW 1.4m Fixed-Wing Open-Source Trainer Airframe", "Aerodynamics & Structures Lead", "41 Successful Flights", "Designed cambered foam-composite wing geometry in XFLR5 and built modular servo/Pitot mount for inter-college pilot training.", "Aug 2026", "Dr. Praveen Shenoy, HOD — Aeronautical Engg.", ts(-60)),
-        (uid["shreya.saosc@sitmng.ac.in"], "saosc", "Project Lead", "Redundant Avionics Power Harness & Pitot Calibration Bench", "Avionics & Telemetry Engineer", "Zero In-Flight Power Faults", "Engineered vibration-damped Pixhawk power distribution and differential airspeed calibration protocol for fixed-wing UAVs.", "Nov 2026", "Prof. Shruthi Kulkarni, Faculty Coordinator", ts(-20)),
-        (uid["ananya.lakshya@sitmng.ac.in"], "lakshya", "Research & Testing", "Lakshya-SR2 3D-Printed Sounding Rocket Static-Fire Campaign", "Mission Lead & DAQ Architect", "142 N Peak Thrust · 2.4s Burn", "Led 4 faculty-supervised static-fire trials with a 1000Hz HX711 50kg load-cell thrust stand and zero nozzle erosion.", "Nov 2026", "Prof. Raghavendra Rao, Faculty Coordinator", ts(-8)),
-        (uid["ananya.lakshya@sitmng.ac.in"], "lakshya", "Competition Award", "SIT-CanSat Mark III — National Top 5 Finalist", "Telemetry & Recovery Lead", "98.6% LoRa Packet Lock @ 1.8km", "Integrated BMP388 + IMU flight telemetry and dual-stage autogyro deceleration assembly.", "Oct 2026", "Dr. Praveen Shenoy, HOD — Aeronautical Engg.", ts(-38)),
-        (uid["aditya.lakshya@sitmng.ac.in"], "lakshya", "Project Lead", "1U CubeSat Structural Bus & CF-PETG Rocket Fin Can Fabrication", "Structures & Additive Lead", "Mass < 1.15 kg · 3D-Printed", "Engineered modular aluminum/CF-PETG 1U satellite rails and printed aerodynamic ogive nose cones for Lakshya-SR2.", "Oct 2026", "Prof. Raghavendra Rao, Faculty Coordinator", ts(-25)),
-        (uid["rohan.parallax@sitmng.ac.in"], "parallax", "Project Lead", "Interactive VR High-Bypass Turbofan Engine Disassembly", "Lead XR Developer (Unity / WebXR)", "60+ Students Trained in Lab", "Created a real-time 90Hz Meta Quest 3 and browser-accessible cutaway turbine module integrated into 5th-Sem Propulsion Lab.", "Dec 2026", "Dr. Praveen Shenoy, HOD — Aeronautical Engg.", ts(-5)),
-        (uid["rohan.parallax@sitmng.ac.in"], "parallax", "Workshop Conducted", "Aero Parallax WebXR & CAD Optimization Bootcamp", "Workshop Lead", "62 Attendees", "Trained aeronautical students on optimizing SolidWorks/Blender aerospace meshes for smooth VR/AR experiences.", "Nov 2026", "Prof. Shruthi Kulkarni, Faculty Coordinator", ts(-15)),
+        (uid["karthik.saosc@sitmng.ac.in"], "saosc", "Hardware Stewardship", "Digitized SAOSC Serialized Sensor & Actuator Inventory", "Lead Lab Custodian", "55+ Assets Tracked", "Cataloged and serialized all flight controllers, IMUs, GPS modules, servos, and BLDC motors with QR shelf stickers and audit logs.", "Oct 2026", "Dr. Praveen Shenoy, HOD & Faculty Coordinator", ts(-30)),
+        (uid["karthik.saosc@sitmng.ac.in"], "saosc", "Workshop Conducted", "Hands-On RC Trainer & Mission Planner Student Camp", "Lead Instructor", "24 Juniors Trained", "Delivered practical sessions on PID loop tuning, failsafe configuration, and buddy-box flight testing.", "Sep 2026", "Dr. Praveen Shenoy, HOD & Faculty Coordinator", ts(-45)),
+        (uid["nikhil.grad@sitmng.ac.in"], "saosc", "Project Lead", "Zephyr-FW 1.4m Fixed-Wing Open-Source Trainer Airframe", "Aerodynamics & Structures Lead", "41 Successful Flights", "Designed cambered foam-composite wing geometry in XFLR5 and built modular servo/Pitot mount for inter-college pilot training.", "Aug 2026", "Dr. Praveen Shenoy, HOD & Faculty Coordinator", ts(-60)),
+        (uid["shreya.saosc@sitmng.ac.in"], "saosc", "Project Lead", "Redundant Avionics Power Harness & Pitot Calibration Bench", "Avionics & Telemetry Engineer", "Zero In-Flight Power Faults", "Engineered vibration-damped Pixhawk power distribution and differential airspeed calibration protocol for fixed-wing UAVs.", "Nov 2026", "Dr. Praveen Shenoy, HOD & Faculty Coordinator", ts(-20)),
+        (uid["ananya.lakshya@sitmng.ac.in"], "lakshya", "Research & Testing", "Lakshya-SR2 3D-Printed Sounding Rocket Static-Fire Campaign", "Mission Lead & DAQ Architect", "142 N Peak Thrust · 2.4s Burn", "Led 4 faculty-supervised static-fire trials with a 1000Hz HX711 50kg load-cell thrust stand and zero nozzle erosion.", "Nov 2026", "Dr. Praveen Shenoy, HOD & Faculty Coordinator", ts(-8)),
+        (uid["ananya.lakshya@sitmng.ac.in"], "lakshya", "Competition Award", "SIT-CanSat Mark III — National Top 5 Finalist", "Telemetry & Recovery Lead", "98.6% LoRa Packet Lock @ 1.8km", "Integrated BMP388 + IMU flight telemetry and dual-stage autogyro deceleration assembly.", "Oct 2026", "Dr. Praveen Shenoy, HOD & Faculty Coordinator", ts(-38)),
+        (uid["aditya.lakshya@sitmng.ac.in"], "lakshya", "Project Lead", "1U CubeSat Structural Bus & CF-PETG Rocket Fin Can Fabrication", "Structures & Additive Lead", "Mass < 1.15 kg · 3D-Printed", "Engineered modular aluminum/CF-PETG 1U satellite rails and printed aerodynamic ogive nose cones for Lakshya-SR2.", "Oct 2026", "Dr. Praveen Shenoy, HOD & Faculty Coordinator", ts(-25)),
+        (uid["rohan.parallax@sitmng.ac.in"], "parallax", "Project Lead", "Interactive VR High-Bypass Turbofan Engine Disassembly", "Lead XR Developer (Unity / WebXR)", "60+ Students Trained in Lab", "Created a real-time 90Hz Meta Quest 3 and browser-accessible cutaway turbine module integrated into 5th-Sem Propulsion Lab.", "Dec 2026", "Dr. Praveen Shenoy, HOD & Faculty Coordinator", ts(-5)),
+        (uid["rohan.parallax@sitmng.ac.in"], "parallax", "Workshop Conducted", "Aero Parallax WebXR & CAD Optimization Bootcamp", "Workshop Lead", "62 Attendees", "Trained aeronautical students on optimizing SolidWorks/Blender aerospace meshes for smooth VR/AR experiences.", "Nov 2026", "Dr. Praveen Shenoy, HOD & Faculty Coordinator", ts(-15)),
         (uid["deepak.alumni@aerospace.in"], "lakshya", "Alumni Mentorship", "Pre-Launch Flight Readiness Review (FRR) — SIT-CanSat Mark II", "Alumni Chief Mentor (Non-Monetary)", "Successful 650m Apogee Recovery", "Volunteered a 3-hour NASA-style technical design review catching a critical parachute reefing snag before competition.", "Oct 2026", "Dr. Praveen Shenoy, HOD — Aeronautical Engg.", ts(-45)),
         (uid["sanjana.alumni@uavtech.in"], "saosc", "Alumni Mentorship", "DGCA-Compliant Autonomous UAV Redundancy Tech Talk", "Alumni Guest Speaker (Non-Monetary)", "54 Students Attended", "Shared industrial GNC redundancy practices adopted by 3 undergraduate drone capstone projects.", "Nov 2026", "Dr. Praveen Shenoy, HOD — Aeronautical Engg.", ts(-30)),
     ]
@@ -926,7 +911,7 @@ def seed_data(conn: sqlite3.Connection) -> None:
 
     clearances = [
         ("LAK-SR2", "Static-Fire Test #05 — Nozzle Convergence Verification", "Solid KNSB Educational Batch (85g)", "Ananya Shetty", "4SN23AE007", "30m blast perimeter, remote electric ignition interlock, CO2 extinguisher staged, safety goggles & Nomex gloves verified.", "pending", None, "", ts(-1)),
-        ("LAK-SR2", "Static-Fire Test #04 — Baseline Thrust Curve", "Solid KNSB Educational Batch (75g)", "Ananya Shetty", "4SN23AE007", "Faculty supervisor present on site, load cell zeroed, wind < 8 knots, remote trigger tested.", "approved", uid["raghavendra.aero@sitmng.ac.in"], "Approved and supervised on SIT Test Pad.", ts(-11)),
+        ("LAK-SR2", "Static-Fire Test #04 — Baseline Thrust Curve", "Solid KNSB Educational Batch (75g)", "Ananya Shetty", "4SN23AE007", "Faculty supervisor present on site, load cell zeroed, wind < 8 knots, remote trigger tested.", "approved", uid["hod.aero@sitmng.ac.in"], "Approved and supervised on SIT Test Pad.", ts(-11)),
     ]
     conn.executemany(
         "INSERT INTO lakshya_safety_clearances (mission_code, activity_title, propellant_class, submitted_by_name, submitted_by_usn, checklist_summary, status, approved_by, decision_note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",

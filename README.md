@@ -47,15 +47,20 @@ python3 server.py
 
 Open **`http://localhost:8080`** in your browser (or visit `http://saosc.localhost:8080`, `http://lakshya.localhost:8080`, `http://parallax.localhost:8080` directly).
 
-### Demo Accounts (Password: `avartan2026`)
-Use **Sign In / Role Preview** in the top bar for instant 1-click switching across roles:
-- **Dr. Praveen Shenoy** (`hod.aero@sitmng.ac.in`) — HOD / Super Admin across all 3 clubs
-- **Prof. Raghavendra Rao** (`raghavendra.aero@sitmng.ac.in`) — Faculty Coordinator (Lakshya safety & alumni approvals)
-- **Karthik Nayak** (`karthik.saosc@sitmng.ac.in` / `4SN23AE014`) — SAOSC Lead & Lab Custodian
-- **Ananya Shetty** (`ananya.lakshya@sitmng.ac.in` / `4SN23AE007`) — Lakshya Lead & Custodian
-- **Rohan Kulal** (`rohan.parallax@sitmng.ac.in` / `4SN24AE029`) — Aero Parallax XR Lead
-- **Meghana Bhat** (`meghana.student@sitmng.ac.in` / `4SN24AE018`) — General Aeronautical Student (Non-Member)
-- **Deepak M. K.** (`deepak.alumni@aerospace.in`) — Verified SIT Alumnus
+### Trial Accounts (Password for all: `avartan2026`)
+Sign in using either **Email** or **USN / Faculty ID** (or use **Sign In / Role Preview** in the top bar):
+
+| Account Type | Name | Email | USN / ID | Access Scope |
+| :--- | :--- | :--- | :--- | :--- |
+| **Faculty / HOD (Sole Coordinator)** | **Dr. Praveen Shenoy** | `hod.aero@sitmng.ac.in` | `FAC-AERO-01` | Sole Faculty Coordinator & HOD across SAOSC, Lakshya & Aero Parallax; unlocks all Lab Vaults, approves safety & alumni sessions, runs Batch Handover & No-Dues |
+| **Student — SAOSC Lead** | Karthik Nayak | `karthik.saosc@sitmng.ac.in` | `4SN23AE014` | Unlocks SAOSC Lab Vault, issues/returns serialized sensors, logs verified contributions |
+| **Student — SAOSC Member** | Shreya Poojary | `shreya.saosc@sitmng.ac.in` | `4SN24AE032` | Unlocks SAOSC Lab Vault (member view), publishes flyers/photos; Parallax member |
+| **Student — Lakshya Lead** | Ananya Shetty | `ananya.lakshya@sitmng.ac.in` | `4SN23AE007` | Unlocks Lakshya Lab Vault, manages 3D print queue, submits static-fire safety checklists |
+| **Student — Lakshya Member** | Aditya Kini | `aditya.lakshya@sitmng.ac.in` | `4SN24AE004` | Unlocks Lakshya Lab Vault (member view), submits 3D print jobs & flyers |
+| **Student — Parallax Lead** | Rohan Kulal | `rohan.parallax@sitmng.ac.in` | `4SN24AE029` | Manages Aero Parallax XR inventory, books VR headsets & GPU workstations |
+| **Student — Graduating Senior** | Nikhil Hegde | `nikhil.grad@sitmng.ac.in` | `4SN22AE021` | Outgoing Batch 2026 SAOSC custodian (great for testing Annual Batch Handover) |
+| **Student — General (Non-Member)** | Meghana Bhat | `meghana.student@sitmng.ac.in` | `4SN24AE018` | Non-member student (Vault locked; can apply to join clubs & RSVP to workshops) |
+| **Verified Alumni (₹0 Knowledge)** | Deepak M. K. | `deepak.alumni@aerospace.in` | `4SN15AE011` | Proposes non-monetary workshops/tech talks & volunteers on Lab Expertise Needs |
 
 > In production, set `DISABLE_DEMO_LOGIN=1` to disable 1-click demo role switching and require password authentication.
 

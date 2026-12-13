@@ -162,8 +162,8 @@ class AvartanPlatformTest(unittest.TestCase):
         self.assertEqual(status, 403)
         self.assertIn("Faculty Coordinator or HOD", err["error"])
 
-        # Faculty Coordinator CAN sign off and log controlled batch usage
-        faculty_cookie = self._login("raghavendra.aero@sitmng.ac.in")
+        # Sole Faculty Coordinator & HOD (Dr. Praveen Shenoy) CAN sign off and log controlled batch usage
+        faculty_cookie = self._login("hod.aero@sitmng.ac.in")
         status, ok, _ = self._req(
             "POST",
             "/api/inventory/issue",
