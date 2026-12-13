@@ -794,7 +794,7 @@ textarea {
 /* Rich Illustrated Club Cards */
 .club-card {
   padding: 0;
-  overflow: hidden;
+  overflow: visible;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -2745,5 +2745,449 @@ tbody tr:hover {
   .wm-pos-3,
   .wm-pos-4 {
     width: 300px;
+  }
+}
+
+/* ==========================================================================
+   5 Interactive Aerospace Enhancements (Hero FX, Wind Tunnel, 3D Explode,
+   Animated Mission Evolution Timeline, Hover Engineering Callout Pins)
+   ========================================================================== */
+
+/* 1. Interactive Hero Telemetry Parallax Canvas (#19) */
+.hero-fx-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* 2. Interactive Live NACA Wind-Tunnel Simulation Studio (#7 & #8) */
+.sim-studio-card {
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  border: 1px solid rgba(125, 211, 252, 0.25);
+  background: linear-gradient(145deg, #051126 0%, #0a1f42 100%);
+  color: #f8fafc;
+  box-shadow: var(--shadow-lg);
+}
+
+.sim-studio-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(290px, 0.85fr);
+}
+
+.sim-canvas-pane {
+  position: relative;
+  min-height: 350px;
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.sim-canvas-pane canvas {
+  width: 100%;
+  height: 360px;
+  display: block;
+  cursor: ns-resize;
+}
+
+.sim-controls-pane {
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  background: rgba(4, 13, 30, 0.72);
+}
+
+.sim-slider-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sim-slider-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 0.77rem;
+  color: #cbd5e1;
+}
+
+.sim-slider-head strong {
+  font-family: var(--font-mono);
+  color: #7dd3fc;
+  font-size: 0.82rem;
+}
+
+.sim-range {
+  width: 100%;
+  accent-color: #38bdf8;
+  cursor: pointer;
+}
+
+.sim-telemetry-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.sim-metric {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: var(--radius-sm);
+  padding: 9px 11px;
+}
+
+.sim-metric span {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #94a3b8;
+}
+
+.sim-metric strong {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 1.08rem;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}
+
+.sim-regime-pill {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+  border: 1px solid rgba(110, 231, 183, 0.35);
+}
+
+.sim-regime-pill.stalled {
+  background: rgba(220, 38, 38, 0.24);
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.48);
+}
+
+/* 3. Exploded-View & Subsystem Inspector Bar inside 3D Viewer (#2, #13, #20) */
+.viewer-inspector-bar {
+  padding: 14px 18px 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(5, 14, 34, 0.85);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.viewer-explode-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.viewer-explode-slider-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 240px;
+  flex: 1;
+}
+
+.viewer-subsystem-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.subsystem-pill {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #e2e8f0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 5px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.subsystem-pill:hover {
+  border-color: rgba(125, 211, 252, 0.55);
+  color: #ffffff;
+}
+
+.subsystem-pill.active {
+  background: linear-gradient(125deg, #0284c7, #7c3aed);
+  border-color: rgba(125, 211, 252, 0.7);
+  color: #ffffff;
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.35);
+}
+
+.subsystem-spec-readout {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid rgba(125, 211, 252, 0.22);
+  font-size: 0.81rem;
+  color: #cbd5e1;
+}
+
+/* 4. Animated Avartan Mission & Club Evolution Timeline (#10) */
+.timeline-stage-card {
+  background: linear-gradient(135deg, #06132b 0%, #0d2750 62%, #091d3e 100%);
+  color: #f8fafc;
+  border-radius: var(--radius-lg);
+  border: 1px solid rgba(125, 211, 252, 0.24);
+  padding: 26px 28px;
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  position: relative;
+}
+
+.timeline-top-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.timeline-curve-wrap {
+  position: relative;
+  margin: 6px 0 18px;
+}
+
+.timeline-curve-svg {
+  width: 100%;
+  height: 112px;
+  display: block;
+}
+
+.timeline-year-rail {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.timeline-node-btn {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: var(--radius-sm);
+  padding: 10px 10px;
+  text-align: left;
+  color: #cbd5e1;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.timeline-node-btn:hover {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(125, 211, 252, 0.45);
+}
+
+.timeline-node-btn.active {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: #7dd3fc;
+  color: #ffffff;
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.25);
+}
+
+.timeline-node-year {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #7dd3fc;
+  display: block;
+}
+
+.timeline-node-btn.active .timeline-node-year {
+  color: #fde68a;
+}
+
+.timeline-node-label {
+  font-size: 0.74rem;
+  font-weight: 600;
+  display: block;
+  margin-top: 2px;
+  line-height: 1.25;
+}
+
+.timeline-detail-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 0.6fr);
+  gap: 20px;
+  align-items: center;
+  padding: 18px 20px;
+  border-radius: var(--radius-md);
+  background: rgba(4, 12, 28, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+/* 5. Hover Engineering Callout Pins on Lab Showcase Imagery (#11) */
+.club-card-media {
+  overflow: visible;
+}
+
+.club-card-media-inner {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  background: #09142a;
+}
+
+.club-card-media-inner img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.club-card:hover .club-card-media-inner img {
+  transform: scale(1.04);
+}
+
+.callout-pin {
+  position: absolute;
+  z-index: 6;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  background: var(--accent);
+  box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.32), 0 4px 12px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.callout-pin::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  animation: pulseBeacon 2.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.callout-pin:hover,
+.callout-pin:focus-visible {
+  transform: scale(1.18);
+  z-index: 12;
+  outline: none;
+}
+
+.callout-pin-card {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  left: 50%;
+  transform: translateX(-50%) translateY(6px);
+  width: 196px;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  background: rgba(6, 17, 38, 0.94);
+  border: 1px solid rgba(125, 211, 252, 0.52);
+  color: #f8fafc;
+  text-align: left;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(10px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.callout-pin-card.align-left {
+  left: 0;
+  transform: translateY(6px);
+}
+
+.callout-pin-card.align-right {
+  left: auto;
+  right: 0;
+  transform: translateY(6px);
+}
+
+.callout-pin:hover .callout-pin-card,
+.callout-pin:focus-visible .callout-pin-card,
+.callout-pin.pinned .callout-pin-card {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.callout-pin:hover .callout-pin-card.align-left,
+.callout-pin:focus-visible .callout-pin-card.align-left,
+.callout-pin.pinned .callout-pin-card.align-left,
+.callout-pin:hover .callout-pin-card.align-right,
+.callout-pin:focus-visible .callout-pin-card.align-right,
+.callout-pin.pinned .callout-pin-card.align-right {
+  transform: translateY(0);
+}
+
+.callout-pin-tag {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #7dd3fc;
+  display: block;
+  margin-bottom: 2px;
+}
+
+.callout-pin-title {
+  font-family: var(--font-display);
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #ffffff;
+  display: block;
+  line-height: 1.25;
+}
+
+.callout-pin-desc {
+  font-size: 0.71rem;
+  color: #cbd5e1;
+  display: block;
+  margin-top: 3px;
+  line-height: 1.38;
+}
+
+@media (max-width: 960px) {
+  .sim-studio-grid,
+  .timeline-detail-panel {
+    grid-template-columns: 1fr;
+  }
+  .sim-canvas-pane {
+    border-right: none;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  .timeline-year-rail {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .timeline-year-rail {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

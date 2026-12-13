@@ -19,6 +19,30 @@
     parallax: "/static/images/club-parallax.jpg",
   };
 
+  const CLUB_CALLOUT_PINS = {
+    saosc: [
+      { left: "26%", top: "64%", align: "align-left", tag: "AUTOPILOT", title: "Pixhawk 6C + ArduPilot 4.5", desc: "Dual-redundant IMU flight controller with MAVLink telemetry & GPS-denied hold." },
+      { left: "72%", top: "52%", align: "align-right", tag: "PROPULSION", title: "2212 Brushless & Fixed-Wing Rig", desc: "Student-tuned ESCs, Pitot airspeed calibration & competition UAV frames." },
+    ],
+    lakshya: [
+      { left: "31%", top: "56%", align: "align-left", tag: "SOUNDING ROCKET", title: "CF-PETG 3D-Printed Airframe", desc: "Modular ogive nosecone, swept fins & faculty-cleared solid/liquid static tests." },
+      { left: "69%", top: "58%", align: "align-right", tag: "SPACE BUS", title: "1U CubeSat Engineering Bus", desc: "10×10×10 cm anodized structure with stacked EPS/OBC boards & LoRa downlink." },
+    ],
+    parallax: [
+      { left: "28%", top: "62%", align: "align-left", tag: "SPATIAL XR", title: "Meta Quest 3 Mixed-Reality Rig", desc: "6-DoF interactive aircraft cockpit walkthroughs & virtual teardown labs." },
+      { left: "74%", top: "48%", align: "align-right", tag: "DIGITAL TWIN", title: "Holographic Turbofan Assembly", desc: "Real-time exploded-view jet propulsion & aerodynamic flow visualization." },
+    ],
+  };
+
+  const MISSION_TIMELINE = [
+    { year: "2019", short: "SAOSC Founded", club: "SAOSC", metric: "First Open-Source RC Lab", title: "Srinivas Aero Open Source Community Launches", desc: "Student-led open-source UAV & RC flight training center established inside SIT Mangaluru with hands-on soldering, airframe building, and Pixhawk flight testing." },
+    { year: "2021", short: "Autonomous UAVs", club: "SAOSC", metric: "18+ Inter-College Flights", title: "Autonomous ArduPilot Fleet & Competition Debut", desc: "Students transition from manual RC trainers to GPS-waypoint and LiDAR-guided quadcopters, competing across Karnataka engineering challenges." },
+    { year: "2023", short: "Lakshya Centre", club: "Srinivas Lakshya", metric: "1U CubeSat & CanSat", title: "Srinivas Lakshya Innovation Centre Established", desc: "Department expands into space systems—building CanSat atmospheric probes, 1U CubeSat buses, and 3D-printed sounding rockets with supervised static-fire testing." },
+    { year: "2024", short: "Aero Parallax XR", club: "Aero Parallax", metric: "Interactive 3D & VR", title: "Aero Parallax Spatial AR/VR Studio Opens", desc: "Immersive AR/VR lab brings exploded turbofan engines, airfoil flow visualization, and virtual aircraft maintenance directly into aeronautical coursework." },
+    { year: "2025", short: "Serialized Vaults", club: "Dept. Wide", metric: "84+ QR Serial Assets", title: "Digitized Serialized Lab Vaults & Verified Talent", desc: "Every sensor, servo, Pitot tube, and thrust-stand DAQ receives individual serial tracking, QR shelf labels, and HOD-verified student recruiter portfolios." },
+    { year: "2026", short: "Avartan & Honours", club: "Avartan Portal", metric: "Zero-Fee Alumni Circle", title: "Avartan Unified Platform & Orbital Honours Live", desc: "All three subdomains unite under avartan.in alongside an exclusive non-monetary Alumni Portal for Careers, R&D with Dr. Praveen Shenoy, Workshops, and Kármán Laureate Citations." },
+  ];
+
   function detectInitialContext() {
     const injected = global.__INITIAL_HOST_CLUB__;
     if (["saosc", "lakshya", "parallax"].includes(injected)) return injected;
@@ -48,6 +72,14 @@
     noDuesData: null,
     viewerInstance: null,
     viewerModel: "turbofan",
+    viewerRenderMode: "shaded",
+    viewerExplode: 0,
+    viewerActivePart: "all",
+    heroFxInstances: [],
+    windTunnelInstance: null,
+    timelineIndex: 5,
+    timelinePlaying: false,
+    timelineTimer: null,
     revealObserver: null,
   };
 
@@ -63,6 +95,19 @@
     if (state.viewerInstance) {
       state.viewerInstance.destroy();
       state.viewerInstance = null;
+    }
+    if (state.windTunnelInstance) {
+      state.windTunnelInstance.destroy();
+      state.windTunnelInstance = null;
+    }
+    if (state.heroFxInstances && state.heroFxInstances.length) {
+      state.heroFxInstances.forEach((fx) => fx.destroy());
+      state.heroFxInstances = [];
+    }
+    if (state.timelineTimer) {
+      clearInterval(state.timelineTimer);
+      state.timelineTimer = null;
+      state.timelinePlaying = false;
     }
   }
 
@@ -715,6 +760,164 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Interactive Showcase Helpers: Callout Pins, Live Wind Tunnel, Mission Timeline
+  // ---------------------------------------------------------------------------
+  function renderCalloutPins(clubSlug) {
+    const pins = CLUB_CALLOUT_PINS[clubSlug] || [];
+    return pins
+      .map(
+        (p) => `
+      <button type="button" class="callout-pin" style="left:${p.left};top:${p.top};" aria-label="${esc(p.title)}">
+        <span class="callout-pin-card ${p.align || ""}">
+          <span class="callout-pin-tag">${esc(p.tag)}</span>
+          <span class="callout-pin-title">${esc(p.title)}</span>
+          <span class="callout-pin-desc">${esc(p.desc)}</span>
+        </span>
+      </button>`
+      )
+      .join("");
+  }
+
+  function renderWindTunnelSection() {
+    return `
+      <div class="section-header">
+        <div>
+          <div class="section-kicker">LIVE AERODYNAMIC PHYSICS · ZERO-ASSET SIMULATION</div>
+          <h2 class="section-title">Interactive NACA Airfoil Wind Tunnel</h2>
+          <p class="section-desc">Adjust Angle of Attack, Airspeed, and Camber in real time—or drag vertically on the canvas—to inspect laminar streamlines, Bernoulli pressure fields, and stall vortex shedding.</p>
+        </div>
+        <div class="toolbar-group">
+          <button type="button" class="btn btn-secondary btn-xs" data-wt-preset="2412">NACA 2412</button>
+          <button type="button" class="btn btn-secondary btn-xs" data-wt-preset="0012">NACA 0012</button>
+          <button type="button" class="btn btn-secondary btn-xs" data-wt-preset="4415">NACA 4415 High-Lift</button>
+          <button type="button" class="btn btn-danger btn-xs" data-wt-preset="stall">Trigger Stall (18°)</button>
+        </div>
+      </div>
+
+      <div class="sim-studio-card reveal">
+        <div class="sim-studio-grid">
+          <div class="sim-canvas-pane">
+            <canvas id="avartan-wind-tunnel"></canvas>
+          </div>
+          <div class="sim-controls-pane">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span class="mono" style="font-size:0.72rem;color:#7dd3fc;font-weight:700;letter-spacing:0.08em;" id="wt-naca-label">NACA 2412</span>
+              <span class="sim-regime-pill" id="wt-regime-pill">Attached Laminar</span>
+            </div>
+
+            <div class="sim-slider-group">
+              <div class="sim-slider-head"><span>Angle of Attack (α)</span><strong id="wt-aoa-val">6.0°</strong></div>
+              <input class="sim-range" type="range" id="wt-aoa-slider" min="-6" max="22" step="0.5" value="6" />
+            </div>
+
+            <div class="sim-slider-group">
+              <div class="sim-slider-head"><span>Freestream Airspeed (V∞)</span><strong id="wt-speed-val">42 m/s</strong></div>
+              <input class="sim-range" type="range" id="wt-speed-slider" min="10" max="85" step="1" value="42" />
+            </div>
+
+            <div class="sim-slider-group">
+              <div class="sim-slider-head"><span>Airfoil Camber</span><strong id="wt-camber-val">2%</strong></div>
+              <input class="sim-range" type="range" id="wt-camber-slider" min="0" max="6" step="1" value="2" />
+            </div>
+
+            <div class="sim-telemetry-grid">
+              <div class="sim-metric"><span>Lift Coeff (CL)</span><strong id="wt-cl-val">0.84</strong></div>
+              <div class="sim-metric"><span>Drag Coeff (CD)</span><strong id="wt-cd-val">0.054</strong></div>
+              <div class="sim-metric"><span>Glide Ratio (L/D)</span><strong id="wt-ld-val">15.6</strong></div>
+              <div class="sim-metric"><span>Reynolds (Re)</span><strong id="wt-re-val">7.9×10⁵</strong></div>
+            </div>
+
+            <div class="toolbar-group" style="justify-content:space-between;">
+              <button type="button" class="sub-pill active" id="wt-toggle-pressure">Pressure Glow</button>
+              <button type="button" class="sub-pill active" id="wt-toggle-vectors">Force Vectors</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderMissionTimelineSection() {
+    const idx = Math.max(0, Math.min(MISSION_TIMELINE.length - 1, state.timelineIndex));
+    const active = MISSION_TIMELINE[idx];
+    const pts = [
+      [45, 92],
+      [215, 76],
+      [385, 58],
+      [555, 42],
+      [725, 28],
+      [895, 16],
+    ];
+    const fullPath = `M${pts[0][0]},${pts[0][1]} C140,86 290,68 385,58 C490,46 650,34 895,16`;
+    const progPts = pts.slice(0, idx + 1);
+    const activePoly = progPts.map((p) => `${p[0]},${p[1]}`).join(" ");
+
+    return `
+      <div class="section-header">
+        <div>
+          <div class="section-kicker">MISSION EVOLUTION · 2019 — 2026</div>
+          <h2 class="section-title">Avartan Aeronautical Trajectory</h2>
+          <p class="section-desc">Scrub or play through how SIT Aeronautical Engineering's student labs evolved from open-source RC trainers to sounding rockets, AR/VR digital twins, and the Avartan Alumni Portal.</p>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-timeline-play">
+          ${state.timelinePlaying ? "❚❚ Pause Evolution" : "▶ Play Evolution"}
+        </button>
+      </div>
+
+      <div class="timeline-stage-card reveal">
+        <div class="timeline-curve-wrap">
+          <svg class="timeline-curve-svg" viewBox="0 0 940 112" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="tlGrad" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="#38bdf8"/>
+                <stop offset="60%" stop-color="#a78bfa"/>
+                <stop offset="100%" stop-color="#fde68a"/>
+              </linearGradient>
+            </defs>
+            <path d="${fullPath}" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="2" stroke-dasharray="6 6"/>
+            ${progPts.length > 1 ? `<polyline points="${activePoly}" fill="none" stroke="url(#tlGrad)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>` : ""}
+            ${pts
+              .map(
+                (p, i) => `
+              <circle cx="${p[0]}" cy="${p[1]}" r="${i === idx ? 7 : 4.5}" fill="${i <= idx ? "#fde68a" : "#334155"}" stroke="${i === idx ? "#38bdf8" : "rgba(255,255,255,0.4)"}" stroke-width="${i === idx ? 3 : 1.5}"/>
+              ${i === idx ? `<circle cx="${p[0]}" cy="${p[1]}" r="14" fill="none" stroke="#7dd3fc" stroke-width="1.2" opacity="0.65"/>` : ""}`
+              )
+              .join("")}
+          </svg>
+        </div>
+
+        <div class="timeline-year-rail">
+          ${MISSION_TIMELINE.map(
+            (m, i) => `
+            <button type="button" class="timeline-node-btn ${i === idx ? "active" : ""}" data-tl-index="${i}">
+              <span class="timeline-node-year">${esc(m.year)}</span>
+              <span class="timeline-node-label">${esc(m.short)}</span>
+            </button>`
+          ).join("")}
+        </div>
+
+        <div class="timeline-detail-panel">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+              <span class="tier-seal laureate" style="font-size:0.66rem;padding:3px 10px;">${esc(active.year)} · ${esc(active.club)}</span>
+              <span class="mono" style="font-size:0.74rem;color:#7dd3fc;">${esc(active.metric)}</span>
+            </div>
+            <h3 style="margin:0 0 6px;color:#ffffff;font-size:1.2rem;">${esc(active.title)}</h3>
+            <p style="margin:0;font-size:0.87rem;color:rgba(226,232,240,0.88);line-height:1.6;">${esc(active.desc)}</p>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;align-items:flex-end;">
+            <div class="mono" style="font-size:0.72rem;color:#94a3b8;">MILESTONE ${idx + 1} OF ${MISSION_TIMELINE.length}</div>
+            <div class="toolbar-group">
+              <button type="button" class="btn btn-hero-ghost btn-xs" id="btn-tl-prev" ${idx === 0 ? "disabled" : ""}>&larr; Prev</button>
+              <button type="button" class="btn btn-hero btn-xs" id="btn-tl-next" ${idx === MISSION_TIMELINE.length - 1 ? "disabled" : ""}>Next &rarr;</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // ---------------------------------------------------------------------------
   // HUB VIEWS (avartan.in)
   // ---------------------------------------------------------------------------
   function renderHubHero() {
@@ -794,8 +997,11 @@
               (c, idx) => `
             <div class="card card-hover club-card reveal" style="--delay:${idx * 60}ms">
               <div class="club-card-media">
-                <img src="${CLUB_IMAGES[c.slug] || "/static/images/hero-avartan.jpg"}" alt="${esc(c.name)}" />
-                <span class="club-media-badge">${esc(c.subdomain)}</span>
+                <div class="club-card-media-inner">
+                  <img src="${CLUB_IMAGES[c.slug] || "/static/images/hero-avartan.jpg"}" alt="${esc(c.name)}" />
+                  <span class="club-media-badge">${esc(c.subdomain)}</span>
+                </div>
+                ${renderCalloutPins(c.slug)}
               </div>
               <div class="club-card-body">
                 <div>
@@ -817,6 +1023,8 @@
             )
             .join("")}
         </div>
+
+        ${renderWindTunnelSection()}
 
         <div class="section-header">
           <div>
@@ -862,6 +1070,8 @@
               </div>`
             : ""
         }
+
+        ${renderMissionTimelineSection()}
 
         <div class="section-header">
           <div>
@@ -1758,6 +1968,7 @@
               </div>`
             : ""
         }
+        ${renderWindTunnelSection()}
       `;
     } else if (slug === "lakshya") {
       const missions = club_specific.missions || [];
@@ -1879,27 +2090,44 @@
       workbenchHtml = `
         <div class="section-header">
           <div>
-            <div class="section-kicker">INTERACTIVE BROWSER WEBXR PREVIEW</div>
+            <div class="section-kicker">INTERACTIVE BROWSER WEBXR · EXPLODED-VIEW CAD STUDIO</div>
             <h2 class="section-title">Aero Parallax 3D Aerospace Studio</h2>
-            <p class="section-desc">Drag to orbit 360°, toggle wireframe and airflow streamlines, and inspect models built for SIT aeronautical coursework.</p>
+            <p class="section-desc">Drag to orbit 360°, slide Exploded-View to separate internal components, switch lighting modes, and click any subsystem below to isolate and inspect engineering specs.</p>
           </div>
         </div>
         <div class="viewer-card" style="margin-bottom:24px;">
           <div class="viewer-toolbar">
             <div class="toolbar-group">
               <button type="button" class="sub-pill ${state.viewerModel === "turbofan" ? "active" : ""}" data-3d-model="turbofan">Turbofan Cutaway</button>
-              <button type="button" class="sub-pill ${state.viewerModel === "airfoil" ? "active" : ""}" data-3d-model="airfoil">NACA 2412 Airfoil</button>
+              <button type="button" class="sub-pill ${state.viewerModel === "airfoil" ? "active" : ""}" data-3d-model="airfoil">NACA 2412 Wing</button>
               <button type="button" class="sub-pill ${state.viewerModel === "cubesat" ? "active" : ""}" data-3d-model="cubesat">1U CubeSat (× Lakshya)</button>
             </div>
             <div class="toolbar-group">
-              <button type="button" class="sub-pill" id="btn-3d-wire">Toggle Wireframe</button>
-              <button type="button" class="sub-pill" id="btn-3d-flow">Toggle Airflow</button>
-              <button type="button" class="sub-pill" id="btn-3d-zoom-in">Zoom +</button>
-              <button type="button" class="sub-pill" id="btn-3d-zoom-out">Zoom −</button>
+              <button type="button" class="sub-pill ${state.viewerRenderMode === "shaded" ? "active" : ""}" data-3d-mode="shaded">Shaded</button>
+              <button type="button" class="sub-pill ${state.viewerRenderMode === "wireframe" ? "active" : ""}" data-3d-mode="wireframe">Wireframe</button>
+              <button type="button" class="sub-pill ${state.viewerRenderMode === "luminescence" ? "active" : ""}" data-3d-mode="luminescence">Luminescence</button>
+              <button type="button" class="sub-pill active" id="btn-3d-flow">Airflow</button>
+              <button type="button" class="sub-pill" id="btn-3d-zoom-in">+</button>
+              <button type="button" class="sub-pill" id="btn-3d-zoom-out">−</button>
             </div>
           </div>
           <div class="viewer-canvas-wrap">
             <canvas id="parallax-3d-canvas"></canvas>
+          </div>
+          <div class="viewer-inspector-bar">
+            <div class="viewer-explode-row">
+              <div class="viewer-explode-slider-wrap">
+                <span class="mono" style="font-size:0.72rem;color:#7dd3fc;font-weight:700;white-space:nowrap;">EXPLODED VIEW</span>
+                <input class="sim-range" type="range" id="viewer-explode-slider" min="0" max="100" step="1" value="${Math.round(state.viewerExplode * 100)}" />
+                <strong class="mono" id="viewer-explode-val" style="font-size:0.78rem;color:#fde68a;min-width:38px;">${Math.round(state.viewerExplode * 100)}%</strong>
+              </div>
+              <button type="button" class="sub-pill" id="btn-3d-explode-toggle">${state.viewerExplode > 0.5 ? "Reassemble" : "Explode Parts"}</button>
+            </div>
+            <div class="viewer-subsystem-pills" id="viewer-subsystem-pills"></div>
+            <div class="subsystem-spec-readout" id="viewer-subsystem-spec">
+              <span><strong>All Subsystems Active</strong> — Click any component pill above to isolate &amp; inspect specs.</span>
+              <span class="mono" style="font-size:0.72rem;color:#7dd3fc;">PURE CANVAS 3D</span>
+            </div>
           </div>
         </div>
         <div class="grid-2" style="margin-bottom:24px;">
@@ -2799,13 +3027,139 @@
     bindEvents();
     initScrollReveal();
 
-    // Boot interactive 3D aerospace viewer on Aero Parallax "What We Do"
+    // 1. Boot Interactive Hero Telemetry Parallax Canvas on every hero (#19)
+    if (global.AvartanHeroFX) {
+      document.querySelectorAll(".hero").forEach((heroEl) => {
+        state.heroFxInstances.push(new global.AvartanHeroFX(heroEl, state.context));
+      });
+    }
+
+    // 2. Boot Interactive Live NACA Wind-Tunnel Physics Canvas (#7 & #8)
+    const wtCanvas = document.getElementById("avartan-wind-tunnel");
+    if (wtCanvas && global.AvartanWindTunnel) {
+      const updateWtUI = (st) => {
+        const setTxt = (id, val) => {
+          const el = document.getElementById(id);
+          if (el) el.textContent = val;
+        };
+        setTxt("wt-naca-label", st.nacaCode);
+        setTxt("wt-aoa-val", `${st.aoaDeg.toFixed(1)}°`);
+        setTxt("wt-speed-val", `${st.airspeed} m/s`);
+        setTxt("wt-camber-val", `${st.camberPct}%`);
+        setTxt("wt-cl-val", st.cl.toFixed(2));
+        setTxt("wt-cd-val", st.cd.toFixed(3));
+        setTxt("wt-ld-val", st.ld.toFixed(1));
+        setTxt("wt-re-val", `${(st.reynolds / 1e5).toFixed(1)}×10⁵`);
+
+        const aoaSl = document.getElementById("wt-aoa-slider");
+        if (aoaSl && Number(aoaSl.value) !== st.aoaDeg) aoaSl.value = st.aoaDeg;
+        const pill = document.getElementById("wt-regime-pill");
+        if (pill) {
+          pill.textContent = st.regime;
+          pill.classList.toggle("stalled", st.isStalled);
+        }
+      };
+
+      state.windTunnelInstance = new global.AvartanWindTunnel(wtCanvas, {
+        aoaDeg: 6,
+        airspeed: 42,
+        camberPct: 2,
+        onTelemetry: updateWtUI,
+      });
+
+      const bindSlider = (id, key) => {
+        const el = document.getElementById(id);
+        if (el) {
+          el.addEventListener("input", () => {
+            if (state.windTunnelInstance) state.windTunnelInstance.setParams({ [key]: Number(el.value) });
+          });
+        }
+      };
+      bindSlider("wt-aoa-slider", "aoaDeg");
+      bindSlider("wt-speed-slider", "airspeed");
+      bindSlider("wt-camber-slider", "camberPct");
+
+      const pBtn = document.getElementById("wt-toggle-pressure");
+      if (pBtn) {
+        pBtn.addEventListener("click", () => {
+          const next = !state.windTunnelInstance.showPressure;
+          state.windTunnelInstance.setParams({ showPressure: next });
+          pBtn.classList.toggle("active", next);
+        });
+      }
+      const vBtn = document.getElementById("wt-toggle-vectors");
+      if (vBtn) {
+        vBtn.addEventListener("click", () => {
+          const next = !state.windTunnelInstance.showVectors;
+          state.windTunnelInstance.setParams({ showVectors: next });
+          vBtn.classList.toggle("active", next);
+        });
+      }
+      document.querySelectorAll("[data-wt-preset]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const p = btn.getAttribute("data-wt-preset");
+          const cfg =
+            p === "0012"
+              ? { camberPct: 0, aoaDeg: 5, airspeed: 48 }
+              : p === "4415"
+              ? { camberPct: 4, aoaDeg: 8, airspeed: 36 }
+              : p === "stall"
+              ? { camberPct: 2, aoaDeg: 18, airspeed: 44 }
+              : { camberPct: 2, aoaDeg: 6, airspeed: 42 };
+          state.windTunnelInstance.setParams(cfg);
+          const sA = document.getElementById("wt-aoa-slider");
+          const sV = document.getElementById("wt-speed-slider");
+          const sC = document.getElementById("wt-camber-slider");
+          if (sA) sA.value = cfg.aoaDeg;
+          if (sV) sV.value = cfg.airspeed;
+          if (sC) sC.value = cfg.camberPct;
+        });
+      });
+    }
+
+    // 3. Boot Upgraded Exploded-View 3D Aerospace Viewer on Aero Parallax (#2, #13, #20)
     if (state.context === "parallax" && state.tab === "whatwedo") {
       const canvas = document.getElementById("parallax-3d-canvas");
       if (canvas && global.AerospaceViewer3D) {
-        state.viewerInstance = new global.AerospaceViewer3D(canvas, { modelKey: state.viewerModel });
+        state.viewerInstance = new global.AerospaceViewer3D(canvas, {
+          modelKey: state.viewerModel,
+          renderMode: state.viewerRenderMode,
+        });
+        state.viewerInstance.setExplode(state.viewerExplode);
+        state.viewerInstance.setActivePart(state.viewerActivePart);
+        syncViewerSubsystemsUI();
       }
     }
+  }
+
+  function syncViewerSubsystemsUI() {
+    const v = state.viewerInstance;
+    const pillsWrap = document.getElementById("viewer-subsystem-pills");
+    const specBox = document.getElementById("viewer-subsystem-spec");
+    if (!v || !pillsWrap || !specBox) return;
+
+    const subs = v.getSubsystems();
+    const activeId = state.viewerActivePart || "all";
+    pillsWrap.innerHTML = [
+      `<button type="button" class="subsystem-pill ${activeId === "all" ? "active" : ""}" data-3d-part="all">All Subsystems</button>`,
+      ...subs.map(
+        (s) =>
+          `<button type="button" class="subsystem-pill ${activeId === s.id ? "active" : ""}" data-3d-part="${esc(s.id)}">${esc(s.name)}</button>`
+      ),
+    ].join("");
+
+    const cur = subs.find((s) => s.id === activeId);
+    specBox.innerHTML = cur
+      ? `<span><strong style="color:#ffffff;">${esc(cur.name)}:</strong> ${esc(cur.spec)}</span><span class="mono" style="font-size:0.74rem;color:#fde68a;">${esc(cur.metric)}</span>`
+      : `<span><strong style="color:#ffffff;">All Subsystems Active</strong> — Click any component pill above to isolate &amp; inspect specs, or drag Exploded View.</span><span class="mono" style="font-size:0.72rem;color:#7dd3fc;">${subs.length} SUBSYSTEMS</span>`;
+
+    pillsWrap.querySelectorAll("[data-3d-part]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.viewerActivePart = btn.getAttribute("data-3d-part");
+        v.setActivePart(state.viewerActivePart);
+        syncViewerSubsystemsUI();
+      });
+    });
   }
 
   function bindEvents() {
@@ -3308,22 +3662,147 @@
       btn.addEventListener("click", () => {
         const key = btn.getAttribute("data-3d-model") || btn.getAttribute("data-load-3d");
         state.viewerModel = key;
+        state.viewerActivePart = "all";
         if (state.viewerInstance) {
           state.viewerInstance.setModel(key);
           document.querySelectorAll("[data-3d-model]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-3d-model") === key));
+          syncViewerSubsystemsUI();
           window.scrollTo({ top: 180, behavior: "smooth" });
         }
       });
     });
 
-    const wireBtn = document.getElementById("btn-3d-wire");
-    if (wireBtn) wireBtn.addEventListener("click", () => state.viewerInstance && state.viewerInstance.setWireframe(!state.viewerInstance.wireframe));
+    document.querySelectorAll("[data-3d-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mode = btn.getAttribute("data-3d-mode");
+        state.viewerRenderMode = mode;
+        if (state.viewerInstance) state.viewerInstance.setRenderMode(mode);
+        document.querySelectorAll("[data-3d-mode]").forEach((b) => b.classList.toggle("active", b === btn));
+      });
+    });
+
+    const explodeSlider = document.getElementById("viewer-explode-slider");
+    const explodeVal = document.getElementById("viewer-explode-val");
+    const explodeToggle = document.getElementById("btn-3d-explode-toggle");
+    if (explodeSlider) {
+      explodeSlider.addEventListener("input", () => {
+        const pct = Number(explodeSlider.value);
+        state.viewerExplode = pct / 100;
+        if (state.viewerInstance) state.viewerInstance.setExplode(state.viewerExplode);
+        if (explodeVal) explodeVal.textContent = `${pct}%`;
+        if (explodeToggle) explodeToggle.textContent = pct > 50 ? "Reassemble" : "Explode Parts";
+      });
+    }
+    if (explodeToggle) {
+      explodeToggle.addEventListener("click", () => {
+        const nextPct = state.viewerExplode > 0.5 ? 0 : 85;
+        state.viewerExplode = nextPct / 100;
+        if (state.viewerInstance) state.viewerInstance.setExplode(state.viewerExplode);
+        if (explodeSlider) explodeSlider.value = nextPct;
+        if (explodeVal) explodeVal.textContent = `${nextPct}%`;
+        explodeToggle.textContent = nextPct > 50 ? "Reassemble" : "Explode Parts";
+      });
+    }
+
     const flowBtn = document.getElementById("btn-3d-flow");
-    if (flowBtn) flowBtn.addEventListener("click", () => state.viewerInstance && state.viewerInstance.setAirflow(!state.viewerInstance.showAirflow));
+    if (flowBtn) {
+      flowBtn.addEventListener("click", () => {
+        if (!state.viewerInstance) return;
+        const next = !state.viewerInstance.showAirflow;
+        state.viewerInstance.setAirflow(next);
+        flowBtn.classList.toggle("active", next);
+      });
+    }
     const ziBtn = document.getElementById("btn-3d-zoom-in");
     if (ziBtn) ziBtn.addEventListener("click", () => state.viewerInstance && state.viewerInstance.adjustZoom(0.15));
     const zoBtn = document.getElementById("btn-3d-zoom-out");
     if (zoBtn) zoBtn.addEventListener("click", () => state.viewerInstance && state.viewerInstance.adjustZoom(-0.15));
+
+    // Interactive Hover/Tap Engineering Callout Pins (#11)
+    document.querySelectorAll(".callout-pin").forEach((pin) => {
+      pin.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const wasPinned = pin.classList.contains("pinned");
+        document.querySelectorAll(".callout-pin.pinned").forEach((p) => p.classList.remove("pinned"));
+        if (!wasPinned) pin.classList.add("pinned");
+      });
+    });
+
+    // Interactive Animated Avartan Mission Evolution Timeline (#10)
+    const updateTimelineInPlace = () => {
+      const stage = document.querySelector(".timeline-stage-card");
+      const playBtn = document.getElementById("btn-timeline-play");
+      if (!stage) return;
+      const tmp = document.createElement("div");
+      tmp.innerHTML = renderMissionTimelineSection();
+      const freshStage = tmp.querySelector(".timeline-stage-card");
+      if (freshStage) stage.replaceWith(freshStage);
+      if (playBtn) playBtn.textContent = state.timelinePlaying ? "❚❚ Pause Evolution" : "▶ Play Evolution";
+      bindTimelineInnerEvents();
+    };
+
+    const bindTimelineInnerEvents = () => {
+      document.querySelectorAll("[data-tl-index]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          if (state.timelineTimer) {
+            clearInterval(state.timelineTimer);
+            state.timelineTimer = null;
+            state.timelinePlaying = false;
+          }
+          state.timelineIndex = Number(btn.getAttribute("data-tl-index"));
+          updateTimelineInPlace();
+        });
+      });
+      const prevBtn = document.getElementById("btn-tl-prev");
+      if (prevBtn) {
+        prevBtn.addEventListener("click", () => {
+          if (state.timelineIndex > 0) {
+            state.timelineIndex -= 1;
+            updateTimelineInPlace();
+          }
+        });
+      }
+      const nextBtn = document.getElementById("btn-tl-next");
+      if (nextBtn) {
+        nextBtn.addEventListener("click", () => {
+          if (state.timelineIndex < MISSION_TIMELINE.length - 1) {
+            state.timelineIndex += 1;
+            updateTimelineInPlace();
+          }
+        });
+      }
+    };
+
+    bindTimelineInnerEvents();
+    const tlPlayBtn = document.getElementById("btn-timeline-play");
+    if (tlPlayBtn) {
+      tlPlayBtn.addEventListener("click", () => {
+        if (state.timelinePlaying) {
+          clearInterval(state.timelineTimer);
+          state.timelineTimer = null;
+          state.timelinePlaying = false;
+          tlPlayBtn.textContent = "▶ Play Evolution";
+        } else {
+          state.timelinePlaying = true;
+          if (state.timelineIndex >= MISSION_TIMELINE.length - 1) {
+            state.timelineIndex = 0;
+          }
+          updateTimelineInPlace();
+          state.timelineTimer = setInterval(() => {
+            if (state.timelineIndex < MISSION_TIMELINE.length - 1) {
+              state.timelineIndex += 1;
+              updateTimelineInPlace();
+            } else {
+              clearInterval(state.timelineTimer);
+              state.timelineTimer = null;
+              state.timelinePlaying = false;
+              const pb = document.getElementById("btn-timeline-play");
+              if (pb) pb.textContent = "▶ Play Evolution";
+            }
+          }, 1900);
+        }
+      });
+    }
 
     const bookingForm = document.getElementById("parallax-booking-form");
     if (bookingForm) {
