@@ -26,7 +26,7 @@ def hash_password(password: str, salt: str | None = None) -> str:
 def verify_password(password: str, stored_hash: str) -> bool:
     """Verify a password against a stored PBKDF2 hash."""
     try:
-        algo, salt, expected_hex = stored_hash.split("$", 2)
+        algo, salt, _ = stored_hash.split("$", 2)
         if algo != "pbkdf2_sha256":
             return False
         candidate = hash_password(password, salt)
@@ -54,9 +54,15 @@ CREATE TABLE IF NOT EXISTS clubs (
     subdomain TEXT NOT NULL,
     tagline TEXT NOT NULL,
     description TEXT NOT NULL,
+    about_mission TEXT NOT NULL DEFAULT '',
+    what_we_do_points TEXT NOT NULL DEFAULT '',
+    founded_year INTEGER NOT NULL DEFAULT 2021,
     focus_areas TEXT NOT NULL,
     location TEXT NOT NULL,
     accent_color TEXT NOT NULL,
+    instagram_url TEXT NOT NULL DEFAULT '',
+    linkedin_url TEXT NOT NULL DEFAULT '',
+    requires_vault_login INTEGER NOT NULL DEFAULT 0,
     recruitment_open INTEGER NOT NULL DEFAULT 1,
     recruitment_note TEXT NOT NULL DEFAULT ''
 );
@@ -71,7 +77,13 @@ CREATE TABLE IF NOT EXISTS users (
     batch_year INTEGER,
     department TEXT NOT NULL DEFAULT 'Aeronautical Engineering',
     company_or_title TEXT DEFAULT '',
+    recruiter_headline TEXT DEFAULT '',
+    skills TEXT DEFAULT '',
     bio TEXT DEFAULT '',
+    avatar_url TEXT DEFAULT '',
+    linkedin_url TEXT DEFAULT '',
+    instagram_url TEXT DEFAULT '',
+    github_url TEXT DEFAULT '',
     is_active INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL
 );
@@ -107,6 +119,8 @@ CREATE TABLE IF NOT EXISTS inventory_items (
     asset_tag TEXT UNIQUE NOT NULL,
     name TEXT NOT NULL,
     category TEXT NOT NULL,
+    manufacturer TEXT DEFAULT '',
+    model_number TEXT DEFAULT '',
     item_type TEXT NOT NULL DEFAULT 'returnable' CHECK(item_type IN ('returnable', 'consumable', 'controlled', 'xr_rig')),
     total_qty INTEGER NOT NULL DEFAULT 1,
     available_qty INTEGER NOT NULL DEFAULT 1,
@@ -114,10 +128,22 @@ CREATE TABLE IF NOT EXISTS inventory_items (
     bin_location TEXT NOT NULL,
     condition_status TEXT NOT NULL DEFAULT 'Good' CHECK(condition_status IN ('Good', 'Needs Calibration', 'Damaged', 'Under Maintenance')),
     specs TEXT DEFAULT '',
+    image_url TEXT DEFAULT '',
     datasheet_url TEXT DEFAULT '',
     allow_non_member_borrow INTEGER NOT NULL DEFAULT 1,
     requires_faculty_signoff INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS inventory_serial_units (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    item_id INTEGER NOT NULL REFERENCES inventory_items(id) ON DELETE CASCADE,
+    serial_number TEXT UNIQUE NOT NULL,
+    unit_status TEXT NOT NULL DEFAULT 'Available' CHECK(unit_status IN ('Available', 'Issued', 'Needs Calibration', 'Damaged', 'Consumed')),
+    assigned_to_usn TEXT DEFAULT '',
+    purchase_date TEXT DEFAULT '',
+    calibration_date TEXT DEFAULT '',
+    unit_notes TEXT DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS inventory_transactions (
@@ -125,6 +151,7 @@ CREATE TABLE IF NOT EXISTS inventory_transactions (
     item_id INTEGER NOT NULL REFERENCES inventory_items(id) ON DELETE CASCADE,
     club_slug TEXT NOT NULL REFERENCES clubs(slug) ON DELETE CASCADE,
     tx_type TEXT NOT NULL CHECK(tx_type IN ('issue', 'consume')),
+    serial_number TEXT DEFAULT '',
     borrower_name TEXT NOT NULL,
     borrower_usn TEXT NOT NULL,
     borrower_email TEXT DEFAULT '',
@@ -149,6 +176,50 @@ CREATE TABLE IF NOT EXISTS lab_progress_posts (
     summary TEXT NOT NULL,
     metrics_badge TEXT DEFAULT '',
     author_id INTEGER REFERENCES users(id),
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS club_events_media (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    club_slug TEXT NOT NULL REFERENCES clubs(slug) ON DELETE CASCADE,
+    event_type TEXT NOT NULL CHECK(event_type IN ('Workshop', 'Competition', 'Brochure', 'Flyer')),
+    title TEXT NOT NULL,
+    subtitle TEXT DEFAULT '',
+    event_date TEXT NOT NULL,
+    venue TEXT NOT NULL,
+    achievement_badge TEXT DEFAULT '',
+    participants_count INTEGER NOT NULL DEFAULT 0,
+    summary TEXT NOT NULL,
+    highlights TEXT DEFAULT '',
+    flyer_image_url TEXT DEFAULT '',
+    brochure_file_url TEXT DEFAULT '',
+    created_by INTEGER REFERENCES users(id),
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS member_contributions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    club_slug TEXT NOT NULL REFERENCES clubs(slug) ON DELETE CASCADE,
+    category TEXT NOT NULL CHECK(category IN ('Project Lead', 'Competition Award', 'Workshop Conducted', 'Hardware Stewardship', 'Research & Testing', 'Alumni Mentorship')),
+    title TEXT NOT NULL,
+    role_played TEXT NOT NULL,
+    impact_metric TEXT NOT NULL,
+    description TEXT NOT NULL,
+    date_label TEXT NOT NULL,
+    verified_by TEXT NOT NULL DEFAULT 'Dr. Praveen Shenoy, HOD — Aeronautical Engg.',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS club_gallery_photos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    club_slug TEXT NOT NULL REFERENCES clubs(slug) ON DELETE CASCADE,
+    photo_category TEXT NOT NULL CHECK(photo_category IN ('Club & Lab', 'Sensors & Equipment', 'Workshops & Competitions', 'Team & People')),
+    title TEXT NOT NULL,
+    caption TEXT NOT NULL,
+    image_url TEXT NOT NULL,
+    taken_date TEXT DEFAULT '',
+    uploaded_by INTEGER REFERENCES users(id),
     created_at TEXT NOT NULL
 );
 
@@ -319,7 +390,7 @@ def seed_data(conn: sqlite3.Connection) -> None:
     def dstr(days_offset: int = 0) -> str:
         return (now + timedelta(days=days_offset)).strftime("%Y-%m-%d")
 
-    # 1. Clubs
+    # 1. Clubs (with About Us mission, What We Do pillars, Instagram/LinkedIn, and Vault Login flag)
     clubs = [
         (
             "saosc",
@@ -327,12 +398,18 @@ def seed_data(conn: sqlite3.Connection) -> None:
             "SAOSC",
             "saosc.avartan.in",
             "Open-Source Drones, RC Aircraft & Autonomous Avionics",
-            "Campus-based open-source UAV & RC flight lab training selected students on ArduPilot, PX4, Betaflight, aerodynamic airframe fabrication, and inter-college drone competitions.",
+            "Campus-based open-source UAV & RC flight center training selected aeronautical students on ArduPilot, PX4, Betaflight, aerodynamic airframe fabrication, and inter-college drone competitions.",
+            "Founded inside the Department of Aeronautical Engineering at SIT Mangaluru, SAOSC empowers a selected cohort of student engineers to design, wire, tune, and fly open-source drones and RC fixed-wing aircraft. Every sensor, actuator, and flight controller is maintained directly by trained student custodians—building real hardware ownership and flight-test discipline.",
+            "Open-Source Flight Stacks (ArduPilot, PX4 & Betaflight)|Custom Fixed-Wing RC & Autonomous Multi-Rotor Fabrication|Hands-On Sensor Fusion, Telemetry & PID Tuning Workshops|Inter-College Autonomous Drone & SAE Aero Competition Squads|Student-Managed Serialized Sensor & Actuator Hardware Vault",
+            2021,
             "Drones,RC Planes,ArduPilot/PX4,Sensors & Actuators,Workshops,Competitions",
             "Aero Block, Ground Floor — Lab 104",
-            "#0F766E",
+            "#0D9488",
+            "https://instagram.com/saosc_sit_aero",
+            "https://linkedin.com/company/saosc-sit-mangaluru",
             1,
-            "Selection drive open for 3rd & 5th Semester Aeronautical students (8 lab seats)."
+            1,
+            "Selection drive open for 3rd & 5th Semester Aeronautical students (8 lab seats).",
         ),
         (
             "lakshya",
@@ -340,12 +417,18 @@ def seed_data(conn: sqlite3.Connection) -> None:
             "Lakshya",
             "lakshya.avartan.in",
             "CubeSats, CanSats, 3D-Printed Sounding Rockets & Propulsion",
-            "Student propulsion and space-systems innovation centre focused on CubeSat structures, CanSat telemetry, 3D-printed sounding rockets, and supervised solid & liquid propellant research.",
+            "Student propulsion and space-systems innovation centre focused on CubeSat structures, CanSat telemetry, 3D-printed sounding rockets, and faculty-supervised solid & liquid propellant research.",
+            "Srinivas Lakshya Innovation Centre is the department's experimental rocketry and small-satellite engineering incubator. Inspired by SIT's alumni space-tech pioneers, selected students work across propulsion, 3D-printed composite airframes, telemetry avionics, and recovery systems under strict faculty safety gates.",
+            "1U CubeSat Structural Buses & Power/Comms Subsystems|CanSat Atmospheric Telemetry & Autogyro Recovery Payloads|Carbon-Fiber & CF-PETG 3D-Printed Sounding Rockets|Faculty-Supervised Solid & Liquid Propellant Static-Fire Testing|High-Rate Thrust Stand DAQ & Serialized Rocketry Hardware Vault",
+            2020,
             "CubeSats,CanSats,3D-Printed Rockets,Solid Propellants,Liquid Propellants,Static Fire",
             "Propulsion & Aero Innovation Wing — Lab 202",
-            "#C2410C",
+            "#EA580C",
+            "https://instagram.com/lakshya_sit_aero",
+            "https://linkedin.com/company/srinivas-lakshya-innovation-centre",
             1,
-            "Accepting shortlisted applications for Avionics, Structures & Propulsion sub-teams."
+            1,
+            "Accepting shortlisted applications for Avionics, Structures & Propulsion sub-teams.",
         ),
         (
             "parallax",
@@ -354,59 +437,165 @@ def seed_data(conn: sqlite3.Connection) -> None:
             "parallax.avartan.in",
             "AR & VR Technologies for Aeronautical Engineering",
             "Immersive spatial computing lab bringing augmented and virtual reality to aircraft maintenance, jet engine teardowns, cockpit familiarization, and aerodynamic flow visualization.",
+            "Aero Parallax bridges classical aeronautical engineering with spatial computing. Students transform complex CAD assemblies, jet propulsion cutaways, and CFD airflow data into interactive VR/AR and WebXR experiences—helping fellow undergraduates inspect turbines, airfoils, and CubeSats at true scale.",
+            "Interactive VR High-Bypass Turbofan & Compressor Disassembly|Augmented Reality Wind-Tunnel & Airfoil Flow Overlays|Virtual Cockpit Instrumentation & Pre-Flight Trainers|WebXR Browser-Accessible 3D Teaching Modules for Aero Courses|Cross-Club Digital Twins with SAOSC UAVs & Lakshya CubeSats",
+            2023,
             "Virtual Reality,Augmented Reality,WebXR,3D Jet Engines,Cockpit Simulators,Digital Twins",
             "Aero Digital & XR Studio — Lab 305",
-            "#6D28D9",
+            "#7C3AED",
+            "https://instagram.com/aeroparallax_sit",
+            "https://linkedin.com/company/aero-parallax-sit",
+            0,
             1,
-            "Recruiting selected students interested in Unity XR, 3D CAD pipelines & WebXR."
+            "Recruiting selected students interested in Unity XR, 3D CAD pipelines & WebXR.",
         ),
     ]
     conn.executemany(
         """
-        INSERT INTO clubs (slug, name, short_name, subdomain, tagline, description, focus_areas, location, accent_color, recruitment_open, recruitment_note)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO clubs (
+            slug, name, short_name, subdomain, tagline, description, about_mission,
+            what_we_do_points, founded_year, focus_areas, location, accent_color,
+            instagram_url, linkedin_url, requires_vault_login, recruitment_open, recruitment_note
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         clubs,
     )
 
-    # 2. Users (default demo password: "avartan2026" for all seeded demo accounts)
+    # 2. Users (with recruiter headlines, skills, LinkedIn, Instagram & GitHub)
     demo_pw = hash_password("avartan2026")
     users = [
-        ("hod.aero@sitmng.ac.in", "FAC-AERO-01", "Dr. Praveen Shenoy", demo_pw, "hod", None, "Aeronautical Engineering", "Professor & Head of Department", "Head of the Department of Aeronautical Engineering, Srinivas Institute of Technology, Mangaluru.", 1, ts(-180)),
-        ("raghavendra.aero@sitmng.ac.in", "FAC-AERO-04", "Prof. Raghavendra Rao", demo_pw, "faculty", None, "Aeronautical Engineering", "Faculty Coordinator — Lakshya", "Assistant Professor specializing in Aerospace Propulsion and Experimental Rocketry.", 1, ts(-170)),
-        ("shruthi.aero@sitmng.ac.in", "FAC-AERO-07", "Prof. Shruthi Kulkarni", demo_pw, "faculty", None, "Aeronautical Engineering", "Faculty Coordinator — SAOSC & Parallax", "Faculty mentor for Autonomous UAVs and Aeronautical Visualization.", 1, ts(-160)),
-        ("karthik.saosc@sitmng.ac.in", "4SN23AE014", "Karthik Nayak", demo_pw, "student", 2027, "Aeronautical Engineering", "SAOSC Lab Lead & Inventory Custodian", "7th Sem Aero; Pixhawk flight-stack integrator and fixed-wing RC pilot.", 1, ts(-120)),
-        ("ananya.lakshya@sitmng.ac.in", "4SN23AE007", "Ananya Shetty", demo_pw, "student", 2027, "Aeronautical Engineering", "Lakshya Centre Lead & Propulsion Custodian", "7th Sem Aero; sounding rocket recovery and static-fire DAQ lead.", 1, ts(-120)),
-        ("rohan.parallax@sitmng.ac.in", "4SN24AE029", "Rohan Kulal", demo_pw, "student", 2028, "Aeronautical Engineering", "Aero Parallax XR Lead", "5th Sem Aero; Unity XR & WebGL turbofan visualization developer.", 1, ts(-100)),
-        ("nikhil.grad@sitmng.ac.in", "4SN22AE021", "Nikhil Hegde", demo_pw, "student", 2026, "Aeronautical Engineering", "Outgoing SAOSC Senior Custodian", "Final-year graduating senior preparing handover to next batch.", 1, ts(-300)),
-        ("meghana.student@sitmng.ac.in", "4SN24AE018", "Meghana Bhat", demo_pw, "student", 2028, "Aeronautical Engineering", "5th Semester Aero Student", "Aeronautical engineering student interested in drone instrumentation.", 1, ts(-60)),
-        ("deepak.alumni@aerospace.in", "4SN15AE011", "Deepak M. K.", demo_pw, "alumni", 2019, "Aeronautical Engineering", "Founder & Systems Engineer, Lakshya Space", "SIT Aeronautical Alumnus actively mentoring CubeSat and propulsion student teams.", 1, ts(-200)),
-        ("sanjana.alumni@uavtech.in", "4SN17AE033", "Sanjana Pai", demo_pw, "alumni", 2021, "Aeronautical Engineering", "Lead GNC Engineer, AeroDynamics India", "Former SAOSC pioneer specializing in PX4 autonomy and sensor fusion.", 1, ts(-190)),
-        ("varun.alumni@xrflight.io", "4SN18AE042", "Varun Acharya", demo_pw, "alumni", 2022, "Aeronautical Engineering", "XR Simulation Architect, SkySim Labs", "SIT Aeronautical Alumnus building VR cockpit training environments.", 1, ts(-150)),
+        (
+            "hod.aero@sitmng.ac.in", "FAC-AERO-01", "Dr. Praveen Shenoy", demo_pw, "hod", None,
+            "Aeronautical Engineering", "Professor & Head of Department",
+            "Head of Department · Aeronautical Engineering, SIT Mangaluru",
+            "Aerodynamics, UAV Systems, Space Propulsion Mentorship, Academic Leadership",
+            "Head of the Department of Aeronautical Engineering at Srinivas Institute of Technology, Mangaluru—guiding SAOSC, Srinivas Lakshya Innovation Centre, and Aero Parallax.",
+            "", "https://linkedin.com/in/dr-praveen-shenoy-sit", "https://instagram.com/sit_aero_mangaluru", "", 1, ts(-180)
+        ),
+        (
+            "raghavendra.aero@sitmng.ac.in", "FAC-AERO-04", "Prof. Raghavendra Rao", demo_pw, "faculty", None,
+            "Aeronautical Engineering", "Faculty Coordinator — Lakshya",
+            "Assistant Professor · Propulsion & Experimental Rocketry",
+            "Solid Rocket Motors, Static-Fire Safety, Nozzle Design, CubeSat Guidance",
+            "Faculty mentor overseeing propulsion safety protocols and student rocketry campaigns at Srinivas Lakshya Innovation Centre.",
+            "", "https://linkedin.com/in/raghavendra-rao-aero", "", "", 1, ts(-170)
+        ),
+        (
+            "shruthi.aero@sitmng.ac.in", "FAC-AERO-07", "Prof. Shruthi Kulkarni", demo_pw, "faculty", None,
+            "Aeronautical Engineering", "Faculty Coordinator — SAOSC & Parallax",
+            "Assistant Professor · Autonomous UAVs & XR Visualization",
+            "Flight Control, ArduPilot, Aircraft Structures, AR/VR Pedagogy",
+            "Faculty coordinator guiding student teams in open-source drones, RC workshops, and immersive aeronautical modules.",
+            "", "https://linkedin.com/in/shruthi-kulkarni-aero", "", "", 1, ts(-160)
+        ),
+        (
+            "karthik.saosc@sitmng.ac.in", "4SN23AE014", "Karthik Nayak", demo_pw, "student", 2027,
+            "Aeronautical Engineering", "SAOSC Lab Lead & Inventory Custodian",
+            "Autonomous UAV Systems Lead · ArduPilot, PX4 & Sensor Fusion",
+            "ArduPilot, PX4, Pixhawk 6C, LiDAR Altitude Hold, SolidWorks, RC Flight Testing",
+            "7th Sem Aeronautical Engineering student leading SAOSC's autonomous quadcopter squad, managing 50+ serialized lab sensors, and training juniors in RC flight.",
+            "", "https://linkedin.com/in/karthik-nayak-aero", "https://instagram.com/karthik.flies.rc", "https://github.com/karthik-saosc", 1, ts(-120)
+        ),
+        (
+            "ananya.lakshya@sitmng.ac.in", "4SN23AE007", "Ananya Shetty", demo_pw, "student", 2027,
+            "Aeronautical Engineering", "Lakshya Centre Lead & Propulsion Custodian",
+            "Sounding Rocket & Propulsion Lead · Static-Fire DAQ & CanSat Telemetry",
+            "OpenRocket, Solid KNSB Static Fire, HX711 Thrust DAQ, CF-PETG 3D Printing, LoRa Telemetry",
+            "7th Sem Aero student spearheading the Lakshya-SR2 3D-printed sounding rocket program, static-fire load-cell instrumentation, and dual-deploy recovery.",
+            "", "https://linkedin.com/in/ananya-shetty-propulsion", "https://instagram.com/ananya.rocketry", "https://github.com/ananya-lakshya", 1, ts(-120)
+        ),
+        (
+            "rohan.parallax@sitmng.ac.in", "4SN24AE029", "Rohan Kulal", demo_pw, "student", 2028,
+            "Aeronautical Engineering", "Aero Parallax XR Lead",
+            "Aerospace AR/VR Developer · Unity XR, WebXR & 3D Jet Propulsion Models",
+            "Unity XR, Meta Quest 3, Blender CAD Cleanup, WebGL, C#, CFD Streamline Visualization",
+            "5th Sem Aero student building interactive VR jet engine cutaways and cockpit training modules adopted by undergraduate propulsion classes.",
+            "", "https://linkedin.com/in/rohan-kulal-xr", "https://instagram.com/rohan.parallax", "https://github.com/rohan-parallax", 1, ts(-100)
+        ),
+        (
+            "nikhil.grad@sitmng.ac.in", "4SN22AE021", "Nikhil Hegde", demo_pw, "student", 2026,
+            "Aeronautical Engineering", "Outgoing SAOSC Senior Custodian",
+            "Fixed-Wing UAV Aerodynamics & Propulsion Bench Engineer",
+            "XFLR5, Fixed-Wing RC Design, BLDC Thrust Testing, EdgeTX/ELRS, Composite Wings",
+            "Final-year senior who led SAOSC's inter-college fixed-wing build and established serialized hardware logging before graduating.",
+            "", "https://linkedin.com/in/nikhil-hegde-uav", "https://instagram.com/nikhil.aerobuilds", "https://github.com/nikhil-uav", 1, ts(-300)
+        ),
+        (
+            "shreya.saosc@sitmng.ac.in", "4SN24AE032", "Shreya Poojary", demo_pw, "student", 2028,
+            "Aeronautical Engineering", "SAOSC Avionics & Telemetry Member",
+            "UAV Avionics Integration & Ground Control Telemetry Engineer",
+            "MAVLink, Mission Planner, Pitot Airspeed Calibration, Soldering, PCB Harnessing",
+            "5th Sem selected SAOSC member specializing in reliable avionics wiring harnesses, Pitot airspeed sensor calibration, and workshop mentoring.",
+            "", "https://linkedin.com/in/shreya-poojary-avionics", "https://instagram.com/shreya.aero.lab", "https://github.com/shreya-avionics", 1, ts(-85)
+        ),
+        (
+            "aditya.lakshya@sitmng.ac.in", "4SN24AE004", "Aditya Kini", demo_pw, "student", 2028,
+            "Aeronautical Engineering", "Lakshya CubeSat & Additive Manufacturing Member",
+            "CubeSat Structures & Carbon-Fiber Additive Manufacturing Engineer",
+            "ANSYS Structural, 1U CubeSat Bus, CF-PETG Slicing, BMP388 Telemetry, Embedded C++",
+            "Selected Srinivas Lakshya member designing 3D-printed rocket fin cans and the 1U CubeSat structural rail chassis.",
+            "", "https://linkedin.com/in/aditya-kini-cubesat", "https://instagram.com/aditya.cubesat", "https://github.com/aditya-lakshya", 1, ts(-80)
+        ),
+        (
+            "meghana.student@sitmng.ac.in", "4SN24AE018", "Meghana Bhat", demo_pw, "student", 2028,
+            "Aeronautical Engineering", "5th Semester Aero Student",
+            "Aeronautical Engineering Undergraduate · Flight Dynamics & CAD",
+            "MATLAB, SolidWorks, Arduino, RC Flight Simulator",
+            "5th Semester Aeronautical Engineering student applying to join SAOSC's avionics team.",
+            "", "https://linkedin.com/in/meghana-bhat-aero", "", "", 1, ts(-60)
+        ),
+        (
+            "deepak.alumni@aerospace.in", "4SN15AE011", "Deepak M. K.", demo_pw, "alumni", 2019,
+            "Aeronautical Engineering", "Founder & Systems Engineer, Lakshya Space",
+            "Aerospace Entrepreneur & Orbital Systems Mentor · SIT Batch of 2019",
+            "CubeSat Mission Design, Rocketry Systems Engineering, Flight Readiness Reviews",
+            "SIT Aeronautical Alumnus who founded Lakshya Space and actively conducts non-monetary tech talks and Flight Readiness Reviews for SIT students.",
+            "", "https://linkedin.com/in/deepak-mk-lakshyaspace", "https://instagram.com/lakshyaspace.in", "", 1, ts(-200)
+        ),
+        (
+            "sanjana.alumni@uavtech.in", "4SN17AE033", "Sanjana Pai", demo_pw, "alumni", 2021,
+            "Aeronautical Engineering", "Lead GNC Engineer, AeroDynamics India",
+            "Guidance, Navigation & Control (GNC) Lead · PX4 & EKF3 Specialist",
+            "GNC, EKF3 Sensor Fusion, Autonomous UAVs, DGCA Compliance, ArduPilot",
+            "Former SAOSC pioneer now leading UAV GNC teams in industry; regularly returns to host hands-on PID tuning workshops for SIT juniors.",
+            "", "https://linkedin.com/in/sanjana-pai-gnc", "https://instagram.com/sanjana.uav", "", 1, ts(-190)
+        ),
+        (
+            "varun.alumni@xrflight.io", "4SN18AE042", "Varun Acharya", demo_pw, "alumni", 2022,
+            "Aeronautical Engineering", "XR Simulation Architect, SkySim Labs",
+            "Aerospace XR Simulation Architect · Real-Time Cockpit Digital Twins",
+            "Unreal Engine, Unity OpenXR, Flight Simulation, 3D Graphics Optimization",
+            "SIT Aeronautical Alumnus mentoring Aero Parallax students on comfortable 90Hz VR aircraft maintenance and cockpit simulators.",
+            "", "https://linkedin.com/in/varun-acharya-xr", "https://instagram.com/varun.xrflight", "", 1, ts(-150)
+        ),
     ]
     conn.executemany(
         """
-        INSERT INTO users (email, usn, full_name, password_hash, global_role, batch_year, department, company_or_title, bio, is_active, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO users (
+            email, usn, full_name, password_hash, global_role, batch_year, department,
+            company_or_title, recruiter_headline, skills, bio, avatar_url,
+            linkedin_url, instagram_url, github_url, is_active, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         users,
     )
 
-    # Fetch user ids by email
-    uid = {
-        row["email"]: row["id"]
-        for row in conn.execute("SELECT id, email FROM users").fetchall()
-    }
+    uid = {row["email"]: row["id"] for row in conn.execute("SELECT id, email FROM users").fetchall()}
 
-    # 3. Curated Club Memberships ("Selected Few")
+    # 3. Curated Club Memberships
     memberships = [
         (uid["shruthi.aero@sitmng.ac.in"], "saosc", "faculty_coordinator", "active", ts(-160)),
         (uid["shruthi.aero@sitmng.ac.in"], "parallax", "faculty_coordinator", "active", ts(-160)),
         (uid["raghavendra.aero@sitmng.ac.in"], "lakshya", "faculty_coordinator", "active", ts(-170)),
         (uid["karthik.saosc@sitmng.ac.in"], "saosc", "club_lead", "active", ts(-120)),
         (uid["nikhil.grad@sitmng.ac.in"], "saosc", "custodian", "active", ts(-300)),
+        (uid["shreya.saosc@sitmng.ac.in"], "saosc", "member", "active", ts(-85)),
         (uid["ananya.lakshya@sitmng.ac.in"], "lakshya", "club_lead", "active", ts(-120)),
+        (uid["aditya.lakshya@sitmng.ac.in"], "lakshya", "member", "active", ts(-80)),
         (uid["rohan.parallax@sitmng.ac.in"], "parallax", "club_lead", "active", ts(-100)),
+        (uid["shreya.saosc@sitmng.ac.in"], "parallax", "member", "active", ts(-45)),
         (uid["deepak.alumni@aerospace.in"], "lakshya", "alumni_mentor", "graduated", ts(-200)),
         (uid["sanjana.alumni@uavtech.in"], "saosc", "alumni_mentor", "graduated", ts(-190)),
         (uid["varun.alumni@xrflight.io"], "parallax", "alumni_mentor", "graduated", ts(-150)),
@@ -433,74 +622,230 @@ def seed_data(conn: sqlite3.Connection) -> None:
         applications,
     )
 
-    # 5. Inventory Items across all 3 clubs
+    # 5. Complete Hardware Inventory (Sensors, Actuators, Flight Controllers, Test Gear, XR Rigs)
     items = [
-        # SAOSC Sensors, Actuators & Flight Controllers
-        ("saosc", "SAOSC-FC-01", "Pixhawk 6C Flight Controller (PM02)", "Flight Controller", "returnable", 4, 3, "units", "Rack A1 — Avionics Drawer", "Good", "STM32H743, Triple-redundant IMU, ArduPilot/PX4 ready", "https://docs.px4.io", 1, 0, ts(-5)),
-        ("saosc", "SAOSC-IMU-04", "MPU-6050 6-DOF Gyro/Accelerometer", "Sensor", "returnable", 12, 10, "modules", "Bin B2 — Sensors Shelf", "Good", "I2C 3.3V-5V, +/-16g accelerometer, +/-2000 deg/s gyro", "", 1, 0, ts(-4)),
-        ("saosc", "SAOSC-GPS-02", "Here3+ CAN GNSS GPS Module", "Sensor", "returnable", 3, 2, "units", "Rack A2 — Navigation Case", "Good", "u-blox M8P RTK capable, DroneCAN interface, built-in compass", "", 0, 0, ts(-3)),
-        ("saosc", "SAOSC-LID-01", "Benewake TFmini-S LiDAR Rangefinder", "Sensor", "returnable", 5, 4, "units", "Bin B4 — Optical Sensors", "Good", "0.1m to 12m range, UART/I2C, precision altitude hold", "", 1, 0, ts(-6)),
-        ("saosc", "SAOSC-PIT-03", "MS4525DO Digital Pitot Airspeed Sensor", "Sensor", "returnable", 4, 4, "kits", "Bin B5 — Fixed-Wing Pitot Box", "Needs Calibration", "Differential pressure I2C sensor with CNC Pitot tube", "", 1, 0, ts(-2)),
-        ("saosc", "SAOSC-ACT-07", "EMAX 2212 935KV Brushless Motor + 30A ESC Set", "Actuator", "returnable", 8, 6, "sets", "Rack C1 — Propulsion Bin", "Good", "Matched 4-in-1 competition quadcopter motor + BLHeli ESC kit", "", 1, 0, ts(-7)),
-        ("saosc", "SAOSC-SRV-11", "MG996R High-Torque Metal Gear Servo", "Actuator", "returnable", 16, 14, "units", "Bin C3 — Control Surfaces", "Good", "10 kg-cm torque @ 6V, aileron/elevator control", "", 1, 0, ts(-1)),
-        ("saosc", "SAOSC-TX-02", "RadioMaster TX16S ELRS Transmitter", "Radio & Telemetry", "returnable", 3, 2, "units", "Cabinet D1 — Locked Radio Case", "Good", "EdgeTX open-source firmware, 2.4GHz ExpressLRS internal module", "", 0, 0, ts(-4)),
-        # Lakshya Equipment + Consumables + Controlled Stock
-        ("lakshya", "LAK-DAQ-01", "Static-Fire 50kg Load Cell + HX711 DAQ Rig", "Test Instrumentation", "returnable", 2, 1, "rigs", "Bay L1 — Static Test Cabinet", "Good", "1000 Hz thrust-curve capture with shielded armored cable", "", 0, 1, ts(-5)),
-        ("lakshya", "LAK-ALT-03", "Dual-Deployment Rocket Flight Altimeter", "Avionics", "returnable", 4, 4, "units", "Drawer L2 — Rocket Avionics", "Good", "Barometric + 16G accel apogee detection, pyro channels", "", 0, 0, ts(-8)),
-        ("lakshya", "LAK-FIL-05", "Carbon-Fiber PETG 3D Print Filament (1kg)", "Consumable", "consumable", 10, 7, "spools", "Drybox L3 — Additive Lab", "Good", "1.75mm CF-PETG for sounding rocket nose cones & fin cans", "", 0, 0, ts(-2)),
-        ("lakshya", "LAK-PRG-02", "KNSB Propellant Lab Precursor Kit (Controlled)", "Controlled Propellant", "controlled", 6, 4, "batches", "Safety Vault L0 — Faculty Key", "Good", "Strictly logged static-fire educational propellant batch; Faculty sign-off mandatory", "", 0, 1, ts(-9)),
+        # SAOSC Sensors, Actuators & Avionics
+        ("saosc", "SAOSC-FC-01", "Pixhawk 6C Flight Controller (PM02)", "Flight Controller", "Holybro", "PX6C-PM02-V3", "returnable", 4, 3, "units", "Rack A1 — Avionics Drawer", "Good", "STM32H743 480MHz, Triple-redundant IMU, Dual Barometer, ArduPilot/PX4 ready", "/static/images/gallery-sensors-kit.jpg", "https://docs.px4.io", 1, 0, ts(-5)),
+        ("saosc", "SAOSC-IMU-04", "MPU-6050 6-DOF Gyro/Accelerometer", "Sensor", "TDK InvenSense", "GY-521-MPU6050", "returnable", 12, 10, "modules", "Bin B2 — Sensors Shelf", "Good", "I2C 3.3V-5V, +/-16g accelerometer, +/-2000 deg/s gyroscope, 16-bit ADC", "/static/images/gallery-sensors-kit.jpg", "", 1, 0, ts(-4)),
+        ("saosc", "SAOSC-GPS-02", "Here3+ CAN GNSS GPS Module", "Sensor", "CubePilot", "HX4-06131-RTK", "returnable", 3, 2, "units", "Rack A2 — Navigation Case", "Good", "u-blox M8P RTK capable, DroneCAN interface, integrated compass & safety switch", "/static/images/gallery-sensors-kit.jpg", "", 0, 0, ts(-3)),
+        ("saosc", "SAOSC-LID-01", "Benewake TFmini-S LiDAR Rangefinder", "Sensor", "Benewake", "TFMINI-S-UART", "returnable", 5, 4, "units", "Bin B4 — Optical Sensors", "Good", "0.1m to 12m range, 100Hz frame rate, UART/I2C precision altitude hold", "/static/images/gallery-sensors-kit.jpg", "", 1, 0, ts(-6)),
+        ("saosc", "SAOSC-PIT-03", "MS4525DO Digital Pitot Airspeed Sensor", "Sensor", "TE Connectivity", "MS4525DO-DS5AI001", "returnable", 4, 4, "kits", "Bin B5 — Fixed-Wing Pitot Box", "Needs Calibration", "Differential pressure I2C airspeed sensor with CNC aluminum Pitot tube", "/static/images/gallery-sensors-kit.jpg", "", 1, 0, ts(-2)),
+        ("saosc", "SAOSC-ACT-07", "EMAX 2212 935KV Brushless Motor + 30A ESC Set", "Actuator", "EMAX", "MT2212-935KV-30A", "returnable", 8, 6, "sets", "Rack C1 — Propulsion Bin", "Good", "Matched competition quadcopter BLDC motor + BLHeli 30A ESC actuator set", "/static/images/gallery-sensors-kit.jpg", "", 1, 0, ts(-7)),
+        ("saosc", "SAOSC-SRV-11", "MG996R High-Torque Metal Gear Servo", "Actuator", "TowerPro", "MG996R-180MG", "returnable", 16, 14, "units", "Bin C3 — Control Surfaces", "Good", "10 kg-cm stall torque @ 6V, dual ball bearing RC aileron/elevator actuator", "/static/images/gallery-sensors-kit.jpg", "", 1, 0, ts(-1)),
+        ("saosc", "SAOSC-TX-02", "RadioMaster TX16S ELRS Transmitter", "Radio & Telemetry", "RadioMaster", "TX16S-MKII-ELRS", "returnable", 3, 2, "units", "Cabinet D1 — Locked Radio Case", "Good", "EdgeTX open-source firmware, 16-channel Hall gimbal, 2.4GHz ExpressLRS", "/static/images/club-saosc.jpg", "", 0, 0, ts(-4)),
+        # Lakshya Instrumentation, Actuators, Consumables & Controlled Stock
+        ("lakshya", "LAK-DAQ-01", "Static-Fire 50kg Load Cell + HX711 DAQ Rig", "Sensor", "Zemic / SIT Custom", "L6E-50KG-DAQ", "returnable", 2, 1, "rigs", "Bay L1 — Static Test Cabinet", "Good", "1000 Hz thrust-curve force sensor with armored signal shielding & USB DAQ", "/static/images/club-lakshya.jpg", "", 0, 1, ts(-5)),
+        ("lakshya", "LAK-ALT-03", "Dual-Deployment Rocket Flight Altimeter", "Sensor", "Altus Metrum", "TELEMETRUM-V3", "returnable", 4, 4, "units", "Drawer L2 — Rocket Avionics", "Good", "MS5607 barometric + 16G accelerometer apogee sensor with dual pyro outputs", "/static/images/club-lakshya.jpg", "", 0, 0, ts(-8)),
+        ("lakshya", "LAK-ACT-04", "CanSat Autogyro Micro-Actuator & Servo Bay", "Actuator", "Savox", "SH-0255MG-BAY", "returnable", 4, 4, "units", "Drawer L2 — Payload Actuators", "Good", "High-speed titanium-gear deployment actuators for CanSat descent control", "/static/images/club-lakshya.jpg", "", 0, 0, ts(-5)),
+        ("lakshya", "LAK-FIL-05", "Carbon-Fiber PETG 3D Print Filament (1kg)", "Consumable", "eSUN", "CF-PETG-175-BLK", "consumable", 10, 7, "spools", "Drybox L3 — Additive Lab", "Good", "1.75mm 20% chopped carbon-fiber PETG for sounding rocket nose cones & fins", "/static/images/club-lakshya.jpg", "", 0, 0, ts(-2)),
+        ("lakshya", "LAK-PRG-02", "KNSB Propellant Lab Precursor Kit (Controlled)", "Controlled Propellant", "SIT Propulsion Lab", "KNSB-EDU-85G", "controlled", 6, 4, "batches", "Safety Vault L0 — Faculty Key", "Good", "Strictly logged static-fire educational propellant batch; Faculty sign-off mandatory", "/static/images/club-lakshya.jpg", "", 0, 1, ts(-9)),
         # Aero Parallax XR Gear
-        ("parallax", "PAR-VR-01", "Meta Quest 3 VR Headset (512GB) — Rig A", "XR Headset", "xr_rig", 1, 1, "unit", "XR Locker P1 — Charging Dock", "Good", "Mixed-reality passthrough, dual Touch Plus controllers, elite strap", "", 0, 0, ts(-1)),
-        ("parallax", "PAR-VR-02", "Meta Quest 3 VR Headset (512GB) — Rig B", "XR Headset", "xr_rig", 1, 1, "unit", "XR Locker P2 — Charging Dock", "Good", "Loaded with SIT Turbofan Disassembly & Cockpit Trainer APKs", "", 0, 0, ts(-1)),
-        ("parallax", "PAR-WS-01", "RTX 4070 Aerospace XR Workstation", "GPU Workstation", "xr_rig", 1, 1, "station", "Lab 305 — Desk 01", "Good", "Unity 6, Unreal Engine 5, Blender, OpenXR link tether", "", 0, 0, ts(-2)),
+        ("parallax", "PAR-VR-01", "Meta Quest 3 VR Headset (512GB) — Rig A", "XR Headset", "Meta", "MQ3-512-SIT-A", "xr_rig", 1, 1, "unit", "XR Locker P1 — Charging Dock", "Good", "Mixed-reality passthrough, dual Touch Plus controllers, elite battery strap", "/static/images/club-parallax.jpg", "", 0, 0, ts(-1)),
+        ("parallax", "PAR-VR-02", "Meta Quest 3 VR Headset (512GB) — Rig B", "XR Headset", "Meta", "MQ3-512-SIT-B", "xr_rig", 1, 1, "unit", "XR Locker P2 — Charging Dock", "Good", "Loaded with SIT Turbofan Disassembly & Cockpit Trainer APKs", "/static/images/club-parallax.jpg", "", 0, 0, ts(-1)),
+        ("parallax", "PAR-WS-01", "RTX 4070 Aerospace XR Workstation", "GPU Workstation", "Custom SIT Studio", "SIT-XRWS-4070", "xr_rig", 1, 1, "station", "Lab 305 — Desk 01", "Good", "Unity 6, Unreal Engine 5, Blender, OpenXR fiber link tether", "/static/images/club-parallax.jpg", "", 0, 0, ts(-2)),
     ]
     conn.executemany(
         """
-        INSERT INTO inventory_items (club_slug, asset_tag, name, category, item_type, total_qty, available_qty, unit, bin_location, condition_status, specs, datasheet_url, allow_non_member_borrow, requires_faculty_signoff, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO inventory_items (
+            club_slug, asset_tag, name, category, manufacturer, model_number, item_type,
+            total_qty, available_qty, unit, bin_location, condition_status, specs,
+            image_url, datasheet_url, allow_non_member_borrow, requires_faculty_signoff, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         items,
     )
 
-    item_id = {
-        row["asset_tag"]: row["id"]
-        for row in conn.execute("SELECT id, asset_tag FROM inventory_items").fetchall()
-    }
+    item_rows = conn.execute("SELECT * FROM inventory_items").fetchall()
+    item_id = {row["asset_tag"]: row["id"] for row in item_rows}
 
-    # 6. Inventory Issue/Return Transactions (including 1 overdue item so HOD escalation & No-Dues work immediately!)
+    # 5B. Individual Serial Number Registry for EVERY hardware unit in SAOSC, Lakshya & Parallax!
+    serial_prefix_map = {
+        "SAOSC-FC-01": ("SN-PX6C-25", ["4SN23AE014"]),
+        "SAOSC-IMU-04": ("SN-MPU6-25", ["4SN24AE018", "4SN24AE018"]),
+        "SAOSC-GPS-02": ("SN-HR3C-25", ["4SN22AE021"]),
+        "SAOSC-LID-01": ("SN-TFMS-25", ["4SN24AE029"]),
+        "SAOSC-PIT-03": ("SN-MS45-25", []),
+        "SAOSC-ACT-07": ("SN-EMAX-25", ["4SN22AE021", "4SN22AE021"]),
+        "SAOSC-SRV-11": ("SN-MG99-25", ["4SN23AE014", "4SN23AE014"]),
+        "SAOSC-TX-02": ("SN-TX16-25", ["4SN23AE014"]),
+        "LAK-DAQ-01": ("SN-LDAQ-25", ["4SN23AE007"]),
+        "LAK-ALT-03": ("SN-LALT-25", []),
+        "LAK-ACT-04": ("SN-LACT-25", []),
+        "LAK-FIL-05": ("LOT-CFP-25", []),
+        "LAK-PRG-02": ("LOT-KNS-25", []),
+        "PAR-VR-01": ("SN-MQ3A-25", []),
+        "PAR-VR-02": ("SN-MQ3B-25", []),
+        "PAR-WS-01": ("SN-XRWS-25", []),
+    }
+    serial_records = []
+    for row in item_rows:
+        tag = row["asset_tag"]
+        prefix, issued_usns = serial_prefix_map.get(tag, (f"SN-{tag}", []))
+        total = row["total_qty"]
+        avail = row["available_qty"]
+        used_count = total - avail
+        is_cons = row["item_type"] in ("consumable", "controlled")
+        for idx in range(1, total + 1):
+            sn = f"{prefix}-{idx:03d}"
+            if idx <= used_count:
+                u_status = "Consumed" if is_cons else "Issued"
+                holder = issued_usns[idx - 1] if (idx - 1) < len(issued_usns) else ("4SN23AE007" if is_cons else "")
+            elif row["condition_status"] == "Needs Calibration" and idx == 1:
+                u_status = "Needs Calibration"
+                holder = ""
+            else:
+                u_status = "Available"
+                holder = ""
+            serial_records.append((
+                row["id"],
+                sn,
+                u_status,
+                holder,
+                "2025-08-14",
+                "2026-10-01" if row["category"] in ("Sensor", "Flight Controller") else "2026-09-15",
+                "Verified at lab shelf audit" if u_status == "Available" else ("Logged against mission batch" if u_status == "Consumed" else "Active custody log"),
+            ))
+    conn.executemany(
+        """
+        INSERT INTO inventory_serial_units (item_id, serial_number, unit_status, assigned_to_usn, purchase_date, calibration_date, unit_notes)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        serial_records,
+    )
+
+    # 6. Inventory Issue/Return Transactions
     transactions = [
-        # Active on-time loan
-        (item_id["SAOSC-FC-01"], "saosc", "issue", "Karthik Nayak", "4SN23AE014", "karthik.saosc@sitmng.ac.in", 1, 1, "Garuda-X4 Autonomous Waypoint Tuning", uid["nikhil.grad@sitmng.ac.in"], ts(-3), dstr(4), "issued", None, None, None, "Issued with GPS mast & power module."),
-        # Overdue loan (shows up in HOD Overdue Escalations & No-Dues report!)
-        (item_id["SAOSC-IMU-04"], "saosc", "issue", "Meghana Bhat", "4SN24AE018", "meghana.student@sitmng.ac.in", 0, 2, "5th Sem Aircraft Stability Mini-Project", uid["karthik.saosc@sitmng.ac.in"], ts(-14), dstr(-5), "issued", None, None, None, "Approved non-member departmental project loan."),
-        # Active GPS loan
-        (item_id["SAOSC-GPS-02"], "saosc", "issue", "Nikhil Hegde", "4SN22AE021", "nikhil.grad@sitmng.ac.in", 1, 1, "SAE Aero Autonomous Drop Calibration", uid["karthik.saosc@sitmng.ac.in"], ts(-2), dstr(5), "issued", None, None, None, "Verified CAN connector intact."),
-        # Returned historical audit entry
-        (item_id["SAOSC-LID-01"], "saosc", "issue", "Karthik Nayak", "4SN23AE014", "karthik.saosc@sitmng.ac.in", 1, 1, "Indoor Hover Altitude Hold Bench Test", uid["nikhil.grad@sitmng.ac.in"], ts(-18), dstr(-12), "returned", ts(-13), uid["nikhil.grad@sitmng.ac.in"], "Good", "Returned clean, optical lens inspected."),
-        # Active LiDAR loan
-        (item_id["SAOSC-LID-01"], "saosc", "issue", "Rohan Kulal", "4SN24AE029", "rohan.parallax@sitmng.ac.in", 0, 1, "AR Obstacle Mapping Cross-Club Demo", uid["karthik.saosc@sitmng.ac.in"], ts(-1), dstr(6), "issued", None, None, None, "Cross-club demo with Aero Parallax."),
-        # Active Motor set loan
-        (item_id["SAOSC-ACT-07"], "saosc", "issue", "Nikhil Hegde", "4SN22AE021", "nikhil.grad@sitmng.ac.in", 1, 2, "Thrust Bench Characterization for Inter-College Race", uid["karthik.saosc@sitmng.ac.in"], ts(-4), dstr(3), "issued", None, None, None, "All 8 bullet connectors checked."),
-        # Active Servo loan
-        (item_id["SAOSC-SRV-11"], "saosc", "issue", "Karthik Nayak", "4SN23AE014", "karthik.saosc@sitmng.ac.in", 1, 2, "Zephyr-FW Aileron Hinge Upgrade", uid["nikhil.grad@sitmng.ac.in"], ts(-2), dstr(5), "issued", None, None, None, "Horns and screws included."),
-        # Active Radio loan
-        (item_id["SAOSC-TX-02"], "saosc", "issue", "Karthik Nayak", "4SN23AE014", "karthik.saosc@sitmng.ac.in", 1, 1, "Weekend Field Flight Training — SIT Ground", uid["nikhil.grad@sitmng.ac.in"], ts(-1), dstr(2), "issued", None, None, None, "Battery charged to 8.2V."),
-        # Lakshya active DAQ loan
-        (item_id["LAK-DAQ-01"], "lakshya", "issue", "Ananya Shetty", "4SN23AE007", "ananya.lakshya@sitmng.ac.in", 1, 1, "Lakshya-SR2 Static Thrust Stand Calibration", uid["raghavendra.aero@sitmng.ac.in"], ts(-2), dstr(5), "issued", None, None, None, "Faculty signed off calibration run."),
-        # Lakshya consumable deduction
-        (item_id["LAK-FIL-05"], "lakshya", "consume", "Ananya Shetty", "4SN23AE007", "ananya.lakshya@sitmng.ac.in", 1, 3, "Printed Ogive Nose Cones & Fin Cans for SR2", uid["ananya.lakshya@sitmng.ac.in"], ts(-6), None, "consumed", ts(-6), uid["ananya.lakshya@sitmng.ac.in"], "Good", "3 spools logged against Mission LAK-SR2."),
-        # Lakshya controlled propellant batch deduction
-        (item_id["LAK-PRG-02"], "lakshya", "consume", "Ananya Shetty", "4SN23AE007", "ananya.lakshya@sitmng.ac.in", 1, 2, "Supervised Static-Fire Test #04 (Cleared by Faculty)", uid["raghavendra.aero@sitmng.ac.in"], ts(-10), None, "consumed", ts(-10), uid["raghavendra.aero@sitmng.ac.in"], "Good", "Supervised burn completed safely; thrust curve archived."),
+        (item_id["SAOSC-FC-01"], "saosc", "issue", "SN-PX6C-25-001", "Karthik Nayak", "4SN23AE014", "karthik.saosc@sitmng.ac.in", 1, 1, "Garuda-X4 Autonomous Waypoint Tuning", uid["nikhil.grad@sitmng.ac.in"], ts(-3), dstr(4), "issued", None, None, None, "Issued with GPS mast & power module."),
+        (item_id["SAOSC-IMU-04"], "saosc", "issue", "SN-MPU6-25-001, SN-MPU6-25-002", "Meghana Bhat", "4SN24AE018", "meghana.student@sitmng.ac.in", 0, 2, "5th Sem Aircraft Stability Mini-Project", uid["karthik.saosc@sitmng.ac.in"], ts(-14), dstr(-5), "issued", None, None, None, "Approved non-member departmental project loan."),
+        (item_id["SAOSC-GPS-02"], "saosc", "issue", "SN-HR3C-25-001", "Nikhil Hegde", "4SN22AE021", "nikhil.grad@sitmng.ac.in", 1, 1, "SAE Aero Autonomous Drop Calibration", uid["karthik.saosc@sitmng.ac.in"], ts(-2), dstr(5), "issued", None, None, None, "Verified CAN connector intact."),
+        (item_id["SAOSC-LID-01"], "saosc", "issue", "SN-TFMS-25-002", "Karthik Nayak", "4SN23AE014", "karthik.saosc@sitmng.ac.in", 1, 1, "Indoor Hover Altitude Hold Bench Test", uid["nikhil.grad@sitmng.ac.in"], ts(-18), dstr(-12), "returned", ts(-13), uid["nikhil.grad@sitmng.ac.in"], "Good", "Returned clean, optical lens inspected."),
+        (item_id["SAOSC-LID-01"], "saosc", "issue", "SN-TFMS-25-001", "Rohan Kulal", "4SN24AE029", "rohan.parallax@sitmng.ac.in", 0, 1, "AR Obstacle Mapping Cross-Club Demo", uid["karthik.saosc@sitmng.ac.in"], ts(-1), dstr(6), "issued", None, None, None, "Cross-club demo with Aero Parallax."),
+        (item_id["SAOSC-ACT-07"], "saosc", "issue", "SN-EMAX-25-001, SN-EMAX-25-002", "Nikhil Hegde", "4SN22AE021", "nikhil.grad@sitmng.ac.in", 1, 2, "Thrust Bench Characterization for Inter-College Race", uid["karthik.saosc@sitmng.ac.in"], ts(-4), dstr(3), "issued", None, None, None, "All 8 bullet connectors checked."),
+        (item_id["SAOSC-SRV-11"], "saosc", "issue", "SN-MG99-25-001, SN-MG99-25-002", "Karthik Nayak", "4SN23AE014", "karthik.saosc@sitmng.ac.in", 1, 2, "Zephyr-FW Aileron Hinge Upgrade", uid["nikhil.grad@sitmng.ac.in"], ts(-2), dstr(5), "issued", None, None, None, "Horns and screws included."),
+        (item_id["SAOSC-TX-02"], "saosc", "issue", "SN-TX16-25-001", "Karthik Nayak", "4SN23AE014", "karthik.saosc@sitmng.ac.in", 1, 1, "Weekend Field Flight Training — SIT Ground", uid["nikhil.grad@sitmng.ac.in"], ts(-1), dstr(2), "issued", None, None, None, "Battery charged to 8.2V."),
+        (item_id["LAK-DAQ-01"], "lakshya", "issue", "SN-LDAQ-25-001", "Ananya Shetty", "4SN23AE007", "ananya.lakshya@sitmng.ac.in", 1, 1, "Lakshya-SR2 Static Thrust Stand Calibration", uid["raghavendra.aero@sitmng.ac.in"], ts(-2), dstr(5), "issued", None, None, None, "Faculty signed off calibration run."),
+        (item_id["LAK-FIL-05"], "lakshya", "consume", "LOT-CFP-25-001..003", "Ananya Shetty", "4SN23AE007", "ananya.lakshya@sitmng.ac.in", 1, 3, "Printed Ogive Nose Cones & Fin Cans for SR2", uid["ananya.lakshya@sitmng.ac.in"], ts(-6), None, "consumed", ts(-6), uid["ananya.lakshya@sitmng.ac.in"], "Good", "3 spools logged against Mission LAK-SR2."),
+        (item_id["LAK-PRG-02"], "lakshya", "consume", "LOT-KNS-25-001..002", "Ananya Shetty", "4SN23AE007", "ananya.lakshya@sitmng.ac.in", 1, 2, "Supervised Static-Fire Test #04 (Cleared by Faculty)", uid["raghavendra.aero@sitmng.ac.in"], ts(-10), None, "consumed", ts(-10), uid["raghavendra.aero@sitmng.ac.in"], "Good", "Supervised burn completed safely; thrust curve archived."),
     ]
     conn.executemany(
         """
-        INSERT INTO inventory_transactions (item_id, club_slug, tx_type, borrower_name, borrower_usn, borrower_email, is_club_member, quantity, purpose, issued_by, issued_at, due_date, status, returned_at, returned_to, return_condition, notes)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO inventory_transactions (
+            item_id, club_slug, tx_type, serial_number, borrower_name, borrower_usn, borrower_email,
+            is_club_member, quantity, purpose, issued_by, issued_at, due_date,
+            status, returned_at, returned_to, return_condition, notes
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         transactions,
     )
 
-    # 7. Lab Progress Posts (Aggregated on Root Hub & Alumni Showcase)
+    # 7. Workshops, Competitions, Flyers & Brochures (Requirement 3!)
+    events_media = [
+        (
+            "saosc", "Competition", "Coastal Karnataka Autonomous Drone Challenge 2026",
+            "GPS-Denied Payload Drop & Precision Autonomous Landing",
+            dstr(-12), "NITK Surathkal / Coastal Engineering Circuit", "2nd Place · 18 Engineering Colleges", 18,
+            "SAOSC's Garuda-X4 autonomous quadcopter flew a fully autonomous ArduPilot + TFmini-S LiDAR mission, securing 2nd place overall among 18 competing teams from Karnataka.",
+            "Autonomous takeoff, waypoint sweep & precision payload release|Real-time MAVLink telemetry monitoring|Zero manual overrides during final heat|Team: Karthik Nayak, Nikhil Hegde, Shreya Poojary",
+            "/static/images/flyer-saosc-drone.jpg", "", uid["karthik.saosc@sitmng.ac.in"], ts(-10)
+        ),
+        (
+            "saosc", "Workshop", "3-Day Hands-On RC Foam-Trainer & ArduPilot Build Camp",
+            "Official Workshop Flyer & Participant Brochure",
+            dstr(-28), "SAOSC Lab 104 & SIT Flight Ground, Valachil", "24 Students Certified · 4 Airframes Flown", 24,
+            "Intensive 3-day departmental workshop covering airfoil hot-wire wing cutting, servo control linkages, CG balancing, buddy-box RC flight, and Mission Planner configuration.",
+            "Day 1: Airfoil aerodynamics & hot-wire wing fabrication|Day 2: BLDC motor, ESC, servo & Pixhawk wiring|Day 3: Range checks & supervised maiden flights at SIT ground|Zero registration fees for SIT Aeronautical students",
+            "/static/images/gallery-workshop-flight.jpg", "", uid["nikhil.grad@sitmng.ac.in"], ts(-26)
+        ),
+        (
+            "saosc", "Brochure", "SAOSC 2026 Lab Capabilities & Induction Brochure",
+            "Open-Source Flight Systems · Sensor Vault · Inter-College Squads",
+            dstr(-5), "Department of Aeronautical Engineering, SIT", "Official Club Brochure 2026", 45,
+            "Comprehensive overview of SAOSC's campus drone lab, open-source ArduPilot/PX4 training tracks, inter-college SAE Aero roadmap, and selective recruitment criteria.",
+            "Structured 3-stage pilot & avionics certification track|55+ serialized sensors, actuators & flight controllers|Dedicated alumni workshop mentorship calendar|Verified contributor portfolios for recruiters",
+            "/static/images/club-saosc.jpg", "", uid["karthik.saosc@sitmng.ac.in"], ts(-5)
+        ),
+        (
+            "lakshya", "Workshop", "Sounding Rocketry, OpenRocket & Static-Fire Instrumentation Symposium",
+            "Official Event Flyer & Technical Brochure",
+            dstr(-20), "Propulsion Wing Lab 202 & SIT Test Pad", "32 Participants · 142 N Live Static Fire", 32,
+            "Technical symposium and hands-on build session demonstrating CF-PETG 3D-printed fin cans, OpenRocket stability margins, and live load-cell thrust curve acquisition.",
+            "OpenRocket CP/CG stability & apogee simulation lab|Carbon-fiber PETG additive airframe print parameters|Faculty-supervised static-fire safety checklist & DAQ capture|Alumni mentorship review with Lakshya Space engineers",
+            "/static/images/flyer-lakshya-rocket.jpg", "", uid["ananya.lakshya@sitmng.ac.in"], ts(-18)
+        ),
+        (
+            "lakshya", "Competition", "National Inter-College CanSat Telemetry & Recovery Challenge",
+            "SIT-CanSat Mark III — Autogyro Descent & 433MHz LoRa Ground Station",
+            dstr(-40), "National Student Aerospace Challenge", "Top 5 Finalist · 98.6% Telemetry Lock", 12,
+            "Srinivas Lakshya Innovation Centre designed and dropped SIT-CanSat Mark III featuring dual-stage parachute/autogyro deceleration and live pressure-altitude ground telemetry.",
+            "1.8 km verified LoRa packet reception|Custom 3D-printed shock-resistant avionics frame|Zero structural damage on touchdown|Led by Ananya Shetty & Aditya Kini",
+            "/static/images/club-lakshya.jpg", "", uid["ananya.lakshya@sitmng.ac.in"], ts(-38)
+        ),
+        (
+            "parallax", "Workshop", "AR/VR Jet Propulsion & WebXR Aerospace Design Bootcamp",
+            "Official Workshop Flyer & Demo Brochure",
+            dstr(-15), "Aero Digital & XR Studio — Lab 305", "60+ Students Experienced VR Turbofan", 62,
+            "Hands-on Unity XR and WebGL bootcamp where students converted CAD turbofan engine assemblies and NACA airfoil streamlines into interactive Meta Quest 3 and browser demos.",
+            "CAD-to-GLB mesh optimization for 90Hz VR comfort|Interactive turbofan compressor & combustor cutaway|Live NACA 2412 airflow visualization in browser|Joint 1U CubeSat Digital Twin built with Lakshya",
+            "/static/images/club-parallax.jpg", "", uid["rohan.parallax@sitmng.ac.in"], ts(-14)
+        ),
+    ]
+    conn.executemany(
+        """
+        INSERT INTO club_events_media (
+            club_slug, event_type, title, subtitle, event_date, venue, achievement_badge,
+            participants_count, summary, highlights, flyer_image_url, brochure_file_url, created_by, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        events_media,
+    )
+
+    # 8. Verified Member Contributions (Recruiter Portfolio Ecosystem — Requirement 4!)
+    contributions_data = [
+        (uid["karthik.saosc@sitmng.ac.in"], "saosc", "Competition Award", "Garuda-X4 Autonomous Drone — 2nd Place (Coastal Karnataka Challenge)", "Team Captain & Flight-Stack Integrator", "2nd Place · 18 Colleges", "Architected Pixhawk 6C + ArduPilot 4.5 + TFmini-S LiDAR GPS-denied autonomous indoor navigation and precision payload drop.", "Nov 2026", "Dr. Praveen Shenoy, HOD — Aeronautical Engg.", ts(-12)),
+        (uid["karthik.saosc@sitmng.ac.in"], "saosc", "Hardware Stewardship", "Digitized SAOSC Serialized Sensor & Actuator Inventory", "Lead Lab Custodian", "55+ Assets Tracked", "Cataloged and serialized all flight controllers, IMUs, GPS modules, servos, and BLDC motors with QR shelf stickers and audit logs.", "Oct 2026", "Prof. Shruthi Kulkarni, Faculty Coordinator", ts(-30)),
+        (uid["karthik.saosc@sitmng.ac.in"], "saosc", "Workshop Conducted", "Hands-On RC Trainer & Mission Planner Student Camp", "Lead Instructor", "24 Juniors Trained", "Delivered practical sessions on PID loop tuning, failsafe configuration, and buddy-box flight testing.", "Sep 2026", "Dr. Praveen Shenoy, HOD — Aeronautical Engg.", ts(-45)),
+        (uid["nikhil.grad@sitmng.ac.in"], "saosc", "Project Lead", "Zephyr-FW 1.4m Fixed-Wing Open-Source Trainer Airframe", "Aerodynamics & Structures Lead", "41 Successful Flights", "Designed cambered foam-composite wing geometry in XFLR5 and built modular servo/Pitot mount for inter-college pilot training.", "Aug 2026", "Dr. Praveen Shenoy, HOD — Aeronautical Engg.", ts(-60)),
+        (uid["shreya.saosc@sitmng.ac.in"], "saosc", "Project Lead", "Redundant Avionics Power Harness & Pitot Calibration Bench", "Avionics & Telemetry Engineer", "Zero In-Flight Power Faults", "Engineered vibration-damped Pixhawk power distribution and differential airspeed calibration protocol for fixed-wing UAVs.", "Nov 2026", "Prof. Shruthi Kulkarni, Faculty Coordinator", ts(-20)),
+        (uid["ananya.lakshya@sitmng.ac.in"], "lakshya", "Research & Testing", "Lakshya-SR2 3D-Printed Sounding Rocket Static-Fire Campaign", "Mission Lead & DAQ Architect", "142 N Peak Thrust · 2.4s Burn", "Led 4 faculty-supervised static-fire trials with a 1000Hz HX711 50kg load-cell thrust stand and zero nozzle erosion.", "Nov 2026", "Prof. Raghavendra Rao, Faculty Coordinator", ts(-8)),
+        (uid["ananya.lakshya@sitmng.ac.in"], "lakshya", "Competition Award", "SIT-CanSat Mark III — National Top 5 Finalist", "Telemetry & Recovery Lead", "98.6% LoRa Packet Lock @ 1.8km", "Integrated BMP388 + IMU flight telemetry and dual-stage autogyro deceleration assembly.", "Oct 2026", "Dr. Praveen Shenoy, HOD — Aeronautical Engg.", ts(-38)),
+        (uid["aditya.lakshya@sitmng.ac.in"], "lakshya", "Project Lead", "1U CubeSat Structural Bus & CF-PETG Rocket Fin Can Fabrication", "Structures & Additive Lead", "Mass < 1.15 kg · 3D-Printed", "Engineered modular aluminum/CF-PETG 1U satellite rails and printed aerodynamic ogive nose cones for Lakshya-SR2.", "Oct 2026", "Prof. Raghavendra Rao, Faculty Coordinator", ts(-25)),
+        (uid["rohan.parallax@sitmng.ac.in"], "parallax", "Project Lead", "Interactive VR High-Bypass Turbofan Engine Disassembly", "Lead XR Developer (Unity / WebXR)", "60+ Students Trained in Lab", "Created a real-time 90Hz Meta Quest 3 and browser-accessible cutaway turbine module integrated into 5th-Sem Propulsion Lab.", "Dec 2026", "Dr. Praveen Shenoy, HOD — Aeronautical Engg.", ts(-5)),
+        (uid["rohan.parallax@sitmng.ac.in"], "parallax", "Workshop Conducted", "Aero Parallax WebXR & CAD Optimization Bootcamp", "Workshop Lead", "62 Attendees", "Trained aeronautical students on optimizing SolidWorks/Blender aerospace meshes for smooth VR/AR experiences.", "Nov 2026", "Prof. Shruthi Kulkarni, Faculty Coordinator", ts(-15)),
+        (uid["deepak.alumni@aerospace.in"], "lakshya", "Alumni Mentorship", "Pre-Launch Flight Readiness Review (FRR) — SIT-CanSat Mark II", "Alumni Chief Mentor (Non-Monetary)", "Successful 650m Apogee Recovery", "Volunteered a 3-hour NASA-style technical design review catching a critical parachute reefing snag before competition.", "Oct 2026", "Dr. Praveen Shenoy, HOD — Aeronautical Engg.", ts(-45)),
+        (uid["sanjana.alumni@uavtech.in"], "saosc", "Alumni Mentorship", "DGCA-Compliant Autonomous UAV Redundancy Tech Talk", "Alumni Guest Speaker (Non-Monetary)", "54 Students Attended", "Shared industrial GNC redundancy practices adopted by 3 undergraduate drone capstone projects.", "Nov 2026", "Dr. Praveen Shenoy, HOD — Aeronautical Engg.", ts(-30)),
+    ]
+    conn.executemany(
+        """
+        INSERT INTO member_contributions (user_id, club_slug, category, title, role_played, impact_metric, description, date_label, verified_by, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        contributions_data,
+    )
+
+    # 9. Club & Equipment Photo Showcase (Requirement 5!)
+    gallery_photos = [
+        ("saosc", "Club & Lab", "SAOSC Open-Source UAV Workbench (Lab 104)", "Autonomous carbon-fiber quadcopter with LiDAR turret and fixed-wing RC aircraft ready for pre-flight diagnostics.", "/static/images/club-saosc.jpg", dstr(-5), uid["karthik.saosc@sitmng.ac.in"], ts(-5)),
+        ("saosc", "Sensors & Equipment", "Serialized Sensors, Actuators & Pixhawk Kit", "Complete layout of Pixhawk 6C, MPU-6050 IMUs, Benewake LiDAR, Pitot tube, BLDC motors, ESCs, and MG996R metal-gear servos.", "/static/images/gallery-sensors-kit.jpg", dstr(-4), uid["karthik.saosc@sitmng.ac.in"], ts(-4)),
+        ("saosc", "Workshops & Competitions", "Hands-On RC Aircraft & Drone Training Session", "Selected SAOSC mentors guiding juniors on wing assembly, control linkages, and telemetry bench calibration.", "/static/images/gallery-workshop-flight.jpg", dstr(-18), uid["nikhil.grad@sitmng.ac.in"], ts(-18)),
+        ("saosc", "Team & People", "Coastal Karnataka Autonomous Drone Challenge Poster", "Highlighting SAOSC's 2nd-place autonomous quadcopter squad across 18 engineering colleges.", "/static/images/flyer-saosc-drone.jpg", dstr(-12), uid["karthik.saosc@sitmng.ac.in"], ts(-12)),
+        ("lakshya", "Club & Lab", "Srinivas Lakshya Rocketry & 1U CubeSat Cleanroom Bench", "CF-PETG 3D-printed sounding rocket nose cone and fin assembly alongside anodized 1U CubeSat bus with Kapton thermal foil.", "/static/images/club-lakshya.jpg", dstr(-7), uid["ananya.lakshya@sitmng.ac.in"], ts(-7)),
+        ("lakshya", "Workshops & Competitions", "Lakshya Sounding Rocketry Symposium Visual", "Technical symposium featuring static-fire load-cell DAQ demonstrations and CanSat telemetry drops.", "/static/images/flyer-lakshya-rocket.jpg", dstr(-16), uid["ananya.lakshya@sitmng.ac.in"], ts(-16)),
+        ("lakshya", "Sensors & Equipment", "Avionics Telemetry & Instrumentation Hardware", "Barometric altimeters, thrust sensors, and servo deployment hardware tracked inside Lakshya's Vault.", "/static/images/gallery-sensors-kit.jpg", dstr(-9), uid["aditya.lakshya@sitmng.ac.in"], ts(-9)),
+        ("parallax", "Club & Lab", "Aero Parallax Spatial Studio & Holographic Turbofan", "Meta Quest 3 XR hardware paired with interactive high-bypass jet engine cutaway and aerodynamic streamlines.", "/static/images/club-parallax.jpg", dstr(-3), uid["rohan.parallax@sitmng.ac.in"], ts(-3)),
+        ("parallax", "Workshops & Competitions", "Aerospace Blueprint & Digital Twin Engineering Desk", "Converting classical airfoil geometry and orbital mechanics blueprints into immersive VR/WebXR courseware.", "/static/images/alumni-circle.jpg", dstr(-10), uid["rohan.parallax@sitmng.ac.in"], ts(-10)),
+    ]
+    conn.executemany(
+        """
+        INSERT INTO club_gallery_photos (club_slug, photo_category, title, caption, image_url, taken_date, uploaded_by, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        gallery_photos,
+    )
+
+    # 10. Lab Progress Posts
     posts = [
         ("saosc", "2nd Place at Coastal Karnataka Autonomous Drone Challenge", "Competition", "Our selected SAOSC squad flew Garuda-X4 through GPS-denied indoor payload delivery and precision landing using open-source ArduPilot + TFmini LiDAR.", "2nd Place · 18 Colleges", uid["karthik.saosc@sitmng.ac.in"], ts(-5)),
         ("lakshya", "Lakshya-SR2 3D-Printed Sounding Rocket Completes Static Fire #04", "Propulsion Test", "Achieved 142 N peak thrust over 2.4s burn duration with zero nozzle erosion on the carbon-fiber PETG fin can and phenolic liner assembly.", "142 N Peak Thrust", uid["ananya.lakshya@sitmng.ac.in"], ts(-8)),
@@ -516,7 +861,7 @@ def seed_data(conn: sqlite3.Connection) -> None:
         posts,
     )
 
-    # 8. Alumni Non-Monetary Contributions (Workshops, Tech Talks, Design Reviews — NO MONEY!)
+    # 11. Alumni Non-Monetary Contributions
     contributions = [
         ("saosc", uid["sanjana.alumni@uavtech.in"], "Sanjana Pai", "sanjana.alumni@uavtech.in", 2021, "AeroDynamics India", "Hands-On Workshop", "Tuning ArduPilot PID Loops & EKF3 Sensor Fusion on Custom Quads", "Practical bench-to-field workshop covering flight log analysis in Mission Planner, notch filtering for vibration suppression, and safe autonomous waypoint transitions.", "Hybrid", dstr(12), "3 Hours", "Bring laptop with Mission Planner installed; open to SAOSC & interested Aero students.", 35, "approved", uid["hod.aero@sitmng.ac.in"], "Approved by HOD; Lab 104 + SIT Flight Ground reserved.", "", 1, ts(-9)),
         ("lakshya", uid["deepak.alumni@aerospace.in"], "Deepak M. K.", "deepak.alumni@aerospace.in", 2019, "Lakshya Space", "Tech Talk / Guest Lecture", "From Student CanSats to Orbital CubeSat Systems Engineering", "Interactive technical lecture sharing mission budgeting, thermal/structural margins, and real startup lessons from SIT's own aerospace alumni.", "On-Campus at SIT", dstr(18), "2 Hours", "Open to all Aeronautical Engineering students and Lakshya members.", 80, "approved", uid["hod.aero@sitmng.ac.in"], "Scheduled in Seminar Hall 2.", "", 1, ts(-7)),
@@ -526,29 +871,27 @@ def seed_data(conn: sqlite3.Connection) -> None:
     ]
     conn.executemany(
         """
-        INSERT INTO alumni_contributions (club_slug, alumni_user_id, alumni_name, alumni_email, alumni_batch, alumni_org, contribution_type, title, abstract, delivery_mode, proposed_date, duration_hours, prerequisites, max_seats, status, approved_by, review_note, impact_summary, non_monetary_confirmed, created_at)
+        INSERT INTO alumni_contributions (
+            club_slug, alumni_user_id, alumni_name, alumni_email, alumni_batch, alumni_org,
+            contribution_type, title, abstract, delivery_mode, proposed_date, duration_hours,
+            prerequisites, max_seats, status, approved_by, review_note, impact_summary, non_monetary_confirmed, created_at
+        )
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         contributions,
     )
 
-    # Seed a few workshop registrations for upcoming approved sessions
-    first_approved = conn.execute(
-        "SELECT id FROM alumni_contributions WHERE status = 'approved' ORDER BY id LIMIT 1"
-    ).fetchone()
+    first_approved = conn.execute("SELECT id FROM alumni_contributions WHERE status = 'approved' ORDER BY id LIMIT 1").fetchone()
     if first_approved:
         conn.executemany(
-            """
-            INSERT INTO workshop_registrations (contribution_id, student_name, usn, email, registered_at)
-            VALUES (?, ?, ?, ?, ?)
-            """,
+            "INSERT INTO workshop_registrations (contribution_id, student_name, usn, email, registered_at) VALUES (?, ?, ?, ?, ?)",
             [
                 (first_approved["id"], "Karthik Nayak", "4SN23AE014", "karthik.saosc@sitmng.ac.in", ts(-4)),
                 (first_approved["id"], "Meghana Bhat", "4SN24AE018", "meghana.student@sitmng.ac.in", ts(-2)),
             ],
         )
 
-    # 9. Lab Expertise Needs Board (Pull-based non-monetary requests for Alumni)
+    # 12. Expertise Needs
     needs = [
         ("saosc", "ArduPlane Fixed-Wing Autonomous Takeoff & Landing Review", "Project Design Review", "Looking for an alumnus with fixed-wing UAV experience for a 90-minute review of our airspeed calibration and launch parameters before the spring competition.", "Next Month", "open", "", uid["karthik.saosc@sitmng.ac.in"], ts(-5)),
         ("lakshya", "Solid Rocket Nozzle Throat Sizing & Thermal Liner Workshop", "Hands-On Workshop", "Seeking an alumnus in propulsion or thermal analysis to guide our 3D-printed sounding rocket team on graphite/phenolic nozzle throat calculations.", "Upcoming Semester", "open", "", uid["ananya.lakshya@sitmng.ac.in"], ts(-4)),
@@ -556,38 +899,28 @@ def seed_data(conn: sqlite3.Connection) -> None:
         ("saosc", "LiPo Safety & Field Telemetry Best Practices", "Tech Talk / Guest Lecture", "Practical talk for newly inducted SAOSC juniors on battery health, range checks, and failsafe testing.", "Completed", "matched", "Sanjana Pai (Batch 2021)", uid["karthik.saosc@sitmng.ac.in"], ts(-25)),
     ]
     conn.executemany(
-        """
-        INSERT INTO expertise_needs (club_slug, title, contribution_type, description, target_timeframe, status, matched_alumni_name, posted_by, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
+        "INSERT INTO expertise_needs (club_slug, title, contribution_type, description, target_timeframe, status, matched_alumni_name, posted_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         needs,
     )
 
-    # 10. SAOSC Fleet & Flight Logs
+    # 13. SAOSC Fleet, Lakshya Missions/Safety/Print, Parallax Bookings/Assets
     fleet = [
         ("SAOSC-UAV-01", "Garuda-X4 Autonomous Quad", "Quadcopter (450mm Carbon)", "ArduPilot 4.5 (Pixhawk 6C)", "Flight Ready", 24, "Completed 14-min autonomous waypoint grid + LiDAR precision land.", "Coastal Karnataka Drone Challenge", ts(-2)),
         ("SAOSC-RC-02", "Zephyr-FW Foam Trainer", "Fixed-Wing Trainer (1.4m)", "ArduPlane / Manual Buddy-Box", "In Maintenance", 41, "Replacing right aileron MG996R servo horn after crosswind landing.", "Junior Pilot Induction Batch", ts(-1)),
         ("SAOSC-FPV-03", "Vayu-5 Micro Racer", "5-inch Freestyle/Race Quad", "Betaflight 4.5 + ELRS 2.4GHz", "Flight Ready", 19, "PID tuned for low propwash; ready for inter-college gate timing.", "NITK / Regional Inter-College Race", ts(-4)),
     ]
     conn.executemany(
-        """
-        INSERT INTO saosc_fleet (callsign, aircraft_name, platform_type, flight_stack, status, battery_cycles, last_flight_note, competition_target, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
+        "INSERT INTO saosc_fleet (callsign, aircraft_name, platform_type, flight_stack, status, battery_cycles, last_flight_note, competition_target, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         fleet,
     )
 
-    # 11. Lakshya Missions, Safety Clearances & 3D Print Queue
     missions = [
         ("LAK-SR2", "Lakshya-SR2 Sounding Rocket", "3D-Printed Sounding Rocket", "Solid KNSB Motor + Dual-Deploy Chute", "Static Fire Qualified", 78, "Target Apogee: 850 m", "Static Fire #04 logged 142 N peak thrust; preparing range safety dossier.", "Cleared for Assembly", ts(-4)),
         ("LAK-CS3", "SIT-CanSat Mark III", "CanSat Telemetry Payload", "BMP388 + IMU + 433MHz LoRa + Autogyro", "Field Drop Testing", 65, "1.8 km Live Telemetry", "Hill-drop verified 98.6% packet lock; tuning descent rate to 7.5 m/s.", "Cleared", ts(-3)),
         ("LAK-CUB1", "Lakshya-1U CubeSat Engineering Model", "1U CubeSat Bus", "3D-Printed Frame + Solar EPS + Cold-Gas Study", "CAD & Thermal Design", 42, "10x10x10 cm Mass < 1.2 kg", "Completed aluminum/PETG mock chassis fit-check and EPS power budget.", "Design Phase", ts(-6)),
     ]
     conn.executemany(
-        """
-        INSERT INTO lakshya_missions (code, mission_name, vehicle_type, propulsion_or_payload, stage, progress_pct, target_metric, latest_test_log, safety_status, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
+        "INSERT INTO lakshya_missions (code, mission_name, vehicle_type, propulsion_or_payload, stage, progress_pct, target_metric, latest_test_log, safety_status, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         missions,
     )
 
@@ -596,36 +929,26 @@ def seed_data(conn: sqlite3.Connection) -> None:
         ("LAK-SR2", "Static-Fire Test #04 — Baseline Thrust Curve", "Solid KNSB Educational Batch (75g)", "Ananya Shetty", "4SN23AE007", "Faculty supervisor present on site, load cell zeroed, wind < 8 knots, remote trigger tested.", "approved", uid["raghavendra.aero@sitmng.ac.in"], "Approved and supervised on SIT Test Pad.", ts(-11)),
     ]
     conn.executemany(
-        """
-        INSERT INTO lakshya_safety_clearances (mission_code, activity_title, propellant_class, submitted_by_name, submitted_by_usn, checklist_summary, status, approved_by, decision_note, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
+        "INSERT INTO lakshya_safety_clearances (mission_code, activity_title, propellant_class, submitted_by_name, submitted_by_usn, checklist_summary, status, approved_by, decision_note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         clearances,
     )
 
     print_jobs = [
         ("SR2 Ogive Nose Cone v4.2", "LAK-SR2", "CF-PETG", 185, "Ananya Shetty", "4SN23AE007", "Printing", ts(-1)),
-        ("CanSat Autogyro Rotor Hub", "LAK-CS3", "PLA+", 62, "Ananya Shetty", "4SN23AE007", "Queued", ts(0)),
-        ("1U CubeSat Rail Bracket Set", "LAK-CUB1", "PETG", 110, "Ananya Shetty", "4SN23AE007", "Completed", ts(-4)),
+        ("CanSat Autogyro Rotor Hub", "LAK-CS3", "PLA+", 62, "Aditya Kini", "4SN24AE004", "Queued", ts(0)),
+        ("1U CubeSat Rail Bracket Set", "LAK-CUB1", "PETG", 110, "Aditya Kini", "4SN24AE004", "Completed", ts(-4)),
     ]
     conn.executemany(
-        """
-        INSERT INTO lakshya_print_jobs (part_name, mission_code, material, estimated_grams, requester_name, requester_usn, status, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        """,
+        "INSERT INTO lakshya_print_jobs (part_name, mission_code, material, estimated_grams, requester_name, requester_usn, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         print_jobs,
     )
 
-    # 12. Aero Parallax XR Bookings & 3D Asset Library
     bookings = [
         ("Meta Quest 3 VR Headset — Rig A", "PAR-VR-01", dstr(1), "10:00 - 12:00", "Rohan Kulal", "4SN24AE029", "Testing Turbofan Blade Disassembly Hand-Tracking", "Confirmed", ts(-1)),
         ("RTX 4070 Aerospace XR Workstation", "PAR-WS-01", dstr(1), "14:00 - 16:00", "Rohan Kulal", "4SN24AE029", "Baking Wind-Tunnel Streamline Shaders for WebXR", "Confirmed", ts(-1)),
     ]
     conn.executemany(
-        """
-        INSERT INTO parallax_xr_bookings (rig_name, asset_tag, booking_date, time_slot, student_name, usn, project_purpose, status, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
+        "INSERT INTO parallax_xr_bookings (rig_name, asset_tag, booking_date, time_slot, student_name, usn, project_purpose, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         bookings,
     )
 
@@ -635,9 +958,6 @@ def seed_data(conn: sqlite3.Connection) -> None:
         ("1U CubeSat Structural Bus & Deployables", "cubesat", "Space Systems VR", "WebXR + Lakshya Collab", "Joint Aero Parallax × Lakshya interactive 1U satellite structure with deployable solar arrays and comms antenna.", "7th Sem — Space Mechanics", ts(-5)),
     ]
     conn.executemany(
-        """
-        INSERT INTO parallax_assets (title, model_key, category, engine, summary, course_tag, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-        """,
+        "INSERT INTO parallax_assets (title, model_key, category, engine, summary, course_tag, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
         xr_assets,
     )

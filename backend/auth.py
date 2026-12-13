@@ -56,7 +56,13 @@ def serialize_user(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]
         "batch_year": row["batch_year"],
         "department": row["department"],
         "company_or_title": row["company_or_title"],
+        "recruiter_headline": row["recruiter_headline"] if "recruiter_headline" in row.keys() else "",
+        "skills": row["skills"] if "skills" in row.keys() else "",
         "bio": row["bio"],
+        "avatar_url": row["avatar_url"] if "avatar_url" in row.keys() else "",
+        "linkedin_url": row["linkedin_url"] if "linkedin_url" in row.keys() else "",
+        "instagram_url": row["instagram_url"] if "instagram_url" in row.keys() else "",
+        "github_url": row["github_url"] if "github_url" in row.keys() else "",
         "memberships": memberships,
     }
 
@@ -122,6 +128,17 @@ def is_club_member(user: dict[str, Any] | None, club_slug: str) -> bool:
     if is_hod(user):
         return True
     return active_club_role(user, club_slug) in ("faculty_coordinator", "club_lead", "custodian", "member")
+
+
+def can_access_lab_vault(user: dict[str, Any] | None, club_slug: str) -> bool:
+    """SAOSC and Lakshya inventory vaults require authenticated club member, custodian, faculty, or HOD login."""
+    if club_slug not in ("saosc", "lakshya"):
+        return True
+    if not user:
+        return False
+    if is_faculty_or_hod(user):
+        return True
+    return is_club_member(user, club_slug)
 
 
 def can_review_applications(user: dict[str, Any] | None, club_slug: str) -> bool:

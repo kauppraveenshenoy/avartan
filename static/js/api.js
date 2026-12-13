@@ -60,6 +60,20 @@
     updatePrintJob: (id, status) => request("POST", `/api/lakshya/print-jobs/${id}/status`, { status }),
     createBooking: (payload) => request("POST", "/api/parallax/bookings", payload),
 
+    contributors: (club, q) => {
+      const p = new URLSearchParams();
+      if (club) p.set("club", club);
+      if (q) p.set("q", q);
+      const qs = p.toString();
+      return request("GET", qs ? `/api/contributors?${qs}` : "/api/contributors");
+    },
+    contributorDossier: (key) => request("GET", `/api/contributors/${encodeURIComponent(key)}`),
+    addContribution: (payload) => request("POST", "/api/contributors/contributions", payload),
+    updateProfile: (payload) => request("POST", "/api/profile/update", payload),
+    createEventMedia: (payload) => request("POST", "/api/events-media", payload),
+    addGalleryPhoto: (payload) => request("POST", "/api/gallery", payload),
+    uploadMedia: (payload) => request("POST", "/api/media/upload", payload),
+
     submitApplication: (payload) => request("POST", "/api/applications", payload),
     reviewApplication: (id, payload) => request("POST", `/api/applications/${id}/review`, payload),
     updateMemberRole: (membershipId, payload) => request("POST", `/api/governance/members/${membershipId}/role`, payload),

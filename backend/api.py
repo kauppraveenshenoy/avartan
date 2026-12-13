@@ -2,15 +2,21 @@
 
 from __future__ import annotations
 
+import base64
 import csv
 import io
 import os
+import re
+import secrets
 import sqlite3
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from backend import auth
-from backend.db import hash_password, verify_password
+from backend.db import BASE_DIR, hash_password, verify_password
+
+UPLOADS_DIR = BASE_DIR / "static" / "uploads"
 
 VALID_CLUBS = ("saosc", "lakshya", "parallax")
 VALID_CONTRIBUTION_TYPES = (
@@ -238,10 +244,44 @@ def get_hub_overview(conn: sqlite3.Connection, user: dict[str, Any] | None) -> d
         ).fetchall()
     ]
     alumni_data = get_alumni_overview(conn, user, club_slug=None)
+    contributors = get_contributors(conn)["contributors"][:6]
+    events_media = [
+        _serialize_event_media(r)
+        for r in conn.execute(
+            """
+            SELECT e.*, c.short_name AS club_short_name, c.accent_color
+            FROM club_events_media e
+            JOIN clubs c ON c.slug = e.club_slug
+            ORDER BY e.event_date DESC, e.id DESC
+            LIMIT 6
+            """
+        ).fetchall()
+    ]
+    gallery = [
+        dict(r)
+        for r in conn.execute(
+            """
+            SELECT g.*, c.short_name AS club_short_name, c.accent_color
+            FROM club_gallery_photos g
+            JOIN clubs c ON c.slug = g.club_slug
+            ORDER BY g.created_at DESC
+            LIMIT 8
+            """
+        ).fetchall()
+    ]
     return {
         "progress_posts": posts,
         "alumni": alumni_data,
+        "featured_contributors": contributors,
+        "events_media": events_media,
+        "gallery_preview": gallery,
     }
+
+
+def _serialize_event_media(row: sqlite3.Row) -> dict[str, Any]:
+    d = dict(row)
+    d["highlights_list"] = [h.strip() for h in (d.get("highlights") or "").split("|") if h.strip()]
+    return d
 
 
 def get_club_detail(conn: sqlite3.Connection, user: dict[str, Any] | None, slug: str) -> dict[str, Any]:
@@ -250,13 +290,16 @@ def get_club_detail(conn: sqlite3.Connection, user: dict[str, Any] | None, slug:
 
     club = dict(conn.execute("SELECT * FROM clubs WHERE slug = ?", (slug,)).fetchone())
     club["focus_list"] = [x.strip() for x in club["focus_areas"].split(",") if x.strip()]
+    club["what_we_do_list"] = [x.strip() for x in (club.get("what_we_do_points") or "").split("|") if x.strip()]
 
     members = [
         dict(r)
         for r in conn.execute(
             """
             SELECT cm.id AS membership_id, cm.club_role, cm.status, cm.joined_at,
-                   u.id AS user_id, u.full_name, u.usn, u.email, u.global_role, u.batch_year, u.company_or_title
+                   u.id AS user_id, u.full_name, u.usn, u.email, u.global_role, u.batch_year,
+                   u.company_or_title, u.recruiter_headline, u.skills, u.bio,
+                   u.avatar_url, u.linkedin_url, u.instagram_url, u.github_url
             FROM club_memberships cm
             JOIN users u ON u.id = cm.user_id
             WHERE cm.club_slug = ? AND cm.status = 'active'
@@ -274,11 +317,43 @@ def get_club_detail(conn: sqlite3.Connection, user: dict[str, Any] | None, slug:
         dict(r)
         for r in conn.execute(
             """
-            SELECT u.full_name, u.batch_year, u.company_or_title, u.bio
+            SELECT u.id AS user_id, u.full_name, u.usn, u.batch_year, u.company_or_title,
+                   u.recruiter_headline, u.skills, u.bio, u.avatar_url,
+                   u.linkedin_url, u.instagram_url, u.github_url, cm.club_role, cm.status
             FROM club_memberships cm
             JOIN users u ON u.id = cm.user_id
             WHERE cm.club_slug = ? AND (cm.club_role = 'alumni_mentor' OR u.global_role = 'alumni')
             ORDER BY u.batch_year DESC
+            """,
+            (slug,),
+        ).fetchall()
+    ]
+
+    associated_members = get_contributors(conn, club_slug=slug)["contributors"]
+
+    events_media = [
+        _serialize_event_media(r)
+        for r in conn.execute(
+            """
+            SELECT e.*, c.short_name AS club_short_name, c.accent_color
+            FROM club_events_media e
+            JOIN clubs c ON c.slug = e.club_slug
+            WHERE e.club_slug = ?
+            ORDER BY e.event_date DESC, e.id DESC
+            """,
+            (slug,),
+        ).fetchall()
+    ]
+
+    gallery_photos = [
+        dict(r)
+        for r in conn.execute(
+            """
+            SELECT g.*, c.short_name AS club_short_name, c.accent_color
+            FROM club_gallery_photos g
+            JOIN clubs c ON c.slug = g.club_slug
+            WHERE g.club_slug = ?
+            ORDER BY g.created_at DESC
             """,
             (slug,),
         ).fetchall()
@@ -299,11 +374,12 @@ def get_club_detail(conn: sqlite3.Connection, user: dict[str, Any] | None, slug:
         ).fetchall()
     ]
 
-    inventory = get_inventory(conn, slug=slug)
+    inventory = get_inventory(conn, slug=slug, user=user)
     alumni = get_alumni_overview(conn, user, club_slug=slug)
 
     permissions = {
         "can_manage_inventory": auth.can_manage_inventory(user, slug),
+        "can_access_lab_vault": auth.can_access_lab_vault(user, slug),
         "is_club_member": auth.is_club_member(user, slug),
         "can_review_applications": auth.can_review_applications(user, slug),
         "can_approve_safety": auth.can_approve_safety(user),
@@ -351,6 +427,9 @@ def get_club_detail(conn: sqlite3.Connection, user: dict[str, Any] | None, slug:
         "club": club,
         "members": members,
         "alumni_mentors": alumni_mentors,
+        "associated_members": associated_members,
+        "events_media": events_media,
+        "gallery_photos": gallery_photos,
         "posts": posts,
         "inventory": inventory,
         "alumni": alumni,
@@ -360,33 +439,100 @@ def get_club_detail(conn: sqlite3.Connection, user: dict[str, Any] | None, slug:
 
 
 # ---------------------------------------------------------------------------
-# Digital Inventory & Sensor Logbook Engine
+# Digital Inventory & Serialized Sensor/Actuator Vault Engine
 # ---------------------------------------------------------------------------
+
+def _inventory_summary(conn: sqlite3.Connection, slug: str | None) -> dict[str, Any]:
+    where = "WHERE club_slug = ?" if (slug in VALID_CLUBS) else ""
+    params = [slug] if (slug in VALID_CLUBS) else []
+    rows = conn.execute(f"SELECT category, total_qty, available_qty FROM inventory_items {where}", params).fetchall()
+    total_skus = len(rows)
+    total_units = sum(r["total_qty"] for r in rows)
+    available_units = sum(r["available_qty"] for r in rows)
+    sensor_units = sum(r["total_qty"] for r in rows if "sensor" in r["category"].lower() or "flight" in r["category"].lower())
+    actuator_units = sum(r["total_qty"] for r in rows if "actuator" in r["category"].lower())
+    other_units = max(0, total_units - sensor_units - actuator_units)
+    serial_sql = (
+        "SELECT COUNT(*) AS cnt FROM inventory_serial_units su JOIN inventory_items i ON i.id = su.item_id WHERE i.club_slug = ?"
+        if (slug in VALID_CLUBS)
+        else "SELECT COUNT(*) AS cnt FROM inventory_serial_units"
+    )
+    total_serials = conn.execute(serial_sql, params).fetchone()["cnt"]
+    return {
+        "total_skus": total_skus,
+        "total_units": total_units,
+        "available_units": available_units,
+        "issued_or_used_units": max(0, total_units - available_units),
+        "sensor_units": sensor_units,
+        "actuator_units": actuator_units,
+        "other_units": other_units,
+        "total_serials": total_serials,
+    }
+
 
 def get_inventory(
     conn: sqlite3.Connection,
     slug: str | None = None,
     query: str | None = None,
     category: str | None = None,
+    user: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    summary = _inventory_summary(conn, slug)
+
+    # Enforce dedicated Login Vault protection for SAOSC and Srinivas Lakshya
+    if slug in ("saosc", "lakshya") and not auth.can_access_lab_vault(user, slug):
+        return {
+            "locked": True,
+            "lock_reason": f"Authorized {slug.upper()} member, custodian, faculty, or HOD sign-in is required to access the serialized sensor & actuator vault.",
+            "summary": summary,
+            "items": [],
+            "transactions": [],
+            "active_loans": [],
+            "overdue_count": 0,
+            "categories": [],
+        }
+
     clauses = []
     params: list[Any] = []
     if slug and slug in VALID_CLUBS:
         clauses.append("club_slug = ?")
         params.append(slug)
+    elif not auth.is_faculty_or_hod(user):
+        # Unscoped inventory query should not expose locked club serial vaults to unauthenticated guests
+        allowed = [c for c in VALID_CLUBS if auth.can_access_lab_vault(user, c)]
+        if not allowed:
+            return {"locked": True, "summary": summary, "items": [], "transactions": [], "active_loans": [], "overdue_count": 0, "categories": []}
+        clauses.append(f"club_slug IN ({','.join('?' for _ in allowed)})")
+        params.extend(allowed)
+
     if category and category != "all":
         clauses.append("category = ?")
         params.append(category)
     if query:
         q = f"%{query.strip()}%"
-        clauses.append("(asset_tag LIKE ? OR name LIKE ? OR specs LIKE ? OR bin_location LIKE ?)")
-        params.extend([q, q, q, q])
+        clauses.append("(asset_tag LIKE ? OR name LIKE ? OR specs LIKE ? OR bin_location LIKE ? OR manufacturer LIKE ? OR model_number LIKE ?)")
+        params.extend([q, q, q, q, q, q])
 
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     items = [
         dict(r)
-        for r in conn.execute(f"SELECT * FROM inventory_items {where} ORDER BY club_slug, asset_tag", params).fetchall()
+        for r in conn.execute(f"SELECT * FROM inventory_items {where} ORDER BY club_slug, category, asset_tag", params).fetchall()
     ]
+
+    # Attach individual serial units to every item
+    if items:
+        item_ids = [i["id"] for i in items]
+        ph = ",".join("?" for _ in item_ids)
+        serial_rows = conn.execute(
+            f"SELECT * FROM inventory_serial_units WHERE item_id IN ({ph}) ORDER BY serial_number ASC",
+            item_ids,
+        ).fetchall()
+        serials_by_item: dict[int, list[dict[str, Any]]] = {}
+        for sr in serial_rows:
+            serials_by_item.setdefault(sr["item_id"], []).append(dict(sr))
+        for item in items:
+            item["serial_units"] = serials_by_item.get(item["id"], [])
+            item["issued_qty"] = max(0, item["total_qty"] - item["available_qty"])
 
     tx_where = "WHERE t.club_slug = ?" if (slug and slug in VALID_CLUBS) else ""
     tx_params = [slug] if (slug and slug in VALID_CLUBS) else []
@@ -411,6 +557,8 @@ def get_inventory(
     categories = sorted({i["category"] for i in items})
 
     return {
+        "locked": False,
+        "summary": summary,
         "items": items,
         "transactions": transactions,
         "active_loans": active_loans,
@@ -419,14 +567,28 @@ def get_inventory(
     }
 
 
-def get_inventory_by_tag(conn: sqlite3.Connection, asset_tag: str) -> dict[str, Any]:
-    row = conn.execute(
-        "SELECT * FROM inventory_items WHERE UPPER(asset_tag) = ?",
-        (asset_tag.strip().upper(),),
-    ).fetchone()
+def get_inventory_by_tag(conn: sqlite3.Connection, asset_tag: str, user: dict[str, Any] | None = None) -> dict[str, Any]:
+    clean = asset_tag.strip().upper()
+    row = conn.execute("SELECT * FROM inventory_items WHERE UPPER(asset_tag) = ?", (clean,)).fetchone()
     if not row:
-        raise APIError(404, f"Asset tag '{asset_tag}' not found in lab inventory.")
+        # Also allow scanning/searching by an individual serial number directly!
+        su = conn.execute("SELECT item_id FROM inventory_serial_units WHERE UPPER(serial_number) = ?", (clean,)).fetchone()
+        if su:
+            row = conn.execute("SELECT * FROM inventory_items WHERE id = ?", (su["item_id"],)).fetchone()
+    if not row:
+        raise APIError(404, f"Asset tag or serial number '{asset_tag}' not found in lab inventory.")
 
+    if not auth.can_access_lab_vault(user, row["club_slug"]):
+        raise APIError(403, f"Please sign in as an authorized {row['club_slug'].upper()} member, custodian, faculty, or HOD to inspect serialized hardware.")
+
+    item = dict(row)
+    item["serial_units"] = [
+        dict(s)
+        for s in conn.execute(
+            "SELECT * FROM inventory_serial_units WHERE item_id = ? ORDER BY serial_number ASC",
+            (row["id"],),
+        ).fetchall()
+    ]
     history = [
         _enrich_transaction(r)
         for r in conn.execute(
@@ -443,7 +605,7 @@ def get_inventory_by_tag(conn: sqlite3.Connection, asset_tag: str) -> dict[str, 
             (row["id"],),
         ).fetchall()
     ]
-    return {"item": dict(row), "history": history}
+    return {"item": item, "history": history}
 
 
 def create_inventory_item(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
@@ -470,35 +632,67 @@ def create_inventory_item(conn: sqlite3.Connection, user: dict[str, Any] | None,
     if existing:
         raise APIError(409, f"Asset tag {asset_tag} already exists.")
 
+    default_img = "/static/images/gallery-sensors-kit.jpg" if slug == "saosc" else f"/static/images/club-{slug}.jpg"
     cur = conn.execute(
         """
         INSERT INTO inventory_items (
-            club_slug, asset_tag, name, category, item_type, total_qty, available_qty,
-            unit, bin_location, condition_status, specs, datasheet_url,
-            allow_non_member_borrow, requires_faculty_signoff, updated_at
+            club_slug, asset_tag, name, category, manufacturer, model_number, item_type,
+            total_qty, available_qty, unit, bin_location, condition_status, specs,
+            image_url, datasheet_url, allow_non_member_borrow, requires_faculty_signoff, updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Good', ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Good', ?, ?, ?, ?, ?, ?)
         """,
         (
             slug,
             asset_tag,
             str(payload["name"]).strip(),
             str(payload["category"]).strip(),
+            str(payload.get("manufacturer", "")).strip(),
+            str(payload.get("model_number", "")).strip(),
             item_type,
             total_qty,
             total_qty,
             str(payload.get("unit", "units")).strip() or "units",
             str(payload["bin_location"]).strip(),
             str(payload.get("specs", "")).strip(),
+            str(payload.get("image_url", "")).strip() or default_img,
             str(payload.get("datasheet_url", "")).strip(),
             1 if payload.get("allow_non_member_borrow", True) else 0,
             1 if (payload.get("requires_faculty_signoff") or item_type == "controlled") else 0,
             now_ts(),
         ),
     )
+    new_item_id = cur.lastrowid
+
+    # Parse explicit serial numbers OR auto-generate clean serial units matching total_qty
+    raw_serials = str(payload.get("serial_numbers", "")).strip()
+    parsed_serials = [s.strip().upper() for s in re.split(r"[\n,;]+", raw_serials) if s.strip()] if raw_serials else []
+    serial_prefix = f"SN-{asset_tag}"
+    while len(parsed_serials) < total_qty:
+        idx = len(parsed_serials) + 1
+        candidate = f"{serial_prefix}-{idx:03d}"
+        if candidate not in parsed_serials:
+            parsed_serials.append(candidate)
+
+    today = today_str()
+    for sn in parsed_serials[:total_qty]:
+        try:
+            conn.execute(
+                """
+                INSERT INTO inventory_serial_units (item_id, serial_number, unit_status, assigned_to_usn, purchase_date, calibration_date, unit_notes)
+                VALUES (?, ?, 'Available', '', ?, ?, 'Registered in lab vault')
+                """,
+                (new_item_id, sn, today, today),
+            )
+        except sqlite3.IntegrityError:
+            raise APIError(409, f"Serial number '{sn}' is already registered to another unit.")
+
     conn.commit()
-    item = dict(conn.execute("SELECT * FROM inventory_items WHERE id = ?", (cur.lastrowid,)).fetchone())
-    return {"item": item, "message": f"Component {asset_tag} added to lab inventory."}
+    item = dict(conn.execute("SELECT * FROM inventory_items WHERE id = ?", (new_item_id,)).fetchone())
+    item["serial_units"] = [
+        dict(s) for s in conn.execute("SELECT * FROM inventory_serial_units WHERE item_id = ?", (new_item_id,)).fetchall()
+    ]
+    return {"item": item, "message": f"Component {asset_tag} registered with {total_qty} serialized unit(s)."}
 
 
 def issue_inventory_item(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
@@ -538,7 +732,6 @@ def issue_inventory_item(conn: sqlite3.Connection, user: dict[str, Any] | None, 
     borrower_name = str(payload["borrower_name"]).strip()
     borrower_email = str(payload.get("borrower_email", "")).strip()
 
-    # Check if borrower is an active club member in DB
     member_row = conn.execute(
         """
         SELECT cm.id FROM club_memberships cm
@@ -562,20 +755,49 @@ def issue_inventory_item(conn: sqlite3.Connection, user: dict[str, Any] | None, 
     if not is_consumable and not due_date:
         raise APIError(400, "Expected return due_date is required for returnable hardware.")
 
+    # Allocate specific serial number(s) from inventory_serial_units
+    chosen_sn = str(payload.get("serial_number", "")).strip().upper()
+    allocated_serials: list[str] = []
+    if chosen_sn:
+        sn_row = conn.execute(
+            "SELECT * FROM inventory_serial_units WHERE item_id = ? AND UPPER(serial_number) = ? AND unit_status = 'Available'",
+            (item["id"], chosen_sn),
+        ).fetchone()
+        if sn_row:
+            allocated_serials.append(sn_row["serial_number"])
+    if len(allocated_serials) < qty:
+        needed = qty - len(allocated_serials)
+        extra_rows = conn.execute(
+            "SELECT serial_number FROM inventory_serial_units WHERE item_id = ? AND unit_status = 'Available' ORDER BY serial_number ASC LIMIT ?",
+            (item["id"], needed + len(allocated_serials)),
+        ).fetchall()
+        for r in extra_rows:
+            if r["serial_number"] not in allocated_serials and len(allocated_serials) < qty:
+                allocated_serials.append(r["serial_number"])
+
+    new_unit_status = "Consumed" if is_consumable else "Issued"
+    for sn in allocated_serials:
+        conn.execute(
+            "UPDATE inventory_serial_units SET unit_status = ?, assigned_to_usn = ? WHERE serial_number = ?",
+            (new_unit_status, borrower_usn, sn),
+        )
+    serial_str = ", ".join(allocated_serials)
+
     now = now_ts()
     cur = conn.execute(
         """
         INSERT INTO inventory_transactions (
-            item_id, club_slug, tx_type, borrower_name, borrower_usn, borrower_email,
+            item_id, club_slug, tx_type, serial_number, borrower_name, borrower_usn, borrower_email,
             is_club_member, quantity, purpose, issued_by, issued_at, due_date,
             status, returned_at, returned_to, return_condition, notes
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             item["id"],
             slug,
             tx_type,
+            serial_str,
             borrower_name,
             borrower_usn,
             borrower_email,
@@ -613,7 +835,8 @@ def issue_inventory_item(conn: sqlite3.Connection, user: dict[str, Any] | None, 
         ).fetchone()
     )
     action_label = "deducted" if is_consumable else "issued"
-    return {"transaction": tx, "message": f"{qty} {item['unit']} of {item['asset_tag']} {action_label} to {borrower_name} ({borrower_usn})."}
+    sn_note = f" [{serial_str}]" if serial_str else ""
+    return {"transaction": tx, "message": f"{qty} {item['unit']} of {item['asset_tag']}{sn_note} {action_label} to {borrower_name} ({borrower_usn})."}
 
 
 def return_inventory_item(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
@@ -647,8 +870,16 @@ def return_inventory_item(conn: sqlite3.Connection, user: dict[str, Any] | None,
         (new_status, now, user["id"], condition, combined_notes, tx_id),
     )
 
+    # Restore tracked serial unit statuses
+    unit_target_status = "Damaged" if condition == "Damaged" else ("Needs Calibration" if condition == "Needs Calibration" else "Available")
+    serials = [s.strip() for s in (row["serial_number"] or "").split(",") if s.strip()]
+    for sn in serials:
+        conn.execute(
+            "UPDATE inventory_serial_units SET unit_status = ?, assigned_to_usn = '' WHERE serial_number = ?",
+            (unit_target_status, sn),
+        )
+
     if condition == "Damaged":
-        # Flag item as Damaged (do not add broken hardware back to immediately usable stock)
         conn.execute(
             "UPDATE inventory_items SET condition_status = 'Damaged', updated_at = ? WHERE id = ?",
             (now, row["item_id"]),
@@ -1573,3 +1804,301 @@ def get_annual_report(conn: sqlite3.Connection) -> dict[str, Any]:
         "clubs": clubs_summary,
         "alumni_sessions": alumni_sessions,
     }
+
+
+# ---------------------------------------------------------------------------
+# Recruiter-Ready Associated Members, Verified Portfolios, Flyers & Gallery
+# ---------------------------------------------------------------------------
+
+def _serialize_contributor(conn: sqlite3.Connection, row: sqlite3.Row, club_slug: str | None = None) -> dict[str, Any]:
+    u = dict(row)
+    memberships = [
+        dict(m)
+        for m in conn.execute(
+            """
+            SELECT cm.club_slug, cm.club_role, cm.status, cm.joined_at, c.short_name AS club_short_name, c.accent_color
+            FROM club_memberships cm
+            JOIN clubs c ON c.slug = cm.club_slug
+            WHERE cm.user_id = ? AND cm.status IN ('active', 'graduated')
+            ORDER BY CASE cm.status WHEN 'active' THEN 1 ELSE 2 END, cm.club_slug
+            """,
+            (u["id"],),
+        ).fetchall()
+    ]
+    c_filter = "AND mc.club_slug = ?" if (club_slug in VALID_CLUBS) else ""
+    c_params: list[Any] = [u["id"], club_slug] if (club_slug in VALID_CLUBS) else [u["id"]]
+    contribs = [
+        dict(c)
+        for c in conn.execute(
+            f"""
+            SELECT mc.*, cl.short_name AS club_short_name, cl.accent_color
+            FROM member_contributions mc
+            JOIN clubs cl ON cl.slug = mc.club_slug
+            WHERE mc.user_id = ? {c_filter}
+            ORDER BY mc.created_at DESC
+            """,
+            c_params,
+        ).fetchall()
+    ]
+    return {
+        "id": u["id"],
+        "full_name": u["full_name"],
+        "usn": u["usn"],
+        "email": u["email"],
+        "global_role": u["global_role"],
+        "batch_year": u["batch_year"],
+        "department": u["department"],
+        "company_or_title": u["company_or_title"],
+        "recruiter_headline": u.get("recruiter_headline") or u["company_or_title"],
+        "skills_list": [s.strip() for s in (u.get("skills") or "").split(",") if s.strip()],
+        "bio": u["bio"],
+        "avatar_url": u.get("avatar_url") or "",
+        "linkedin_url": u.get("linkedin_url") or "",
+        "instagram_url": u.get("instagram_url") or "",
+        "github_url": u.get("github_url") or "",
+        "memberships": memberships,
+        "contributions": contribs,
+        "contributions_count": len(contribs),
+    }
+
+
+def get_contributors(conn: sqlite3.Connection, club_slug: str | None = None, query: str | None = None) -> dict[str, Any]:
+    if club_slug and club_slug in VALID_CLUBS:
+        rows = conn.execute(
+            """
+            SELECT DISTINCT u.*
+            FROM users u
+            JOIN club_memberships cm ON cm.user_id = u.id
+            WHERE cm.club_slug = ? AND cm.status IN ('active', 'graduated') AND u.is_active = 1
+            ORDER BY CASE u.global_role WHEN 'student' THEN 1 WHEN 'alumni' THEN 2 WHEN 'faculty' THEN 3 ELSE 4 END,
+                     CASE cm.club_role WHEN 'club_lead' THEN 1 WHEN 'custodian' THEN 2 WHEN 'member' THEN 3 WHEN 'alumni_mentor' THEN 4 ELSE 5 END,
+                     u.full_name
+            """,
+            (club_slug,),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            """
+            SELECT DISTINCT u.*
+            FROM users u
+            JOIN club_memberships cm ON cm.user_id = u.id
+            WHERE cm.status IN ('active', 'graduated') AND u.is_active = 1
+              AND u.global_role IN ('student', 'alumni')
+            ORDER BY CASE u.global_role WHEN 'student' THEN 1 ELSE 2 END, u.batch_year ASC, u.full_name
+            """
+        ).fetchall()
+
+    result = [_serialize_contributor(conn, r, club_slug=club_slug) for r in rows]
+    if query:
+        q = query.strip().lower()
+        result = [
+            c
+            for c in result
+            if q in c["full_name"].lower()
+            or q in (c["usn"] or "").lower()
+            or q in (c["recruiter_headline"] or "").lower()
+            or any(q in s.lower() for s in c["skills_list"])
+            or any(q in m["club_short_name"].lower() for m in c["memberships"])
+        ]
+    return {"contributors": result}
+
+
+def get_contributor_dossier(conn: sqlite3.Connection, key: str) -> dict[str, Any]:
+    clean = key.strip()
+    if clean.isdigit():
+        row = conn.execute("SELECT * FROM users WHERE id = ? AND is_active = 1", (int(clean),)).fetchone()
+    else:
+        row = conn.execute(
+            "SELECT * FROM users WHERE UPPER(COALESCE(usn, '')) = ? AND is_active = 1",
+            (clean.upper(),),
+        ).fetchone()
+    if not row:
+        raise APIError(404, f"Associated member profile '{key}' not found.")
+
+    dossier = _serialize_contributor(conn, row, club_slug=None)
+    dossier["institution"] = "Srinivas Institute of Technology, Mangaluru"
+    dossier["department"] = "Department of Aeronautical Engineering"
+    dossier["verification_authority"] = "Dr. Praveen Shenoy, Professor & Head of Department"
+    dossier["verified_at"] = today_str()
+    return {"dossier": dossier}
+
+
+def add_member_contribution(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    _require_fields(payload, ["club_slug", "member_usn", "category", "title", "role_played", "impact_metric", "description", "date_label"])
+    slug = str(payload["club_slug"]).strip().lower()
+    if slug not in VALID_CLUBS:
+        raise APIError(400, "Invalid club.")
+    if not auth.can_manage_inventory(user, slug):
+        raise APIError(403, "Only Club Leads, Faculty Coordinators, or HOD can log HOD-verified recruiter contributions.")
+
+    usn = str(payload["member_usn"]).strip().upper()
+    target = conn.execute("SELECT id, full_name FROM users WHERE UPPER(COALESCE(usn, '')) = ?", (usn,)).fetchone()
+    if not target:
+        raise APIError(404, f"No user found with USN '{usn}'.")
+
+    cat = str(payload["category"]).strip()
+    valid_cats = ("Project Lead", "Competition Award", "Workshop Conducted", "Hardware Stewardship", "Research & Testing", "Alumni Mentorship")
+    if cat not in valid_cats:
+        raise APIError(400, f"Invalid category. Choose from: {', '.join(valid_cats)}")
+
+    verifier = f"{user['full_name']}, {user.get('company_or_title') or 'Department Authority'}"
+    cur = conn.execute(
+        """
+        INSERT INTO member_contributions (user_id, club_slug, category, title, role_played, impact_metric, description, date_label, verified_by, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            target["id"],
+            slug,
+            cat,
+            str(payload["title"]).strip(),
+            str(payload["role_played"]).strip(),
+            str(payload["impact_metric"]).strip(),
+            str(payload["description"]).strip(),
+            str(payload["date_label"]).strip(),
+            verifier,
+            now_ts(),
+        ),
+    )
+    conn.commit()
+    return {"id": cur.lastrowid, "message": f"Verified contribution recorded on {target['full_name']}'s recruiter portfolio."}
+
+
+def update_my_profile(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    if not user:
+        raise APIError(401, "Sign in to update your profile links and recruiter bio.")
+
+    def _safe_url(raw: Any) -> str:
+        val = str(raw or "").strip()
+        if not val:
+            return ""
+        if val.startswith(("https://", "http://", "/static/")):
+            return val
+        return f"https://{val}"
+
+    conn.execute(
+        """
+        UPDATE users
+        SET recruiter_headline = ?, skills = ?, bio = ?, avatar_url = ?,
+            linkedin_url = ?, instagram_url = ?, github_url = ?
+        WHERE id = ?
+        """,
+        (
+            str(payload.get("recruiter_headline", user.get("recruiter_headline", ""))).strip(),
+            str(payload.get("skills", user.get("skills", ""))).strip(),
+            str(payload.get("bio", user.get("bio", ""))).strip(),
+            _safe_url(payload.get("avatar_url", user.get("avatar_url", ""))),
+            _safe_url(payload.get("linkedin_url", user.get("linkedin_url", ""))),
+            _safe_url(payload.get("instagram_url", user.get("instagram_url", ""))),
+            _safe_url(payload.get("github_url", user.get("github_url", ""))),
+            user["id"],
+        ),
+    )
+    conn.commit()
+    row = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
+    return {"user": auth.serialize_user(conn, row), "message": "Your recruiter profile, photo, and social links have been updated."}
+
+
+def create_event_media(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    _require_fields(payload, ["club_slug", "event_type", "title", "event_date", "venue", "summary"])
+    slug = str(payload["club_slug"]).strip().lower()
+    if slug not in VALID_CLUBS:
+        raise APIError(400, "Invalid club.")
+    if not auth.is_club_member(user, slug):
+        raise APIError(403, f"Only selected {slug.upper()} members, faculty, or HOD can publish flyers, brochures, and competition records.")
+
+    etype = str(payload["event_type"]).strip()
+    if etype not in ("Workshop", "Competition", "Brochure", "Flyer"):
+        raise APIError(400, "event_type must be Workshop, Competition, Brochure, or Flyer.")
+
+    default_flyer = "/static/images/flyer-saosc-drone.jpg" if slug == "saosc" else ("/static/images/flyer-lakshya-rocket.jpg" if slug == "lakshya" else "/static/images/club-parallax.jpg")
+    raw_highlights = str(payload.get("highlights", "")).strip()
+    norm_highlights = "|".join(line.strip() for line in raw_highlights.replace("|", "\n").splitlines() if line.strip())
+
+    cur = conn.execute(
+        """
+        INSERT INTO club_events_media (
+            club_slug, event_type, title, subtitle, event_date, venue, achievement_badge,
+            participants_count, summary, highlights, flyer_image_url, brochure_file_url, created_by, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            slug,
+            etype,
+            str(payload["title"]).strip(),
+            str(payload.get("subtitle", "")).strip(),
+            str(payload["event_date"]).strip(),
+            str(payload["venue"]).strip(),
+            str(payload.get("achievement_badge", "")).strip(),
+            int(payload.get("participants_count") or 0),
+            str(payload["summary"]).strip(),
+            norm_highlights,
+            str(payload.get("flyer_image_url", "")).strip() or default_flyer,
+            str(payload.get("brochure_file_url", "")).strip(),
+            user["id"],
+            now_ts(),
+        ),
+    )
+    conn.commit()
+    return {"id": cur.lastrowid, "message": f"{etype} '{payload['title']}' published to {slug.upper()} Showcase."}
+
+
+def add_gallery_photo(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    _require_fields(payload, ["club_slug", "photo_category", "title", "caption", "image_url"])
+    slug = str(payload["club_slug"]).strip().lower()
+    if slug not in VALID_CLUBS:
+        raise APIError(400, "Invalid club.")
+    if not auth.is_club_member(user, slug):
+        raise APIError(403, f"Only selected {slug.upper()} members, faculty, or HOD can add lab gallery photos.")
+
+    pcat = str(payload["photo_category"]).strip()
+    if pcat not in ("Club & Lab", "Sensors & Equipment", "Workshops & Competitions", "Team & People"):
+        raise APIError(400, "Invalid photo_category.")
+
+    cur = conn.execute(
+        """
+        INSERT INTO club_gallery_photos (club_slug, photo_category, title, caption, image_url, taken_date, uploaded_by, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            slug,
+            pcat,
+            str(payload["title"]).strip(),
+            str(payload["caption"]).strip(),
+            str(payload["image_url"]).strip(),
+            str(payload.get("taken_date", today_str())).strip(),
+            user["id"],
+            now_ts(),
+        ),
+    )
+    conn.commit()
+    return {"id": cur.lastrowid, "message": "Photo added to the visual gallery."}
+
+
+def upload_media_file(user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    if not user:
+        raise APIError(401, "Please sign in to upload photos, flyers, or brochures.")
+    _require_fields(payload, ["filename", "content_base64"])
+
+    orig_name = Path(str(payload["filename"])).name
+    ext = Path(orig_name).suffix.lower()
+    if ext not in (".png", ".jpg", ".jpeg", ".webp", ".pdf"):
+        raise APIError(400, "Supported upload formats: PNG, JPG, WEBP, or PDF.")
+
+    raw_b64 = str(payload["content_base64"]).strip()
+    if "," in raw_b64 and raw_b64.startswith("data:"):
+        raw_b64 = raw_b64.split(",", 1)[1]
+    try:
+        data = base64.b64decode(raw_b64, validate=True)
+    except Exception:
+        raise APIError(400, "Invalid base64 file content.")
+
+    if len(data) > 4_500_000:
+        raise APIError(413, "File exceeds 4.5 MB limit.")
+
+    safe_stem = re.sub(r"[^a-zA-Z0-9_-]", "_", Path(orig_name).stem)[:32] or "media"
+    out_name = f"{secrets.token_hex(6)}_{safe_stem}{ext}"
+    UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+    (UPLOADS_DIR / out_name).write_bytes(data)
+    return {"url": f"/static/uploads/{out_name}", "filename": out_name}

@@ -184,8 +184,23 @@
           .join("")
       : `<tr><td colspan="6" class="empty-state">No logbook transactions recorded yet for this component.</td></tr>`;
 
+    const serialRows = (item.serial_units || []).length
+      ? item.serial_units
+          .map(
+            (s) => `
+          <tr>
+            <td class="mono" style="font-weight:700;">${esc(s.serial_number)}</td>
+            <td>${statusBadge(s.unit_status)}</td>
+            <td class="mono">${esc(s.assigned_to_usn || "In Lab Shelf")}</td>
+            <td class="mono" style="font-size:0.78rem;">${esc(s.purchase_date || "—")}</td>
+            <td class="mono" style="font-size:0.78rem;">${esc(s.calibration_date || "—")}</td>
+          </tr>`
+          )
+          .join("")
+      : `<tr><td colspan="5" class="empty-state">No individual serial numbers recorded yet.</td></tr>`;
+
     openModal({
-      title: `Asset QR & Audit Trail — ${item.asset_tag}`,
+      title: `Hardware Specifications, Serial Numbers & Audit — ${item.asset_tag}`,
       wide: true,
       bodyHtml: `
         <div class="grid-2" style="align-items:start;margin-bottom:18px;">
@@ -197,11 +212,20 @@
             <button type="button" class="btn btn-secondary btn-xs" id="btn-print-single-qr" style="margin-top:8px;">Print Sticker</button>
           </div>
           <div>
-            <h4 style="margin:0 0 6px;font-size:1.05rem;">${esc(item.name)}</h4>
+            ${
+              item.image_url
+                ? `<img src="${esc(item.image_url)}" alt="${esc(item.name)}" style="width:100%;height:125px;object-fit:cover;border-radius:10px;border:1px solid var(--border);margin-bottom:10px;" />`
+                : ""
+            }
+            <h4 style="margin:0 0 4px;font-size:1.08rem;">${esc(item.name)}</h4>
+            <div style="font-size:0.82rem;color:var(--ink-subtle);margin-bottom:8px;">
+              ${item.manufacturer ? `Manufacturer: <strong>${esc(item.manufacturer)}</strong>` : ""}
+              ${item.model_number ? ` · Model: <span class="mono">${esc(item.model_number)}</span>` : ""}
+            </div>
             <p style="margin:0 0 10px;color:var(--ink-muted);font-size:0.88rem;">${esc(item.specs || "Standard aeronautical lab hardware.")}</p>
             <div class="chip-row" style="margin-bottom:12px;">
               <span class="chip">${esc(item.category)}</span>
-              <span class="chip">Stock: ${esc(item.available_qty)} / ${esc(item.total_qty)} ${esc(item.unit)}</span>
+              <span class="chip">Total: ${esc(item.total_qty)} · Available: ${esc(item.available_qty)} ${esc(item.unit)}</span>
               ${statusBadge(item.condition_status)}
               ${item.requires_faculty_signoff ? `<span class="badge badge-red">Faculty Sign-Off Mandatory</span>` : ""}
               ${!item.allow_non_member_borrow ? `<span class="badge badge-amber">Selected Members Only</span>` : `<span class="badge badge-blue">Open to Aero Students (USN)</span>`}
@@ -218,9 +242,18 @@
                         : ""
                     }
                   </div>`
-                : `<div class="callout callout-info" style="margin:0;">Sign in as a selected <strong>${esc(item.club_slug.toUpperCase())} Custodian / Lead</strong>, Faculty, or HOD to issue or log returns.</div>`
+                : `<div class="callout callout-info" style="margin:0;">Read-only Lab Member view. Custodians, Leads, Faculty, or HOD can issue or log returns.</div>`
             }
           </div>
+        </div>
+        <h4 style="margin:0 0 8px;">Individual Serial Number Registry (${(item.serial_units || []).length} Units)</h4>
+        <div class="table-wrap" style="margin-bottom:18px;">
+          <table>
+            <thead>
+              <tr><th>Serial Number</th><th>Unit Status</th><th>Holder / USN</th><th>Acquired</th><th>Last Calibrated</th></tr>
+            </thead>
+            <tbody>${serialRows}</tbody>
+          </table>
         </div>
         <h4 style="margin:0 0 8px;">Chain-of-Custody Audit Log</h4>
         <div class="table-wrap">
@@ -257,6 +290,7 @@
   // ---------------------------------------------------------------------------
   function openIssueModal(item, onSuccess) {
     const isConsumable = item.item_type === "consumable" || item.item_type === "controlled";
+    const availSerials = (item.serial_units || []).filter((s) => s.unit_status === "Available");
     openModal({
       title: isConsumable
         ? `Log Stock Usage — ${item.asset_tag}`
@@ -282,6 +316,17 @@
             <label>Quantity (${esc(item.unit)}) *</label>
             <input class="input" type="number" name="quantity" min="1" max="${esc(item.available_qty)}" value="1" required />
           </div>
+          ${
+            availSerials.length
+              ? `<div class="form-field full">
+                  <label>Specific Unit Serial Number (Auto-picks next available if omitted)</label>
+                  <select class="select mono" name="serial_number">
+                    <option value="">Auto-assign next available serial unit</option>
+                    ${availSerials.map((s) => `<option value="${esc(s.serial_number)}">${esc(s.serial_number)} (Available)</option>`).join("")}
+                  </select>
+                </div>`
+              : ""
+          }
           ${
             !isConsumable
               ? `<div class="form-field">
@@ -316,6 +361,7 @@
               borrower_usn: fd.get("borrower_usn"),
               borrower_email: fd.get("borrower_email"),
               quantity: Number(fd.get("quantity")),
+              serial_number: fd.get("serial_number") || "",
               due_date: fd.get("due_date") || undefined,
               purpose: fd.get("purpose"),
               notes: fd.get("notes"),
@@ -389,7 +435,8 @@
   function openAddItemModal(clubSlug, onSuccess) {
     const prefix = clubSlug === "saosc" ? "SAOSC" : clubSlug === "lakshya" ? "LAK" : "PAR";
     openModal({
-      title: `Register New Hardware — ${clubSlug.toUpperCase()}`,
+      title: `Register Serialized Sensor / Actuator — ${clubSlug.toUpperCase()}`,
+      wide: true,
       bodyHtml: `
         <form id="add-item-form" class="form-grid">
           <div class="form-field">
@@ -402,7 +449,16 @@
           </div>
           <div class="form-field">
             <label>Category *</label>
-            <input class="input" name="category" required placeholder="Sensor / Actuator / Avionics / XR Headset" />
+            <select class="select" name="category">
+              <option value="Sensor">Sensor</option>
+              <option value="Actuator">Actuator</option>
+              <option value="Flight Controller">Flight Controller</option>
+              <option value="Radio & Telemetry">Radio & Telemetry</option>
+              <option value="Test Instrumentation">Test Instrumentation</option>
+              <option value="Consumable">Consumable</option>
+              <option value="Controlled Propellant">Controlled Propellant</option>
+              <option value="XR Headset">XR Headset</option>
+            </select>
           </div>
           <div class="form-field">
             <label>Tracking Type *</label>
@@ -414,20 +470,36 @@
             </select>
           </div>
           <div class="form-field">
+            <label>Manufacturer / Brand</label>
+            <input class="input" name="manufacturer" placeholder="e.g., Bosch / Holybro / EMAX" />
+          </div>
+          <div class="form-field">
+            <label>Model / Part Number</label>
+            <input class="input mono" name="model_number" placeholder="e.g., BMP388-I2C-V2" />
+          </div>
+          <div class="form-field">
             <label>Total Quantity *</label>
-            <input class="input" type="number" name="total_qty" min="1" value="5" required />
+            <input class="input" type="number" name="total_qty" min="1" value="3" required />
           </div>
           <div class="form-field">
             <label>Unit</label>
-            <input class="input" name="unit" value="units" placeholder="units / modules / spools" />
+            <input class="input" name="unit" value="units" placeholder="units / modules / sets" />
           </div>
           <div class="form-field full">
             <label>Lab Shelf / Bin Location *</label>
             <input class="input" name="bin_location" required placeholder="e.g., Bin B6 — Barometric Sensors" />
           </div>
           <div class="form-field full">
+            <label>Individual Serial Numbers (comma or newline separated — leave blank to auto-generate SN-TAG-001..N)</label>
+            <textarea class="textarea mono" name="serial_numbers" placeholder="SN-BMP388-26-001, SN-BMP388-26-002, SN-BMP388-26-003"></textarea>
+          </div>
+          <div class="form-field full">
             <label>Technical Specifications</label>
-            <input class="input" name="specs" placeholder="Voltage, interface (I2C/SPI/CAN), range, calibration notes" />
+            <input class="input" name="specs" placeholder="Voltage, interface (I2C/SPI/CAN), accuracy, calibration notes" />
+          </div>
+          <div class="form-field full">
+            <label>Hardware Photo (Optional Upload — JPG/PNG/WEBP)</label>
+            <input class="input" type="file" id="item-photo-file" accept="image/*" />
           </div>
           <div class="form-field">
             <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
@@ -441,7 +513,7 @@
           </div>
           <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
             <button type="button" class="btn btn-secondary" id="cancel-add-item">Cancel</button>
-            <button type="submit" class="btn btn-primary">Save & Generate QR Tag</button>
+            <button type="submit" class="btn btn-primary">Register Hardware &amp; Serial Numbers</button>
           </div>
         </form>
       `,
@@ -450,17 +522,27 @@
         root.querySelector("#add-item-form").addEventListener("submit", async (e) => {
           e.preventDefault();
           const fd = new FormData(e.target);
+          let imageUrl = "";
+          const fileInput = root.querySelector("#item-photo-file");
           try {
+            if (fileInput && fileInput.files && fileInput.files[0]) {
+              const up = await uploadFileHelper(fileInput.files[0]);
+              imageUrl = up.url;
+            }
             const res = await global.AvartanAPI.createItem({
               club_slug: clubSlug,
               asset_tag: fd.get("asset_tag"),
               name: fd.get("name"),
               category: fd.get("category"),
+              manufacturer: fd.get("manufacturer"),
+              model_number: fd.get("model_number"),
               item_type: fd.get("item_type"),
               total_qty: Number(fd.get("total_qty")),
               unit: fd.get("unit"),
               bin_location: fd.get("bin_location"),
+              serial_numbers: fd.get("serial_numbers"),
               specs: fd.get("specs"),
+              image_url: imageUrl,
               allow_non_member_borrow: fd.get("allow_non_member_borrow") === "on",
               requires_faculty_signoff: fd.get("requires_faculty_signoff") === "on",
             });
@@ -1078,6 +1160,608 @@
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // Shared Helpers: Avatars, Social Icons (LinkedIn / Instagram / GitHub), Upload
+  // ---------------------------------------------------------------------------
+  function initials(name) {
+    return String(name || "AV")
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0].toUpperCase())
+      .join("");
+  }
+
+  function avatarHtml(name, avatarUrl, sizeClass = "") {
+    if (avatarUrl) {
+      return `<div class="avatar-circle ${sizeClass}"><img src="${esc(avatarUrl)}" alt="${esc(name)}" /></div>`;
+    }
+    return `<div class="avatar-circle ${sizeClass}" aria-hidden="true">${esc(initials(name))}</div>`;
+  }
+
+  function socialLinksHtml(obj) {
+    const out = [];
+    if (obj.linkedin_url) {
+      out.push(
+        `<a class="social-btn linkedin" href="${esc(obj.linkedin_url)}" target="_blank" rel="noopener noreferrer">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.88 8.56a1.68 1.68 0 0 0 1.68-1.68c0-.93-.75-1.69-1.68-1.69a1.69 1.69 0 0 0-1.69 1.69c0 .93.76 1.68 1.69 1.68m1.39 9.94v-8.37H5.5v8.37h2.77z"/></svg>
+          LinkedIn
+        </a>`
+      );
+    }
+    if (obj.instagram_url) {
+      out.push(
+        `<a class="social-btn instagram" href="${esc(obj.instagram_url)}" target="_blank" rel="noopener noreferrer">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>
+          Instagram
+        </a>`
+      );
+    }
+    if (obj.github_url) {
+      out.push(
+        `<a class="social-btn github" href="${esc(obj.github_url)}" target="_blank" rel="noopener noreferrer">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.73.5.5 5.74.5 12.02c0 5.1 3.29 9.42 7.86 10.95.58.11.79-.25.79-.56v-2c-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.2 1.77 1.2 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.23-1.28-5.23-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.47.11-3.06 0 0 .97-.31 3.18 1.18a11 11 0 0 1 5.79 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.77.11 3.06.74.81 1.19 1.84 1.19 3.1 0 4.43-2.69 5.41-5.25 5.69.42.36.79 1.07.79 2.15v3.19c0 .31.21.68.8.56a11.52 11.52 0 0 0 7.85-10.95C23.5 5.74 18.27.5 12 .5z"/></svg>
+          GitHub
+        </a>`
+      );
+    }
+    return out.length ? `<div class="social-row">${out.join("")}</div>` : "";
+  }
+
+  function uploadFileHelper(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = async () => {
+        try {
+          const res = await global.AvartanAPI.uploadMedia({
+            filename: file.name,
+            content_base64: reader.result,
+          });
+          resolve(res);
+        } catch (err) {
+          reject(err);
+        }
+      };
+      reader.onerror = () => reject(new Error("Could not read selected file."));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Recruiter Verification Dossier Modal (Shareable Link + Printable PDF)
+  // ---------------------------------------------------------------------------
+  function openPrintableDossier(d) {
+    const win = window.open("", "_blank", "width=900,height=800");
+    if (!win) {
+      showToast("Popup blocked — allow popups to print verified dossier.", "error");
+      return;
+    }
+    const itemsHtml = (d.contributions || [])
+      .map(
+        (c) => `
+      <div style="border-left:3px solid #0284c7;padding:8px 14px;margin-bottom:10px;background:#f8fafc;">
+        <div style="font-size:11px;color:#475569;"><strong>${esc(c.club_short_name)}</strong> · ${esc(c.category)} · ${esc(c.date_label)} · <strong>${esc(c.impact_metric)}</strong></div>
+        <div style="font-weight:700;font-size:14px;margin:2px 0;">${esc(c.title)}</div>
+        <div style="font-size:12px;color:#1e293b;">Role: ${esc(c.role_played)} — ${esc(c.description)}</div>
+        <div style="font-size:11px;color:#059669;margin-top:3px;">✓ ${esc(c.verified_by)}</div>
+      </div>`
+      )
+      .join("");
+    win.document.write(`<!DOCTYPE html>
+      <html><head><title>Verified Contributor Dossier — ${esc(d.full_name)}</title>
+      <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color:#0a162c; max-width:780px; margin:28px auto; padding:0 18px; }
+        .top { background:#06132b; color:#fff; padding:22px 24px; border-radius:12px; margin-bottom:20px; }
+        @media print { .no-print { display:none; } }
+      </style></head><body>
+        <div class="top">
+          <div style="font-size:11px;letter-spacing:0.08em;text-transform:uppercase;color:#7dd3fc;">AVARTAN · ${esc(d.department)} · ${esc(d.institution)}</div>
+          <h1 style="margin:6px 0 4px;">${esc(d.full_name)}</h1>
+          <div style="font-size:13px;color:#e2e8f0;">${esc(d.recruiter_headline || d.company_or_title)}</div>
+          <div style="font-size:12px;color:#94a3b8;margin-top:6px;">USN: ${esc(d.usn || "N/A")} · Batch: ${esc(d.batch_year || "Faculty/Alumni")} · Verified on ${esc(d.verified_at)}</div>
+        </div>
+        <p style="font-size:13px;"><strong>Technical Skills:</strong> ${esc((d.skills_list || []).join(", ") || "Aeronautical Engineering")}</p>
+        <p style="font-size:13px;"><strong>Club Associations:</strong> ${(d.memberships || []).map((m) => `${esc(m.club_short_name)} (${esc(m.club_role)})`).join(" · ")}</p>
+        <h3>Department-Verified Engineering Contributions</h3>
+        ${itemsHtml || "<p>Active verified member of Avartan technical clubs.</p>"}
+        <div style="margin-top:26px;padding-top:12px;border-top:1px solid #cbd5e1;display:flex;justify-content:space-between;font-size:12px;color:#475569;">
+          <div>Verified via Avartan Institutional Registry<br/><strong>${esc(d.verification_authority)}</strong></div>
+          <button class="no-print" onclick="window.print()" style="padding:8px 16px;font-weight:700;cursor:pointer;">Print / Save as PDF</button>
+        </div>
+      </body></html>`);
+    win.document.close();
+  }
+
+  function openRecruiterDossierModal(dossier) {
+    const shareKey = dossier.usn || dossier.id;
+    const shareUrl = `${window.location.origin}/#profile/${encodeURIComponent(shareKey)}`;
+
+    const clubPills = (dossier.memberships || [])
+      .map(
+        (m) =>
+          `<span class="badge badge-blue" style="border-color:${esc(m.accent_color)}55;color:${esc(m.accent_color)};background:${esc(m.accent_color)}16;">${esc(m.club_short_name)} · ${esc(m.club_role.replace("_", " "))}</span>`
+      )
+      .join("");
+
+    const timelineHtml = (dossier.contributions || []).length
+      ? dossier.contributions
+          .map(
+            (c) => `
+          <div class="timeline-item" style="border-left-color:${esc(c.accent_color)}">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <span class="badge badge-slate" style="color:${esc(c.accent_color)}">${esc(c.club_short_name)}</span>
+                <span class="chip">${esc(c.category)}</span>
+                <span class="mono" style="font-size:0.74rem;color:var(--ink-subtle);">${esc(c.date_label)}</span>
+              </div>
+              <span class="badge badge-green">${esc(c.impact_metric)}</span>
+            </div>
+            <strong style="display:block;font-size:0.98rem;margin:3px 0;">${esc(c.title)}</strong>
+            <div style="font-size:0.82rem;color:var(--accent-dark);font-weight:600;margin-bottom:4px;">Role: ${esc(c.role_played)}</div>
+            <p style="margin:0 0 6px;font-size:0.84rem;color:var(--ink-muted);">${esc(c.description)}</p>
+            <div style="font-size:0.74rem;color:var(--emerald);font-weight:700;">✓ Verified by ${esc(c.verified_by)}</div>
+          </div>`
+          )
+          .join("")
+      : `<div class="empty-state">No individual project contributions logged yet.</div>`;
+
+    openModal({
+      title: `Verified Recruiter Portfolio — ${dossier.full_name}`,
+      wide: true,
+      bodyHtml: `
+        <div class="dossier-banner">
+          <div style="display:flex;align-items:center;gap:16px;">
+            ${avatarHtml(dossier.full_name, dossier.avatar_url, "lg")}
+            <div>
+              <div class="mono" style="font-size:0.7rem;color:#7dd3fc;letter-spacing:0.08em;text-transform:uppercase;">Department-Verified Engineering Portfolio · SIT Mangaluru</div>
+              <h3 style="margin:3px 0;color:#fff;font-size:1.3rem;">${esc(dossier.full_name)}</h3>
+              <div style="font-size:0.86rem;color:#e2e8f0;">${esc(dossier.recruiter_headline || dossier.company_or_title)}</div>
+              <div class="mono" style="font-size:0.76rem;color:#94a3b8;margin-top:4px;">
+                ${dossier.usn ? `USN: ${esc(dossier.usn)} · ` : ""}${dossier.batch_year ? `Batch of ${esc(dossier.batch_year)} · ` : ""}${esc(dossier.department)}
+              </div>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;align-items:flex-end;">
+            <button type="button" class="btn btn-hero btn-sm" id="btn-copy-recruiter-link">Copy Recruiter Link</button>
+            <button type="button" class="btn btn-hero-ghost btn-xs" id="btn-print-dossier">Print / Save PDF Dossier</button>
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">${clubPills}</div>
+          ${socialLinksHtml(dossier)}
+        </div>
+
+        ${dossier.bio ? `<p style="margin:0 0 12px;font-size:0.88rem;color:var(--ink-muted);">${esc(dossier.bio)}</p>` : ""}
+
+        ${
+          (dossier.skills_list || []).length
+            ? `<div style="margin-bottom:16px;">
+                <div style="font-size:0.74rem;font-weight:700;text-transform:uppercase;color:var(--ink-subtle);margin-bottom:6px;">Verified Hands-On Technical Skills</div>
+                <div class="chip-row" style="margin-top:0;">${dossier.skills_list.map((s) => `<span class="chip">${esc(s)}</span>`).join("")}</div>
+              </div>`
+            : ""
+        }
+
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <h4 style="margin:0;">Verified Contributions &amp; Project Impact (${(dossier.contributions || []).length})</h4>
+          <span class="badge badge-green">Shareable on Resume &amp; LinkedIn</span>
+        </div>
+        ${timelineHtml}
+
+        <div class="callout callout-info" style="margin:14px 0 0;font-size:0.8rem;">
+          <strong>Direct Recruiter Verification URL:</strong> <span class="mono">${esc(shareUrl)}</span><br/>
+          Verification Authority: <strong>${esc(dossier.verification_authority)}</strong>
+        </div>
+      `,
+      onMount(root) {
+        root.querySelector("#btn-copy-recruiter-link").addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(shareUrl);
+            showToast("Recruiter portfolio link copied to clipboard!", "success");
+          } catch (_) {
+            window.prompt("Copy this Recruiter Verification Link for your Resume or LinkedIn:", shareUrl);
+          }
+        });
+        root.querySelector("#btn-print-dossier").addEventListener("click", () => openPrintableDossier(dossier));
+      },
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Log Verified Contribution Modal (For Club Leads / Faculty / HOD)
+  // ---------------------------------------------------------------------------
+  function openAddContributionModal(clubSlug, members, onSuccess) {
+    openModal({
+      title: `Log Verified Recruiter Contribution — ${clubSlug.toUpperCase()}`,
+      bodyHtml: `
+        <form id="add-contrib-form" class="form-grid">
+          <div class="form-field">
+            <label>Associated Member *</label>
+            <select class="select" name="member_usn" required>
+              ${(members || [])
+                .filter((m) => m.usn)
+                .map((m) => `<option value="${esc(m.usn)}">${esc(m.full_name)} (${esc(m.usn)})</option>`)
+                .join("")}
+            </select>
+          </div>
+          <div class="form-field">
+            <label>Contribution Category *</label>
+            <select class="select" name="category" required>
+              <option value="Project Lead">Project Lead</option>
+              <option value="Competition Award">Competition Award</option>
+              <option value="Workshop Conducted">Workshop Conducted</option>
+              <option value="Hardware Stewardship">Hardware Stewardship</option>
+              <option value="Research & Testing">Research & Testing</option>
+              <option value="Alumni Mentorship">Alumni Mentorship</option>
+            </select>
+          </div>
+          <div class="form-field full">
+            <label>Contribution / Achievement Title *</label>
+            <input class="input" name="title" required placeholder="e.g., Designed Autonomous Payload Drop Mechanism for SAE Aero" />
+          </div>
+          <div class="form-field">
+            <label>Role Played *</label>
+            <input class="input" name="role_played" required placeholder="e.g., Lead Avionics Engineer" />
+          </div>
+          <div class="form-field">
+            <label>Measurable Impact Metric *</label>
+            <input class="input" name="impact_metric" required placeholder="e.g., 1st Place · 22 Teams or 30 Students Trained" />
+          </div>
+          <div class="form-field full">
+            <label>Month &amp; Year *</label>
+            <input class="input" name="date_label" required value="Dec 2026" placeholder="e.g., Dec 2026" />
+          </div>
+          <div class="form-field full">
+            <label>Technical Summary (Displayed to Recruiters) *</label>
+            <textarea class="textarea" name="description" required placeholder="Concrete engineering details, tools used, and verified results..."></textarea>
+          </div>
+          <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
+            <button type="button" class="btn btn-secondary" id="cancel-contrib">Cancel</button>
+            <button type="submit" class="btn btn-primary">Verify &amp; Add to Portfolio</button>
+          </div>
+        </form>
+      `,
+      onMount(root) {
+        root.querySelector("#cancel-contrib").addEventListener("click", closeModal);
+        root.querySelector("#add-contrib-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          try {
+            const res = await global.AvartanAPI.addContribution({
+              club_slug: clubSlug,
+              member_usn: fd.get("member_usn"),
+              category: fd.get("category"),
+              title: fd.get("title"),
+              role_played: fd.get("role_played"),
+              impact_metric: fd.get("impact_metric"),
+              date_label: fd.get("date_label"),
+              description: fd.get("description"),
+            });
+            showToast(res.message, "success");
+            closeModal();
+            if (onSuccess) onSuccess();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      },
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Edit Own Recruiter Profile (Photo, LinkedIn, Instagram, Skills)
+  // ---------------------------------------------------------------------------
+  function openEditProfileModal(user, onSuccess) {
+    openModal({
+      title: "Edit My Recruiter Profile, Photo & Social Links",
+      bodyHtml: `
+        <form id="edit-profile-form" class="form-grid">
+          <div class="form-field full">
+            <label>Recruiter Headline</label>
+            <input class="input" name="recruiter_headline" value="${esc(user.recruiter_headline || user.company_or_title || "")}" placeholder="e.g., Autonomous UAV Systems Lead · ArduPilot & Sensor Fusion" />
+          </div>
+          <div class="form-field full">
+            <label>Technical Skills (comma-separated)</label>
+            <input class="input" name="skills" value="${esc(user.skills || "")}" placeholder="ArduPilot, PX4, SolidWorks, OpenRocket, Unity XR" />
+          </div>
+          <div class="form-field">
+            <label>LinkedIn Profile URL</label>
+            <input class="input" name="linkedin_url" value="${esc(user.linkedin_url || "")}" placeholder="https://linkedin.com/in/your-handle" />
+          </div>
+          <div class="form-field">
+            <label>Instagram Profile URL</label>
+            <input class="input" name="instagram_url" value="${esc(user.instagram_url || "")}" placeholder="https://instagram.com/your_handle" />
+          </div>
+          <div class="form-field full">
+            <label>GitHub / Portfolio URL</label>
+            <input class="input" name="github_url" value="${esc(user.github_url || "")}" placeholder="https://github.com/your-handle" />
+          </div>
+          <div class="form-field full">
+            <label>Upload Profile Photo (Optional — JPG/PNG/WEBP)</label>
+            <input class="input" type="file" id="profile-avatar-file" accept="image/*" />
+          </div>
+          <div class="form-field full">
+            <label>Short Engineering Bio</label>
+            <textarea class="textarea" name="bio">${esc(user.bio || "")}</textarea>
+          </div>
+          <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
+            <button type="button" class="btn btn-secondary" id="cancel-prof">Cancel</button>
+            <button type="submit" class="btn btn-primary">Save Recruiter Profile</button>
+          </div>
+        </form>
+      `,
+      onMount(root) {
+        root.querySelector("#cancel-prof").addEventListener("click", closeModal);
+        root.querySelector("#edit-profile-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          let avatarUrl = user.avatar_url || "";
+          const fileInput = root.querySelector("#profile-avatar-file");
+          try {
+            if (fileInput && fileInput.files && fileInput.files[0]) {
+              const up = await uploadFileHelper(fileInput.files[0]);
+              avatarUrl = up.url;
+            }
+            const res = await global.AvartanAPI.updateProfile({
+              recruiter_headline: fd.get("recruiter_headline"),
+              skills: fd.get("skills"),
+              linkedin_url: fd.get("linkedin_url"),
+              instagram_url: fd.get("instagram_url"),
+              github_url: fd.get("github_url"),
+              avatar_url: avatarUrl,
+              bio: fd.get("bio"),
+            });
+            showToast(res.message, "success");
+            closeModal();
+            if (onSuccess) onSuccess();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      },
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Flyer / Brochure Viewer Modal + Upload New Flyer / Event Modal
+  // ---------------------------------------------------------------------------
+  function openFlyerBrochureModal(ev) {
+    const highlights = (ev.highlights_list || []).length
+      ? `<ul style="margin:8px 0 14px;padding-left:20px;font-size:0.88rem;color:var(--ink-muted);">
+          ${ev.highlights_list.map((h) => `<li style="margin-bottom:5px;">${esc(h)}</li>`).join("")}
+        </ul>`
+      : "";
+
+    openModal({
+      title: `${ev.event_type} — ${ev.title}`,
+      wide: true,
+      bodyHtml: `
+        <div class="grid-2" style="align-items:start;">
+          <div style="border-radius:14px;overflow:hidden;border:1px solid var(--border);background:#071329;">
+            <img src="${esc(ev.flyer_image_url || "/static/images/hero-avartan.jpg")}" alt="${esc(ev.title)}" style="width:100%;display:block;max-height:460px;object-fit:cover;" />
+          </div>
+          <div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+              <span class="badge badge-blue">${esc(ev.event_type)}</span>
+              <span class="badge badge-slate">${esc(ev.club_short_name || ev.club_slug.toUpperCase())}</span>
+              ${ev.achievement_badge ? `<span class="badge badge-green">${esc(ev.achievement_badge)}</span>` : ""}
+            </div>
+            <h3 style="margin:0 0 4px;font-size:1.22rem;">${esc(ev.title)}</h3>
+            ${ev.subtitle ? `<div style="font-size:0.86rem;color:var(--accent-dark);font-weight:600;margin-bottom:10px;">${esc(ev.subtitle)}</div>` : ""}
+            <div class="chip-row" style="margin:0 0 12px;">
+              <span class="chip">Date: ${esc(ev.event_date)}</span>
+              <span class="chip">Venue: ${esc(ev.venue)}</span>
+              ${ev.participants_count ? `<span class="chip">${esc(ev.participants_count)} Participants</span>` : ""}
+            </div>
+            <p style="margin:0 0 10px;font-size:0.88rem;color:var(--ink-muted);">${esc(ev.summary)}</p>
+            ${highlights ? `<strong style="font-size:0.82rem;text-transform:uppercase;color:var(--ink-subtle);">Brochure Highlights</strong>${highlights}` : ""}
+            <div class="toolbar-group" style="margin-top:14px;">
+              ${
+                ev.brochure_file_url
+                  ? `<a class="btn btn-primary btn-sm" href="${esc(ev.brochure_file_url)}" target="_blank" rel="noopener">Download Attached Brochure</a>`
+                  : ""
+              }
+              <button type="button" class="btn btn-secondary btn-sm" onclick="window.print()">Print Poster / Brochure</button>
+            </div>
+          </div>
+        </div>
+      `,
+    });
+  }
+
+  function openAddEventMediaModal(clubSlug, onSuccess) {
+    openModal({
+      title: `Add Workshop, Competition, Flyer or Brochure — ${clubSlug.toUpperCase()}`,
+      wide: true,
+      bodyHtml: `
+        <form id="add-event-media-form" class="form-grid">
+          <div class="form-field">
+            <label>Type *</label>
+            <select class="select" name="event_type" required>
+              <option value="Workshop">Workshop</option>
+              <option value="Competition">Competition</option>
+              <option value="Flyer">Event Flyer</option>
+              <option value="Brochure">Official Brochure</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label>Event Date *</label>
+            <input class="input" type="date" name="event_date" value="${defaultDueDate(0)}" required />
+          </div>
+          <div class="form-field full">
+            <label>Title *</label>
+            <input class="input" name="title" required placeholder="e.g., Inter-College Autonomous Quadcopter Sprint 2026" />
+          </div>
+          <div class="form-field">
+            <label>Subtitle / Tagline</label>
+            <input class="input" name="subtitle" placeholder="e.g., Official Competition Poster &amp; Rulebook" />
+          </div>
+          <div class="form-field">
+            <label>Venue *</label>
+            <input class="input" name="venue" required placeholder="e.g., SIT Flight Ground, Valachil / NITK" />
+          </div>
+          <div class="form-field">
+            <label>Award / Outcome Badge</label>
+            <input class="input" name="achievement_badge" placeholder="e.g., 1st Place · 20 Colleges or 40 Students Trained" />
+          </div>
+          <div class="form-field">
+            <label>Participants / Team Count</label>
+            <input class="input" type="number" name="participants_count" value="25" min="0" />
+          </div>
+          <div class="form-field full">
+            <label>Description / Recap *</label>
+            <textarea class="textarea" name="summary" required placeholder="Summarize the workshop, competition results, or brochure scope..."></textarea>
+          </div>
+          <div class="form-field full">
+            <label>Brochure Bullet Highlights (one per line)</label>
+            <textarea class="textarea" name="highlights" placeholder="Hands-on Pixhawk wiring & PID calibration&#10;Live flight ground testing&#10;Participation certificates"></textarea>
+          </div>
+          <div class="form-field">
+            <label>Upload Flyer / Poster Image (JPG/PNG/WEBP)</label>
+            <input class="input" type="file" id="flyer-img-file" accept="image/*" />
+          </div>
+          <div class="form-field">
+            <label>Attach Brochure PDF (Optional)</label>
+            <input class="input" type="file" id="brochure-pdf-file" accept=".pdf,image/*" />
+          </div>
+          <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
+            <button type="button" class="btn btn-secondary" id="cancel-ev">Cancel</button>
+            <button type="submit" class="btn btn-primary">Publish Flyer / Event</button>
+          </div>
+        </form>
+      `,
+      onMount(root) {
+        root.querySelector("#cancel-ev").addEventListener("click", closeModal);
+        root.querySelector("#add-event-media-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          let flyerUrl = "";
+          let pdfUrl = "";
+          const imgIn = root.querySelector("#flyer-img-file");
+          const pdfIn = root.querySelector("#brochure-pdf-file");
+          try {
+            if (imgIn && imgIn.files && imgIn.files[0]) {
+              flyerUrl = (await uploadFileHelper(imgIn.files[0])).url;
+            }
+            if (pdfIn && pdfIn.files && pdfIn.files[0]) {
+              pdfUrl = (await uploadFileHelper(pdfIn.files[0])).url;
+            }
+            const res = await global.AvartanAPI.createEventMedia({
+              club_slug: clubSlug,
+              event_type: fd.get("event_type"),
+              title: fd.get("title"),
+              subtitle: fd.get("subtitle"),
+              event_date: fd.get("event_date"),
+              venue: fd.get("venue"),
+              achievement_badge: fd.get("achievement_badge"),
+              participants_count: Number(fd.get("participants_count") || 0),
+              summary: fd.get("summary"),
+              highlights: fd.get("highlights"),
+              flyer_image_url: flyerUrl,
+              brochure_file_url: pdfUrl,
+            });
+            showToast(res.message, "success");
+            closeModal();
+            if (onSuccess) onSuccess();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      },
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Photo Gallery Lightbox & Upload Photo Modal
+  // ---------------------------------------------------------------------------
+  function openPhotoLightboxModal(photo) {
+    openModal({
+      title: photo.title,
+      wide: true,
+      bodyHtml: `
+        <div style="border-radius:14px;overflow:hidden;background:#071329;margin-bottom:14px;">
+          <img src="${esc(photo.image_url)}" alt="${esc(photo.title)}" style="width:100%;max-height:520px;object-fit:contain;display:block;margin:0 auto;" />
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+          <div style="display:flex;gap:6px;">
+            <span class="badge badge-blue">${esc(photo.photo_category)}</span>
+            ${photo.club_short_name ? `<span class="badge badge-slate">${esc(photo.club_short_name)}</span>` : ""}
+          </div>
+          <span class="mono" style="font-size:0.78rem;color:var(--ink-subtle);">${esc(photo.taken_date || "")}</span>
+        </div>
+        <p style="margin:0;font-size:0.9rem;color:var(--ink-muted);">${esc(photo.caption)}</p>
+      `,
+    });
+  }
+
+  function openUploadPhotoModal(clubSlug, onSuccess) {
+    openModal({
+      title: `Upload Club, Equipment or Team Photo — ${clubSlug.toUpperCase()}`,
+      bodyHtml: `
+        <form id="upload-photo-form" class="form-grid">
+          <div class="form-field">
+            <label>Photo Category *</label>
+            <select class="select" name="photo_category" required>
+              <option value="Club & Lab">Club &amp; Lab</option>
+              <option value="Sensors & Equipment">Sensors &amp; Equipment</option>
+              <option value="Workshops & Competitions">Workshops &amp; Competitions</option>
+              <option value="Team & People">Team &amp; People</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label>Date Taken</label>
+            <input class="input" type="date" name="taken_date" value="${defaultDueDate(0)}" />
+          </div>
+          <div class="form-field full">
+            <label>Photo Title *</label>
+            <input class="input" name="title" required placeholder="e.g., Pixhawk 6C &amp; LiDAR Bench Assembly" />
+          </div>
+          <div class="form-field full">
+            <label>Caption (Visible to Recruiters &amp; Alumni) *</label>
+            <textarea class="textarea" name="caption" required placeholder="Describe what is pictured—hardware, workshop, or team members..."></textarea>
+          </div>
+          <div class="form-field full">
+            <label>Select Image File (JPG / PNG / WEBP) *</label>
+            <input class="input" type="file" id="gallery-file-input" accept="image/*" required />
+          </div>
+          <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
+            <button type="button" class="btn btn-secondary" id="cancel-photo">Cancel</button>
+            <button type="submit" class="btn btn-primary">Upload to Visual Showcase</button>
+          </div>
+        </form>
+      `,
+      onMount(root) {
+        root.querySelector("#cancel-photo").addEventListener("click", closeModal);
+        root.querySelector("#upload-photo-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          const fileIn = root.querySelector("#gallery-file-input");
+          if (!fileIn || !fileIn.files || !fileIn.files[0]) {
+            showToast("Please choose an image file.", "error");
+            return;
+          }
+          try {
+            const uploaded = await uploadFileHelper(fileIn.files[0]);
+            const res = await global.AvartanAPI.addGalleryPhoto({
+              club_slug: clubSlug,
+              photo_category: fd.get("photo_category"),
+              title: fd.get("title"),
+              caption: fd.get("caption"),
+              taken_date: fd.get("taken_date"),
+              image_url: uploaded.url,
+            });
+            showToast(res.message, "success");
+            closeModal();
+            if (onSuccess) onSuccess();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      },
+    });
+  }
+
   global.AvartanUI = {
     esc,
     showToast,
@@ -1086,6 +1770,8 @@
     roleBadge,
     statusBadge,
     defaultDueDate,
+    avatarHtml,
+    socialLinksHtml,
     openPrintableQRSheet,
     openAssetQRModal,
     openIssueModal,
@@ -1098,5 +1784,12 @@
     openPostProgressModal,
     openPostNeedModal,
     openAnnualReportModal,
+    openRecruiterDossierModal,
+    openAddContributionModal,
+    openEditProfileModal,
+    openFlyerBrochureModal,
+    openAddEventMediaModal,
+    openPhotoLightboxModal,
+    openUploadPhotoModal,
   };
 })(window);

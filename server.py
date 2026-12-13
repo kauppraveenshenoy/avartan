@@ -81,7 +81,7 @@ class AvartanHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or "0")
         if length == 0:
             return {}
-        if length > 2 * 1024 * 1024:
+        if length > 7 * 1024 * 1024:
             raise api.APIError(413, "Payload too large.")
         raw = self.rfile.read(length)
         try:
@@ -243,12 +243,23 @@ class AvartanHandler(BaseHTTPRequestHandler):
             slug = (query.get("club") or [None])[0]
             q = (query.get("q") or [None])[0]
             cat = (query.get("category") or [None])[0]
-            self._send_json(200, api.get_inventory(conn, slug=slug, query=q, category=cat))
+            self._send_json(200, api.get_inventory(conn, slug=slug, query=q, category=cat, user=user))
             return
 
         m_tag = re.fullmatch(r"/api/inventory/by-tag/([^/]+)", path)
         if m_tag:
-            self._send_json(200, api.get_inventory_by_tag(conn, m_tag.group(1)))
+            self._send_json(200, api.get_inventory_by_tag(conn, m_tag.group(1), user=user))
+            return
+
+        if path == "/api/contributors":
+            slug = (query.get("club") or [None])[0]
+            q = (query.get("q") or [None])[0]
+            self._send_json(200, api.get_contributors(conn, club_slug=slug, query=q))
+            return
+
+        m_prof = re.fullmatch(r"/api/contributors/([^/]+)", path)
+        if m_prof:
+            self._send_json(200, api.get_contributor_dossier(conn, m_prof.group(1)))
             return
 
         if path == "/api/alumni/overview":
@@ -384,6 +395,26 @@ class AvartanHandler(BaseHTTPRequestHandler):
 
         if path == "/api/governance/batch-handover":
             self._send_json(200, api.execute_batch_handover(conn, user, payload))
+            return
+
+        if path == "/api/contributors/contributions":
+            self._send_json(201, api.add_member_contribution(conn, user, payload))
+            return
+
+        if path == "/api/profile/update":
+            self._send_json(200, api.update_my_profile(conn, user, payload))
+            return
+
+        if path == "/api/events-media":
+            self._send_json(201, api.create_event_media(conn, user, payload))
+            return
+
+        if path == "/api/gallery":
+            self._send_json(201, api.add_gallery_photo(conn, user, payload))
+            return
+
+        if path == "/api/media/upload":
+            self._send_json(201, api.upload_media_file(user, payload))
             return
 
         self._send_json(404, {"error": f"Unknown API route: {path}"})

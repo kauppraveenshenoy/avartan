@@ -49,47 +49,50 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-/* Subdomain Theme Overrides */
+/* Subdomain Theme Overrides — Carefully Harmonized Aerospace Color Palettes */
 html[data-club="saosc"] {
+  --bg: #f1faf8;
   --accent: #0d9488;
   --accent-dark: #0f766e;
-  --accent-glow: rgba(13, 148, 136, 0.3);
+  --accent-glow: rgba(13, 148, 136, 0.32);
   --accent-soft: #ccfbf1;
   --accent-border: #99f6e4;
-  --hero-from: #041f1e;
-  --hero-to: #0d4743;
-  --hero-overlay-start: rgba(4, 28, 28, 0.94);
-  --hero-overlay-mid: rgba(7, 45, 44, 0.78);
-  --hero-overlay-end: rgba(11, 66, 62, 0.42);
-  --aura-tint: rgba(13, 148, 136, 0.07);
+  --hero-from: #041e22;
+  --hero-to: #0b4a46;
+  --hero-overlay-start: rgba(4, 28, 30, 0.94);
+  --hero-overlay-mid: rgba(7, 46, 46, 0.78);
+  --hero-overlay-end: rgba(10, 68, 64, 0.42);
+  --aura-tint: rgba(13, 148, 136, 0.08);
 }
 
 html[data-club="lakshya"] {
-  --accent: #c2410c;
-  --accent-dark: #9a3412;
-  --accent-glow: rgba(194, 65, 12, 0.3);
+  --bg: #fbf7f3;
+  --accent: #ea580c;
+  --accent-dark: #c2410c;
+  --accent-glow: rgba(234, 88, 12, 0.3);
   --accent-soft: #ffedd5;
   --accent-border: #fed7aa;
-  --hero-from: #220d06;
-  --hero-to: #561d0d;
-  --hero-overlay-start: rgba(28, 11, 6, 0.94);
-  --hero-overlay-mid: rgba(58, 20, 10, 0.78);
-  --hero-overlay-end: rgba(90, 31, 14, 0.42);
-  --aura-tint: rgba(194, 65, 12, 0.065);
+  --hero-from: #180c24;
+  --hero-to: #5c1e0c;
+  --hero-overlay-start: rgba(24, 11, 34, 0.94);
+  --hero-overlay-mid: rgba(58, 21, 16, 0.78);
+  --hero-overlay-end: rgba(96, 34, 14, 0.42);
+  --aura-tint: rgba(234, 88, 12, 0.075);
 }
 
 html[data-club="parallax"] {
+  --bg: #f6f4fe;
   --accent: #7c3aed;
   --accent-dark: #6d28d9;
-  --accent-glow: rgba(124, 58, 237, 0.32);
+  --accent-glow: rgba(124, 58, 237, 0.34);
   --accent-soft: #ede9fe;
   --accent-border: #ddd6fe;
-  --hero-from: #13092c;
-  --hero-to: #2c1561;
-  --hero-overlay-start: rgba(16, 8, 39, 0.94);
-  --hero-overlay-mid: rgba(34, 16, 78, 0.78);
-  --hero-overlay-end: rgba(54, 24, 116, 0.44);
-  --aura-tint: rgba(124, 58, 237, 0.07);
+  --hero-from: #110828;
+  --hero-to: #2b1463;
+  --hero-overlay-start: rgba(16, 8, 40, 0.94);
+  --hero-overlay-mid: rgba(34, 16, 82, 0.78);
+  --hero-overlay-end: rgba(14, 82, 114, 0.46);
+  --aura-tint: rgba(124, 58, 237, 0.085);
 }
 
 *,
@@ -145,11 +148,11 @@ textarea {
   padding: 0 24px;
 }
 
-/* Entrance Animation */
+/* Motion & Choreography */
 @keyframes riseIn {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(14px);
   }
   to {
     opacity: 1;
@@ -157,13 +160,47 @@ textarea {
   }
 }
 
+@keyframes slowOrbit {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes pulseBeacon {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.48; transform: scale(1.3); }
+}
+
 .animate-in {
-  animation: riseIn 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: riseIn 0.46s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.page-transition {
+  animation: riseIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.reveal {
+  opacity: 0;
+  transform: translateY(18px);
+  transition: opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1), transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  transition-delay: var(--delay, 0ms);
+}
+
+.reveal.is-visible {
+  opacity: 1;
+  transform: translateY(0);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-in {
-    animation: none;
+  .animate-in,
+  .page-transition,
+  .hero-orbit-ring,
+  .hero-eyebrow-dot {
+    animation: none !important;
+  }
+  .reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
   }
 }
 
@@ -439,9 +476,10 @@ textarea {
   top: -110px;
   width: 520px;
   height: 520px;
-  opacity: 0.16;
+  opacity: 0.18;
   pointer-events: none;
   z-index: 1;
+  animation: slowOrbit 64s linear infinite;
 }
 
 .hero-inner {
@@ -481,6 +519,7 @@ textarea {
   border-radius: 50%;
   background: #38bdf8;
   box-shadow: 0 0 10px #38bdf8;
+  animation: pulseBeacon 2.6s ease-in-out infinite;
 }
 
 .hero h1 {
@@ -1558,12 +1597,471 @@ tbody tr:hover {
   font-size: 0.9rem;
 }
 
+/* ==========================================================================
+   NEW SHOWCASE COMPONENTS: Flyers, Brochures, Photo Gallery,
+   Recruiter Contributor Profiles, Social Buttons & Serialized Lab Vault
+   ========================================================================== */
+
+/* Branded Social Links (LinkedIn, Instagram, GitHub) */
+.social-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.social-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--ink);
+  transition: all 0.16s ease;
+}
+
+.social-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm);
+}
+
+.social-btn.linkedin {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #0a66c2;
+}
+
+.social-btn.linkedin:hover {
+  background: #0a66c2;
+  border-color: #0a66c2;
+  color: #ffffff;
+}
+
+.social-btn.instagram {
+  background: #fdf2f8;
+  border-color: #fbcfe8;
+  color: #be185d;
+}
+
+.social-btn.instagram:hover {
+  background: linear-gradient(135deg, #f58529, #dd2a7b, #8134af);
+  border-color: transparent;
+  color: #ffffff;
+}
+
+.social-btn.github {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+.social-btn.github:hover {
+  background: #0f172a;
+  color: #ffffff;
+}
+
+/* About Us & What We Do Feature Pillars */
+.pillar-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 14px;
+}
+
+.pillar-item {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius-md);
+  padding: 15px 17px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  box-shadow: var(--shadow-xs);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.pillar-item:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.pillar-num {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 0.78rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* Interactive Flyers & Brochures Showcase */
+.flyer-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.flyer-card {
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease;
+}
+
+.flyer-card:hover {
+  transform: translateY(-5px);
+  box-shadow: var(--shadow-lg);
+}
+
+.flyer-poster {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  background: #071329;
+  cursor: pointer;
+}
+
+.flyer-poster img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.flyer-card:hover .flyer-poster img {
+  transform: scale(1.06);
+}
+
+.flyer-poster-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(5, 13, 30, 0.42) 0%, rgba(5, 13, 30, 0.12) 42%, rgba(5, 13, 30, 0.88) 100%);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 14px;
+}
+
+.flyer-poster-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.flyer-poster-title {
+  color: #ffffff;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.04rem;
+  line-height: 1.22;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+}
+
+.flyer-poster-meta {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: #bae6fd;
+  margin-top: 4px;
+}
+
+.flyer-body {
+  padding: 16px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  flex: 1;
+  gap: 12px;
+}
+
+/* Photo Showcase Gallery */
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.gallery-tile {
+  position: relative;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: #081226;
+  aspect-ratio: 16 / 10;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease;
+}
+
+.gallery-tile:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-md);
+}
+
+.gallery-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.gallery-tile:hover img {
+  transform: scale(1.07);
+}
+
+.gallery-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(6, 15, 34, 0.1) 0%, rgba(6, 15, 34, 0.86) 100%);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 12px 14px;
+  color: #ffffff;
+}
+
+.gallery-caption-title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.94rem;
+  line-height: 1.25;
+}
+
+.gallery-caption-sub {
+  font-size: 0.76rem;
+  color: rgba(226, 232, 240, 0.86);
+  margin-top: 3px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Recruiter-Ready Associated Member Cards */
+.member-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.member-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, border-color 0.22s ease;
+}
+
+.member-card:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-md);
+  border-color: var(--accent-border);
+}
+
+.member-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.avatar-circle {
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--hero-from), var(--accent));
+  color: #ffffff;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.15rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 2px solid var(--accent-border);
+  box-shadow: 0 4px 14px var(--accent-glow);
+}
+
+.avatar-circle img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.avatar-circle.lg {
+  width: 78px;
+  height: 78px;
+  font-size: 1.5rem;
+}
+
+.contribution-preview {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.81rem;
+}
+
+/* Recruiter Verification Dossier Modal */
+.dossier-banner {
+  background: linear-gradient(125deg, #06132b 0%, #0d2b57 100%);
+  color: #ffffff;
+  border-radius: var(--radius-md);
+  padding: 20px 22px;
+  margin-bottom: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.timeline-item {
+  position: relative;
+  padding: 14px 16px 14px 20px;
+  border-left: 3px solid var(--accent);
+  background: var(--surface-alt);
+  border-radius: 0 10px 10px 0;
+  margin-bottom: 12px;
+}
+
+/* Dedicated Lab Vault Login Gate (SAOSC & Srinivas Lakshya) */
+.vault-login-shell {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  gap: 0;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
+  background: var(--surface);
+  max-width: 960px;
+  margin: 10px auto 24px;
+}
+
+.vault-login-info {
+  background: linear-gradient(145deg, var(--hero-from) 0%, var(--hero-to) 100%);
+  color: #f8fafc;
+  padding: 34px 32px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.vault-login-form-pane {
+  padding: 34px 32px;
+  background: var(--surface);
+}
+
+.vault-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.vault-stat-box {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.vault-stat-box strong {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  color: #ffffff;
+}
+
+.vault-stat-box span {
+  font-size: 0.74rem;
+  color: rgba(226, 232, 240, 0.78);
+}
+
+/* Serial Number Chips & Item Thumbnails inside Vault */
+.serial-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.serial-chip {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-alt);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.serial-chip.available {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #065f46;
+}
+
+.serial-chip.issued {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
+}
+
+.serial-chip.damaged,
+.serial-chip.calibration {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #991b1b;
+}
+
+.hw-thumb {
+  width: 56px;
+  height: 42px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
 @media (max-width: 980px) {
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .grid-3 {
+  .grid-3,
+  .flyer-grid,
+  .gallery-grid,
+  .member-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .vault-login-shell {
+    grid-template-columns: 1fr;
   }
   .charter-banner {
     grid-template-columns: 1fr;
@@ -1586,7 +2084,10 @@ tbody tr:hover {
   .form-grid,
   .grid-2,
   .grid-3,
-  .kpi-grid {
+  .kpi-grid,
+  .flyer-grid,
+  .gallery-grid,
+  .member-grid {
     grid-template-columns: 1fr;
   }
   .viewer-canvas-wrap {

@@ -331,6 +331,102 @@ class AvartanPlatformTest(unittest.TestCase):
         self.assertEqual(resp.status, 200)
         self.assertIn("Secure", set_cookie)
 
+    def test_08_vault_login_gate_and_serial_numbers(self) -> None:
+        # Unauthenticated visitor sees locked vault for SAOSC & Lakshya (no serial leaks!)
+        status, club_pub, _ = self._req("GET", "/api/clubs/saosc")
+        self.assertEqual(status, 200)
+        self.assertTrue(club_pub["inventory"]["locked"])
+        self.assertEqual(club_pub["inventory"]["items"], [])
+        self.assertGreater(club_pub["inventory"]["summary"]["total_serials"], 40)
+
+        # Direct tag lookup blocked before login
+        status_block, _, _ = self._req("GET", "/api/inventory/by-tag/SAOSC-FC-01")
+        self.assertEqual(status_block, 403)
+
+        # Sign in as SAOSC member unlocks complete serialized registry
+        saosc_cookie = self._login("karthik.saosc@sitmng.ac.in")
+        status_ok, club_auth, _ = self._req("GET", "/api/clubs/saosc", cookie=saosc_cookie)
+        self.assertEqual(status_ok, 200)
+        self.assertFalse(club_auth["inventory"]["locked"])
+        fc = next(i for i in club_auth["inventory"]["items"] if i["asset_tag"] == "SAOSC-FC-01")
+        self.assertEqual(len(fc["serial_units"]), fc["total_qty"])
+        self.assertTrue(any(s["serial_number"] == "SN-PX6C-25-001" for s in fc["serial_units"]))
+
+        # Lookup directly by individual serial number works once authenticated
+        status_sn, sn_data, _ = self._req("GET", "/api/inventory/by-tag/SN-PX6C-25-001", cookie=saosc_cookie)
+        self.assertEqual(status_sn, 200)
+        self.assertEqual(sn_data["item"]["asset_tag"], "SAOSC-FC-01")
+
+        # Lakshya vault also enforces login & unlocks for Lakshya lead
+        _, lak_pub, _ = self._req("GET", "/api/clubs/lakshya")
+        self.assertTrue(lak_pub["inventory"]["locked"])
+        lak_cookie = self._login("ananya.lakshya@sitmng.ac.in")
+        _, lak_auth, _ = self._req("GET", "/api/clubs/lakshya", cookie=lak_cookie)
+        self.assertFalse(lak_auth["inventory"]["locked"])
+        self.assertGreater(len(lak_auth["inventory"]["items"]), 3)
+
+    def test_09_recruiter_portfolio_and_social_links(self) -> None:
+        status, data, _ = self._req("GET", "/api/contributors")
+        self.assertEqual(status, 200)
+        self.assertGreaterEqual(len(data["contributors"]), 6)
+
+        status, dossier_res, _ = self._req("GET", "/api/contributors/4SN23AE014")
+        self.assertEqual(status, 200)
+        d = dossier_res["dossier"]
+        self.assertEqual(d["full_name"], "Karthik Nayak")
+        self.assertTrue(d["linkedin_url"].startswith("https://linkedin.com/"))
+        self.assertTrue(d["instagram_url"].startswith("https://instagram.com/"))
+        self.assertGreaterEqual(len(d["contributions"]), 3)
+
+        # HOD logs a new verified contribution and it appears on Karthik's portfolio
+        hod_cookie = self._login("hod.aero@sitmng.ac.in")
+        st_add, _, _ = self._req(
+            "POST",
+            "/api/contributors/contributions",
+            {
+                "club_slug": "saosc",
+                "member_usn": "4SN23AE014",
+                "category": "Competition Award",
+                "title": "SAE Aero Autonomous Navigation Finalist",
+                "role_played": "Flight Systems Captain",
+                "impact_metric": "Top 3 Nationwide",
+                "date_label": "Dec 2026",
+                "description": "Demonstrated precision waypoint flight in 15-knot crosswinds.",
+            },
+            cookie=hod_cookie,
+        )
+        self.assertEqual(st_add, 201)
+        _, updated_res, _ = self._req("GET", "/api/contributors/4SN23AE014")
+        self.assertTrue(any(c["title"] == "SAE Aero Autonomous Navigation Finalist" for c in updated_res["dossier"]["contributions"]))
+
+    def test_10_flyers_brochures_and_gallery_photos(self) -> None:
+        status, club_data, _ = self._req("GET", "/api/clubs/saosc")
+        self.assertEqual(status, 200)
+        self.assertGreaterEqual(len(club_data["events_media"]), 3)
+        self.assertGreaterEqual(len(club_data["gallery_photos"]), 3)
+        self.assertTrue(club_data["club"]["instagram_url"].startswith("https://instagram.com/"))
+        self.assertTrue(club_data["club"]["linkedin_url"].startswith("https://linkedin.com/"))
+
+        # Club member publishes a new competition flyer
+        saosc_cookie = self._login("karthik.saosc@sitmng.ac.in")
+        st_ev, _, _ = self._req(
+            "POST",
+            "/api/events-media",
+            {
+                "club_slug": "saosc",
+                "event_type": "Flyer",
+                "title": "Spring 2027 RC Glider Fabrication Flyer",
+                "event_date": "2027-02-15",
+                "venue": "SAOSC Lab 104",
+                "achievement_badge": "Registration Open",
+                "participants_count": 30,
+                "summary": "Weekend hands-on foam wing fabrication & buddy-box flying session.",
+                "highlights": "Airfoil cutting\nServo calibration\nFlight ground test",
+            },
+            cookie=saosc_cookie,
+        )
+        self.assertEqual(st_ev, 201)
+
 
 if __name__ == "__main__":
     unittest.main()

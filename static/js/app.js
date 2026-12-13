@@ -1,10 +1,10 @@
 /**
  * Avartan Unified Platform — Subdomain-Aware Frontend Controller.
  * Unifies:
- *   - avartan.in (Department Hub + Non-Monetary Alumni Circle + Applications + HOD Command Center)
- *   - saosc.avartan.in (SAOSC Drones/RC + Digital Sensor Logbook & QR + Fleet Tracker)
- *   - lakshya.avartan.in (Lakshya Missions + Controlled Stock + Safety Sign-Off + 3D Print Queue)
- *   - parallax.avartan.in (Aero Parallax Interactive 3D Aerospace Viewer + XR Rig Booking)
+ *   - avartan.in (Department Hub + Recruiter Talent Showcase + Non-Monetary Alumni Circle + HOD Center)
+ *   - saosc.avartan.in (About Us, What We Do, Workshops & Flyers, Associated Members, Login-Protected Sensor Vault)
+ *   - lakshya.avartan.in (About Us, What We Do, Workshops & Flyers, Associated Members, Login-Protected Rocketry Vault)
+ *   - parallax.avartan.in (About Us, What We Do [3D WebXR Studio + XR Booking], Workshops & Flyers, Associated Members)
  */
 (function (global) {
   "use strict";
@@ -13,20 +13,39 @@
   const UI = global.AvartanUI;
   const esc = UI.esc;
 
+  const CLUB_IMAGES = {
+    saosc: "/static/images/club-saosc.jpg",
+    lakshya: "/static/images/club-lakshya.jpg",
+    parallax: "/static/images/club-parallax.jpg",
+  };
+
+  function detectInitialContext() {
+    const injected = global.__INITIAL_HOST_CLUB__;
+    if (["saosc", "lakshya", "parallax"].includes(injected)) return injected;
+    const seg = (window.location.pathname || "/").replace(/^\/+/, "").split("/")[0].toLowerCase();
+    if (["saosc", "lakshya", "parallax"].includes(seg)) return seg;
+    return "hub";
+  }
+
   const state = {
-    context: global.__INITIAL_HOST_CLUB__ || "hub", // 'hub' | 'saosc' | 'lakshya' | 'parallax'
+    context: detectInitialContext(), // 'hub' | 'saosc' | 'lakshya' | 'parallax'
     tab: "overview",
     invSubtab: "catalog",
     invSearch: "",
     invCategory: "all",
+    galleryFilter: "All",
+    eventFilter: "All",
+    memberSearch: "",
     noDuesQuery: "",
     bootstrap: null,
     hubData: null,
+    hubContributors: null,
     clubData: null,
     govData: null,
     noDuesData: null,
     viewerInstance: null,
     viewerModel: "turbofan",
+    revealObserver: null,
   };
 
   function userCanGovern(user) {
@@ -42,6 +61,31 @@
       state.viewerInstance.destroy();
       state.viewerInstance = null;
     }
+  }
+
+  function initScrollReveal() {
+    if (state.revealObserver) {
+      state.revealObserver.disconnect();
+      state.revealObserver = null;
+    }
+    const els = document.querySelectorAll(".reveal");
+    if (!els.length) return;
+    if (typeof IntersectionObserver === "undefined") {
+      els.forEach((el) => el.classList.add("is-visible"));
+      return;
+    }
+    state.revealObserver = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("is-visible");
+            state.revealObserver.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.06, rootMargin: "0px 0px -24px 0px" }
+    );
+    els.forEach((el) => state.revealObserver.observe(el));
   }
 
   function applyTheme(ctx) {
@@ -62,6 +106,9 @@
     state.invSubtab = "catalog";
     state.invSearch = "";
     state.invCategory = "all";
+    state.galleryFilter = "All";
+    state.eventFilter = "All";
+    state.memberSearch = "";
     applyTheme(newCtx);
 
     if (pushUrl && window.history && window.history.pushState) {
@@ -71,6 +118,7 @@
       } catch (_) {}
     }
     await loadAllAndRender();
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   async function switchTab(newTab) {
@@ -78,8 +126,16 @@
     state.tab = newTab;
     if (newTab === "governance") {
       await loadGovernance();
+    } else if (state.context === "hub" && newTab === "contributors" && !state.hubContributors) {
+      try {
+        const res = await API.contributors();
+        state.hubContributors = res.contributors || [];
+      } catch (err) {
+        UI.showToast(err.message, "error");
+      }
     }
     render();
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   async function loadGovernance() {
@@ -105,6 +161,9 @@
       if (state.context === "hub") {
         state.hubData = await API.hubOverview();
         state.clubData = null;
+        if (state.tab === "contributors") {
+          state.hubContributors = (await API.contributors()).contributors || [];
+        }
       } else {
         state.clubData = await API.clubDetail(state.context);
         state.hubData = null;
@@ -113,9 +172,35 @@
         await loadGovernance();
       }
       render();
+      checkDeepLinkProfile();
     } catch (err) {
       UI.showToast(err.message, "error");
     }
+  }
+
+  let deepLinkHandledHash = "";
+  async function checkDeepLinkProfile() {
+    const hash = window.location.hash || "";
+    if (!hash.startsWith("#profile/") || hash === deepLinkHandledHash) return;
+    deepLinkHandledHash = hash;
+    const key = decodeURIComponent(hash.slice("#profile/".length));
+    if (!key) return;
+    try {
+      const data = await API.contributorDossier(key);
+      UI.openRecruiterDossierModal(data.dossier);
+    } catch (err) {
+      UI.showToast(err.message, "error");
+    }
+  }
+
+  function heroOrbitSVG() {
+    return `
+      <svg class="hero-orbit-ring" viewBox="0 0 400 400" fill="none" aria-hidden="true">
+        <circle cx="200" cy="200" r="185" stroke="white" stroke-width="1" stroke-dasharray="4 8"/>
+        <ellipse cx="200" cy="200" rx="175" ry="72" transform="rotate(-24 200 200)" stroke="#7DD3FC" stroke-width="1.2"/>
+        <ellipse cx="200" cy="200" rx="150" ry="56" transform="rotate(26 200 200)" stroke="#FDE68A" stroke-width="1"/>
+        <circle cx="348" cy="134" r="4" fill="#7DD3FC"/>
+      </svg>`;
   }
 
   // ---------------------------------------------------------------------------
@@ -152,6 +237,7 @@
                     <span>${esc(user.full_name)}</span>
                     <span class="role-tag">${esc(user.global_role)}</span>
                   </span>
+                  <button type="button" class="sub-pill" id="btn-edit-my-profile">My Profile</button>
                   <button type="button" class="sub-pill" id="btn-open-auth">Switch Role</button>
                   <button type="button" class="sub-pill" id="btn-logout">Sign Out</button>`
                 : `<button type="button" class="sub-pill active" id="btn-open-auth">Sign In / Role Preview</button>`
@@ -176,22 +262,24 @@
     if (isHub) {
       navItems = [
         { id: "overview", label: "Department Hub" },
-        { id: "alumni", label: "Alumni Workshops (No-Money)" },
+        { id: "contributors", label: "Contributors & Talent" },
+        { id: "alumni", label: "Alumni Workshops (₹0)" },
         { id: "apply", label: "Apply to Clubs" },
       ];
     } else {
-      const specialtyLabel =
-        state.context === "saosc"
-          ? "Fleet & Competitions"
-          : state.context === "lakshya"
-          ? "Missions, Safety & 3D Print"
-          : "3D Studio & XR Booking";
+      const vaultLabel =
+        club.requires_vault_login
+          ? state.clubData.inventory.locked
+            ? "Lab Vault (Login)"
+            : "Lab Vault (Unlocked)"
+          : "XR Inventory & QR";
       navItems = [
-        { id: "overview", label: "Lab Overview" },
-        { id: "inventory", label: state.context === "saosc" ? "Sensor Logbook & QR" : "Lab Inventory & QR" },
-        { id: "specialty", label: specialtyLabel },
-        { id: "alumni", label: "Alumni Sessions" },
-        { id: "roster", label: "Selected Roster" },
+        { id: "overview", label: "About Us" },
+        { id: "whatwedo", label: "What We Do" },
+        { id: "workshops", label: "Workshops & Competitions" },
+        { id: "members", label: "Associated Members" },
+        { id: "inventory", label: vaultLabel },
+        { id: "alumni", label: "Alumni (₹0)" },
       ];
     }
 
@@ -231,24 +319,145 @@
     `;
   }
 
-  const CLUB_IMAGES = {
-    saosc: "/static/images/club-saosc.jpg",
-    lakshya: "/static/images/club-lakshya.jpg",
-    parallax: "/static/images/club-parallax.jpg",
-  };
-
-  function heroOrbitSVG() {
+  // ---------------------------------------------------------------------------
+  // Reusable Components: Member Cards, Photo Gallery & Flyer Cards
+  // ---------------------------------------------------------------------------
+  function renderMemberCard(m, idx = 0) {
+    const topContrib = (m.contributions || [])[0];
+    const clubBadges = (m.memberships || [])
+      .map(
+        (mb) =>
+          `<span class="badge badge-slate" style="border-color:${esc(mb.accent_color)}55;color:${esc(mb.accent_color)};">${esc(mb.club_short_name)} · ${esc(mb.club_role.replace("_", " "))}</span>`
+      )
+      .join("");
+    const profileKey = m.usn || m.id;
     return `
-      <svg class="hero-orbit-ring" viewBox="0 0 400 400" fill="none" aria-hidden="true">
-        <circle cx="200" cy="200" r="185" stroke="white" stroke-width="1" stroke-dasharray="4 8"/>
-        <ellipse cx="200" cy="200" rx="175" ry="72" transform="rotate(-24 200 200)" stroke="#7DD3FC" stroke-width="1.2"/>
-        <ellipse cx="200" cy="200" rx="150" ry="56" transform="rotate(26 200 200)" stroke="#FDE68A" stroke-width="1"/>
-        <circle cx="348" cy="134" r="4" fill="#7DD3FC"/>
-      </svg>`;
+      <div class="member-card reveal" style="--delay:${(idx % 6) * 55}ms">
+        <div>
+          <div class="member-head">
+            ${UI.avatarHtml(m.full_name, m.avatar_url)}
+            <div>
+              <strong style="display:block;font-size:1.02rem;line-height:1.2;">${esc(m.full_name)}</strong>
+              <div class="mono" style="font-size:0.74rem;color:var(--ink-subtle);margin-top:2px;">
+                ${m.usn ? esc(m.usn) : esc(m.global_role.toUpperCase())}${m.batch_year ? ` · Batch ${esc(m.batch_year)}` : ""}
+              </div>
+              <div style="margin-top:5px;display:flex;gap:5px;flex-wrap:wrap;">${clubBadges}</div>
+            </div>
+          </div>
+          <p style="margin:11px 0 8px;font-size:0.84rem;color:var(--ink);font-weight:600;line-height:1.4;">${esc(m.recruiter_headline || m.company_or_title)}</p>
+          ${
+            (m.skills_list || []).length
+              ? `<div class="chip-row" style="margin-top:0;margin-bottom:10px;">
+                  ${m.skills_list.slice(0, 4).map((s) => `<span class="chip">${esc(s)}</span>`).join("")}
+                </div>`
+              : ""
+          }
+          ${
+            topContrib
+              ? `<div class="contribution-preview">
+                  <div style="display:flex;justify-content:space-between;gap:6px;margin-bottom:2px;">
+                    <span style="font-size:0.7rem;font-weight:700;text-transform:uppercase;color:var(--accent-dark);">Featured Verified Work</span>
+                    <span class="badge badge-green" style="font-size:0.66rem;padding:1px 7px;">${esc(topContrib.impact_metric)}</span>
+                  </div>
+                  <strong style="display:block;font-size:0.82rem;">${esc(topContrib.title)}</strong>
+                </div>`
+              : ""
+          }
+        </div>
+        <div style="display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--border);padding-top:12px;">
+          ${UI.socialLinksHtml(m)}
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <span style="font-size:0.75rem;color:var(--ink-subtle);"><strong>${m.contributions_count || 0}</strong> HOD-verified record(s)</span>
+            <button type="button" class="btn btn-primary btn-xs" data-open-dossier="${esc(profileKey)}">Recruiter Portfolio &rarr;</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderGallerySection(photos, clubSlug, canUpload) {
+    const categories = ["All", "Club & Lab", "Sensors & Equipment", "Workshops & Competitions", "Team & People"];
+    const filtered = (photos || []).filter((p) => state.galleryFilter === "All" || p.photo_category === state.galleryFilter);
+    return `
+      <div class="section-header">
+        <div>
+          <div class="section-kicker">VISUAL SHOWCASE FOR RECRUITERS &amp; ALUMNI</div>
+          <h2 class="section-title">Lab Spaces, Sensors, Workshops &amp; Team Gallery</h2>
+          <p class="section-desc">Real equipment, student teams, and hands-on laboratory highlights—click any photo to inspect full screen.</p>
+        </div>
+        <div class="toolbar-group">
+          ${canUpload && clubSlug !== "hub" ? `<button type="button" class="btn btn-primary btn-sm" id="btn-upload-photo">+ Upload Photo</button>` : ""}
+        </div>
+      </div>
+      <div class="toolbar-group" style="margin-bottom:16px;">
+        ${categories
+          .map(
+            (cat) => `
+          <button type="button" class="btn btn-xs ${state.galleryFilter === cat ? "btn-primary" : "btn-secondary"}" data-gallery-filter="${esc(cat)}">
+            ${esc(cat)}
+          </button>`
+          )
+          .join("")}
+      </div>
+      <div class="gallery-grid">
+        ${
+          filtered.length
+            ? filtered
+                .map(
+                  (p, idx) => `
+              <div class="gallery-tile reveal" style="--delay:${(idx % 6) * 50}ms" data-open-photo="${p.id}">
+                <img src="${esc(p.image_url)}" alt="${esc(p.title)}" loading="lazy" />
+                <div class="gallery-overlay">
+                  <div style="display:flex;justify-content:space-between;gap:6px;">
+                    <span class="club-media-badge" style="position:static;">${esc(p.photo_category)}</span>
+                    ${p.club_short_name ? `<span class="club-media-badge" style="position:static;">${esc(p.club_short_name)}</span>` : ""}
+                  </div>
+                  <div>
+                    <div class="gallery-caption-title">${esc(p.title)}</div>
+                    <div class="gallery-caption-sub">${esc(p.caption)}</div>
+                  </div>
+                </div>
+              </div>`
+                )
+                .join("")
+            : `<div class="card empty-state" style="grid-column:1/-1;">No photos in this category yet.</div>`
+        }
+      </div>
+    `;
+  }
+
+  function renderFlyerCard(ev, idx = 0) {
+    return `
+      <div class="flyer-card reveal" style="--delay:${(idx % 6) * 55}ms">
+        <div class="flyer-poster" data-open-flyer="${ev.id}">
+          <img src="${esc(ev.flyer_image_url || "/static/images/hero-avartan.jpg")}" alt="${esc(ev.title)}" loading="lazy" />
+          <div class="flyer-poster-scrim">
+            <div class="flyer-poster-top">
+              <span class="club-media-badge" style="position:static;">${esc(ev.event_type)}</span>
+              ${ev.achievement_badge ? `<span class="badge badge-green">${esc(ev.achievement_badge)}</span>` : ""}
+            </div>
+            <div>
+              <div class="flyer-poster-title">${esc(ev.title)}</div>
+              <div class="flyer-poster-meta">${esc(ev.event_date)} · ${esc(ev.venue)}</div>
+            </div>
+          </div>
+        </div>
+        <div class="flyer-body">
+          <div>
+            ${ev.subtitle ? `<div style="font-size:0.8rem;font-weight:700;color:var(--accent-dark);margin-bottom:4px;">${esc(ev.subtitle)}</div>` : ""}
+            <p style="margin:0;font-size:0.85rem;color:var(--ink-muted);line-height:1.5;">${esc(ev.summary)}</p>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--border);padding-top:10px;gap:8px;">
+            <span class="chip">${ev.participants_count ? `${ev.participants_count} Participants` : esc(ev.club_short_name)}</span>
+            <button type="button" class="btn btn-secondary btn-xs" data-open-flyer="${ev.id}">Inspect Brochure / Print &rarr;</button>
+          </div>
+        </div>
+      </div>
+    `;
   }
 
   // ---------------------------------------------------------------------------
-  // HUB VIEW (avartan.in)
+  // HUB VIEWS (avartan.in)
   // ---------------------------------------------------------------------------
   function renderHubHero() {
     const inst = state.bootstrap.institution;
@@ -262,12 +471,12 @@
             <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>Avartan · ${esc(inst.college)}</div>
             <h1>Orbital Cycle of <span class="hero-accent-word">Aeronautical Discovery</span> &amp; Mentorship</h1>
             <p>
-              Unified departmental ecosystem for <strong>${esc(inst.department)}</strong> connecting <strong>SAOSC</strong>, <strong>Srinivas Lakshya Innovation Centre</strong>, and <strong>Aero Parallax</strong>—where lab sensors are digitized, membership is earned, and alumni return full circle with workshops and tech talks.
+              Unified departmental ecosystem for <strong>${esc(inst.department)}</strong> connecting <strong>SAOSC</strong>, <strong>Srinivas Lakshya Innovation Centre</strong>, and <strong>Aero Parallax</strong>—showcasing verified student engineering work to recruiters, securing serialized hardware vaults, and inviting alumni full circle with workshops and tech talks.
             </p>
             <div class="hero-actions">
-              <button type="button" class="btn btn-hero" data-tab="alumni">Contribute a Workshop / Tech Talk</button>
-              <button type="button" class="btn btn-hero-ghost" data-switch-ctx="saosc">Open SAOSC Sensor Logbook</button>
-              <button type="button" class="btn btn-hero-ghost" data-tab="apply">Apply for Club Selection</button>
+              <button type="button" class="btn btn-hero" data-tab="contributors">Recruiter Talent &amp; Portfolios</button>
+              <button type="button" class="btn btn-hero-ghost" data-tab="alumni">Alumni Workshops (₹0)</button>
+              <button type="button" class="btn btn-hero-ghost" data-switch-ctx="saosc" data-open-tab="inventory">SAOSC Lab Vault</button>
             </div>
           </div>
           <div class="hero-meta-panel">
@@ -287,10 +496,13 @@
     const clubs = state.bootstrap.clubs;
     const posts = state.hubData.progress_posts;
     const upcoming = state.hubData.alumni.upcoming_sessions;
+    const contributors = state.hubData.featured_contributors || [];
+    const flyers = state.hubData.events_media || [];
+    const gallery = state.hubData.gallery_preview || [];
 
     return `
       ${renderHubHero()}
-      <div class="container page-body">
+      <div class="container page-body page-transition">
         <div class="kpi-grid hero-overlap animate-in">
           <div class="kpi-card">
             <div class="kpi-label">Active Subdomain Labs</div>
@@ -300,12 +512,12 @@
           <div class="kpi-card">
             <div class="kpi-label">Selected Student Members</div>
             <div class="kpi-value">${stats.selected_members}</div>
-            <div class="kpi-sub">Curated merit-based lab rosters</div>
+            <div class="kpi-sub">HOD-verified recruiter portfolios</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">Digitized Lab Hardware</div>
+            <div class="kpi-label">Serialized Lab Hardware</div>
             <div class="kpi-value">${stats.tracked_components}</div>
-            <div class="kpi-sub">QR-tagged sensors, actuators &amp; XR rigs</div>
+            <div class="kpi-sub">Login-protected vaults &amp; QR tags</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-label">Alumni Workshops &amp; Talks</div>
@@ -318,15 +530,15 @@
           <div>
             <div class="section-kicker">UNIFIED SUBDOMAIN NETWORK</div>
             <h2 class="section-title">Three Specialized Aerospace Labs</h2>
-            <p class="section-desc">Each center operates on its own dedicated subdomain with bespoke engineering tools while sharing department-wide governance, hardware accountability, and alumni visibility.</p>
+            <p class="section-desc">Each center hosts its own About Us, What We Do, Workshops &amp; Brochures, Associated Members showcase, and hardware vault.</p>
           </div>
         </div>
 
         <div class="grid-3">
           ${clubs
             .map(
-              (c) => `
-            <div class="card card-hover club-card animate-in">
+              (c, idx) => `
+            <div class="card card-hover club-card reveal" style="--delay:${idx * 70}ms">
               <div class="club-card-media">
                 <img src="${CLUB_IMAGES[c.slug] || "/static/images/hero-avartan.jpg"}" alt="${esc(c.name)}" loading="lazy" />
                 <span class="club-media-badge">${esc(c.subdomain)}</span>
@@ -337,10 +549,11 @@
                   <h3>${esc(c.name)}</h3>
                   <p>${esc(c.description)}</p>
                   <div class="chip-row">
-                    ${c.focus_list.slice(0, 5).map((f) => `<span class="chip">${esc(f)}</span>`).join("")}
+                    ${c.focus_list.slice(0, 4).map((f) => `<span class="chip">${esc(f)}</span>`).join("")}
                   </div>
                 </div>
                 <div>
+                  <div style="margin-bottom:10px;">${UI.socialLinksHtml(c)}</div>
                   <div class="club-metrics">
                     <div><strong>${c.member_count}</strong><span>Selected Roster</span></div>
                     <div><strong>${c.asset_count}</strong><span>Tracked Assets</span></div>
@@ -358,9 +571,36 @@
 
         <div class="section-header">
           <div>
+            <div class="section-kicker">RECRUITER-READY ECOSYSTEM</div>
+            <h2 class="section-title">Verified Associated Members &amp; Student Talent</h2>
+            <p class="section-desc">Students and alumni highlight HOD-verified club projects, competition awards, and lab stewardship—with shareable links and LinkedIn/Instagram profiles for recruiters.</p>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" data-tab="contributors">Browse All Contributors &rarr;</button>
+        </div>
+
+        <div class="member-grid">
+          ${contributors.slice(0, 3).map((m, idx) => renderMemberCard(m, idx)).join("")}
+        </div>
+
+        <div class="section-header">
+          <div>
+            <div class="section-kicker">WORKSHOPS, COMPETITIONS &amp; BROCHURES</div>
+            <h2 class="section-title">Recent Flyers, Posters &amp; Competition Wins</h2>
+            <p class="section-desc">Highlights from hands-on technical camps, inter-college drone challenges, and sounding rocketry symposia.</p>
+          </div>
+        </div>
+
+        <div class="flyer-grid">
+          ${flyers.slice(0, 3).map((ev, idx) => renderFlyerCard(ev, idx)).join("")}
+        </div>
+
+        ${renderGallerySection(gallery, "hub", false)}
+
+        <div class="section-header">
+          <div>
             <div class="section-kicker">RETURNING FULL CIRCLE</div>
             <h2 class="section-title">Alumni Knowledge &amp; Workshop Circle</h2>
-            <p class="section-desc">Highlighting real student progress so alumni can step in with workshops, tech talks, and design reviews—strictly without monetary contributions.</p>
+            <p class="section-desc">Strictly non-monetary alumni involvement through workshops, tech talks, and design reviews.</p>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" data-tab="alumni">Open Full Alumni Portal &rarr;</button>
         </div>
@@ -451,12 +691,55 @@
     `;
   }
 
+  function renderHubContributorsView() {
+    const all = state.hubContributors || state.hubData.featured_contributors || [];
+    const q = state.memberSearch.trim().toLowerCase();
+    const filtered = all.filter((m) => {
+      if (!q) return true;
+      return (
+        m.full_name.toLowerCase().includes(q) ||
+        (m.usn || "").toLowerCase().includes(q) ||
+        (m.recruiter_headline || "").toLowerCase().includes(q) ||
+        (m.skills_list || []).some((s) => s.toLowerCase().includes(q)) ||
+        (m.memberships || []).some((mb) => mb.club_short_name.toLowerCase().includes(q))
+      );
+    });
+
+    return `
+      <div class="container page-body page-transition">
+        <div class="charter-banner" style="background:linear-gradient(125deg, #07152e 0%, #102a56 60%, #1b386b 100%);">
+          <div class="charter-content">
+            <span class="charter-badge">HOD-Verified Recruiter Ecosystem · SIT Aeronautical Engineering</span>
+            <h3>Showcase Verified Club Engineering Work Directly to Recruiters</h3>
+            <p>
+              Every student and alumnus associated with <strong>SAOSC</strong>, <strong>Srinivas Lakshya</strong>, or <strong>Aero Parallax</strong> builds a department-verified portfolio highlighting real drones flown, rockets tested, workshops led, and sensors engineered—complete with a shareable resume link, PDF verification dossier, LinkedIn, and Instagram.
+            </p>
+          </div>
+          <div class="charter-media">
+            <img src="/static/images/gallery-workshop-flight.jpg" alt="SIT Aeronautical engineering students" />
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <input class="input input-inline" id="member-search-input" value="${esc(state.memberSearch)}" placeholder="Search member, USN, club, or skill (e.g. ArduPilot, Unity, CubeSat)…" />
+          <div class="toolbar-group">
+            ${state.bootstrap.user ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-edit-profile-inline">Edit My Profile &amp; Social Links</button>` : ""}
+          </div>
+        </div>
+
+        <div class="member-grid">
+          ${filtered.length ? filtered.map((m, idx) => renderMemberCard(m, idx)).join("") : `<div class="card empty-state" style="grid-column:1/-1;">No matching contributors found.</div>`}
+        </div>
+      </div>
+    `;
+  }
+
   // ---------------------------------------------------------------------------
-  // ALUMNI NON-MONETARY CONTRIBUTION PORTAL (Shared on Hub & Club Subdomains)
+  // ALUMNI NON-MONETARY CONTRIBUTION PORTAL
   // ---------------------------------------------------------------------------
   function renderNonMonetaryBanner(targetClub) {
     return `
-      <div class="charter-banner animate-in">
+      <div class="charter-banner reveal">
         <div class="charter-content">
           <span class="charter-badge">Zero Financial Solicitation · 100% Knowledge &amp; Mentorship</span>
           <h3>Return Full Circle: Share Your Expertise with SIT Aeronautical Clubs</h3>
@@ -488,19 +771,16 @@
     const impact = alumniData.impact_wall || [];
 
     return `
-      <div class="container page-body">
+      <div class="container page-body page-transition">
         ${renderNonMonetaryBanner(targetClub)}
 
         <div class="section-header">
           <div>
-            <h2 class="section-title">Lab Expertise Needs Board (Pull-Based Requests)</h2>
+            <div class="section-kicker">PULL-BASED MENTORSHIP REQUESTS</div>
+            <h2 class="section-title">Lab Expertise Needs Board</h2>
             <p class="section-desc">Concrete non-monetary areas where our student clubs want alumni guidance right now. Volunteer with one click.</p>
           </div>
-          ${
-            canPostNeed && targetClub !== "hub"
-              ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-post-need">+ Post Lab Expertise Need</button>`
-              : ""
-          }
+          ${canPostNeed && targetClub !== "hub" ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-post-need">+ Post Lab Expertise Need</button>` : ""}
         </div>
 
         <div class="grid-3">
@@ -508,8 +788,8 @@
             needs.length
               ? needs
                   .map(
-                    (n) => `
-                <div class="card card-hover" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
+                    (n, idx) => `
+                <div class="card card-hover reveal" style="--delay:${idx * 55}ms;display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
                   <div>
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px;">
                       <span class="badge badge-slate" style="color:${esc(n.accent_color)}">${esc(n.club_short_name)}</span>
@@ -570,16 +850,8 @@
                   <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--border);padding-top:10px;">
                     <span style="font-size:0.82rem;color:var(--ink-subtle);">Seats filled: <strong>${s.registered_count} / ${s.max_seats}</strong></span>
                     <div class="toolbar-group">
-                      ${
-                        canApprove
-                          ? `<button type="button" class="btn btn-secondary btn-xs" data-complete-alumni="${s.id}">Mark Completed</button>`
-                          : ""
-                      }
-                      ${
-                        s.is_registered
-                          ? `<span class="badge badge-green">Seat Confirmed</span>`
-                          : `<button type="button" class="btn btn-primary btn-xs" data-rsvp-session="${s.id}">RSVP Seat</button>`
-                      }
+                      ${canApprove ? `<button type="button" class="btn btn-secondary btn-xs" data-complete-alumni="${s.id}">Mark Completed</button>` : ""}
+                      ${s.is_registered ? `<span class="badge badge-green">Seat Confirmed</span>` : `<button type="button" class="btn btn-primary btn-xs" data-rsvp-session="${s.id}">RSVP Seat</button>`}
                     </div>
                   </div>
                 </div>`
@@ -663,16 +935,14 @@
     `;
   }
 
-  // ---------------------------------------------------------------------------
-  // SELECTIVE MEMBERSHIP APPLICATION VIEW (Hub)
-  // ---------------------------------------------------------------------------
   function renderApplyView() {
     const clubs = state.bootstrap.clubs;
     const user = state.bootstrap.user;
     return `
-      <div class="container page-body">
+      <div class="container page-body page-transition">
         <div class="section-header">
           <div>
+            <div class="section-kicker">CURATED MERIT-BASED INDUCTION</div>
             <h2 class="section-title">Selective Club Induction — Apply to Join</h2>
             <p class="section-desc">Membership in SAOSC, Srinivas Lakshya Innovation Centre, and Aero Parallax is intentionally limited to a selected cohort approved by Club Leads and Faculty Coordinators.</p>
           </div>
@@ -742,91 +1012,128 @@
   }
 
   // ---------------------------------------------------------------------------
-  // CLUB SUBDOMAIN VIEWS (saosc / lakshya / parallax)
+  // CLUB SUBDOMAIN VIEWS (About Us, What We Do, Workshops & Competitions,
+  // Associated Members, Login-Protected Lab Vault, Alumni)
   // ---------------------------------------------------------------------------
   function renderClubHero() {
-    const { club, members, inventory, permissions } = state.clubData;
+    const { club, associated_members, inventory, permissions, events_media } = state.clubData;
     const bgImg = CLUB_IMAGES[club.slug] || "/static/images/hero-avartan.jpg";
+    const invSummary = inventory.summary || {};
     return `
       <section class="hero">
         <img class="hero-bg-img" src="${bgImg}" alt="" />
         ${heroOrbitSVG()}
         <div class="container hero-inner animate-in">
           <div class="hero-copy">
-            <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>${esc(club.subdomain)} · ${esc(club.location)}</div>
+            <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>${esc(club.subdomain)} · Est. ${esc(club.founded_year)} · ${esc(club.location)}</div>
             <h1>${esc(club.name)}</h1>
             <p>${esc(club.description)}</p>
             <div class="hero-actions">
               <button type="button" class="btn btn-hero" data-tab="inventory">
-                ${club.slug === "saosc" ? "Open Digital Sensor Logbook" : "Open Lab Inventory & QR"}
+                ${club.requires_vault_login ? (inventory.locked ? "Lab Vault Login (Sensors & Serials)" : "Open Unlocked Hardware Vault") : "XR Inventory & QR"}
               </button>
-              <button type="button" class="btn btn-hero-ghost" data-tab="specialty">
-                ${club.slug === "saosc" ? "Fleet & Flight Logs" : club.slug === "lakshya" ? "Missions, Safety & 3D Print" : "Launch 3D WebXR Studio"}
-              </button>
-              <button type="button" class="btn btn-hero-ghost" data-tab="alumni">Alumni Workshops (No-Money)</button>
+              <button type="button" class="btn btn-hero-ghost" data-tab="workshops">Flyers, Workshops &amp; Competitions (${(events_media || []).length})</button>
+              <button type="button" class="btn btn-hero-ghost" data-tab="members">Associated Members (${(associated_members || []).length})</button>
             </div>
           </div>
           <div class="hero-meta-panel">
             <div class="hero-meta-title">LAB STATUS // ${esc(club.short_name.toUpperCase())}</div>
-            <div class="hero-meta-row"><span>Selected Active Roster</span><strong>${members.length} Members</strong></div>
-            <div class="hero-meta-row"><span>Tracked Lab SKUs</span><strong>${inventory.items.length} Assets</strong></div>
-            <div class="hero-meta-row"><span>Active Issued Loans</span><strong>${inventory.active_loans.length} Open</strong></div>
-            <div class="hero-meta-row"><span>Your Lab Access</span><strong>${permissions.can_manage_inventory ? "Custodian / Admin" : permissions.is_club_member ? "Selected Member" : "Public Visitor"}</strong></div>
+            <div class="hero-meta-row"><span>Associated Members</span><strong>${(associated_members || []).length} Contributors</strong></div>
+            <div class="hero-meta-row"><span>Serialized Hardware</span><strong>${invSummary.total_serials || invSummary.total_units || 0} Units</strong></div>
+            <div class="hero-meta-row"><span>Vault Access</span><strong>${inventory.locked ? "Login Required" : permissions.can_manage_inventory ? "Custodian / Admin" : "Authorized Member"}</strong></div>
+            <div class="hero-meta-row"><span>Follow Lab</span><strong>${club.instagram_url || club.linkedin_url ? "Instagram · LinkedIn" : "SIT Aero"}</strong></div>
           </div>
         </div>
       </section>
     `;
   }
 
-  function renderClubOverview() {
-    const { club, posts, inventory, alumni, permissions } = state.clubData;
+  // Tab 1: ABOUT US
+  function renderClubAboutView() {
+    const { club, members, posts, inventory, events_media, gallery_photos, permissions } = state.clubData;
+    const invSum = inventory.summary || {};
+    const facultyLead = members.find((m) => m.club_role === "faculty_coordinator");
+
     return `
       ${renderClubHero()}
-      <div class="container page-body">
+      <div class="container page-body page-transition">
         <div class="kpi-grid hero-overlap animate-in">
           <div class="kpi-card">
-            <div class="kpi-label">Tracked Components</div>
-            <div class="kpi-value">${inventory.items.reduce((a, i) => a + i.total_qty, 0)}</div>
-            <div class="kpi-sub">${inventory.items.length} unique QR-tagged SKUs</div>
+            <div class="kpi-label">Serialized Units</div>
+            <div class="kpi-value">${invSum.total_serials || invSum.total_units || 0}</div>
+            <div class="kpi-sub">${invSum.total_skus || 0} SKUs · ${invSum.sensor_units || 0} sensors · ${invSum.actuator_units || 0} actuators</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">Currently Issued Out</div>
-            <div class="kpi-value">${inventory.active_loans.length}</div>
-            <div class="kpi-sub">${inventory.overdue_count > 0 ? `${inventory.overdue_count} overdue escalation(s)` : "All active loans on schedule"}</div>
+            <div class="kpi-label">Workshops &amp; Competitions</div>
+            <div class="kpi-value">${(events_media || []).length}</div>
+            <div class="kpi-sub">Flyers, brochures &amp; competition wins</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">Upcoming Alumni Sessions</div>
-            <div class="kpi-value">${alumni.upcoming_sessions.length}</div>
-            <div class="kpi-sub">Knowledge-only workshops &amp; talks</div>
+            <div class="kpi-label">Selected Active Roster</div>
+            <div class="kpi-value">${members.length}</div>
+            <div class="kpi-sub">Curated students &amp; faculty mentors</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">Open Expertise Needs</div>
-            <div class="kpi-value">${alumni.expertise_needs.filter((n) => n.status === "open").length}</div>
-            <div class="kpi-sub">Ready for alumni volunteers</div>
+            <div class="kpi-label">Showcase Photos</div>
+            <div class="kpi-value">${(gallery_photos || []).length}</div>
+            <div class="kpi-sub">Lab spaces, hardware &amp; team moments</div>
           </div>
         </div>
 
         <div class="section-header">
           <div>
-            <h2 class="section-title">${esc(club.short_name)} Lab Progress &amp; Milestones</h2>
-            <p class="section-desc">Updates published here automatically feed the main Avartan departmental hub and Alumni Progress Digest.</p>
+            <div class="section-kicker">ABOUT US · EST. ${esc(club.founded_year)}</div>
+            <h2 class="section-title">About ${esc(club.name)}</h2>
           </div>
-          <div class="toolbar-group">
-            ${
-              permissions.is_club_member
-                ? `<button type="button" class="btn btn-primary btn-sm" id="btn-publish-milestone">+ Publish Lab Milestone</button>`
-                : ""
-            }
+          ${UI.socialLinksHtml(club)}
+        </div>
+
+        <div class="grid-2" style="margin-bottom:26px;">
+          <div class="card reveal">
+            <h3 style="margin:0 0 10px;font-size:1.12rem;">Our Mission &amp; Campus Heritage</h3>
+            <p style="margin:0 0 14px;color:var(--ink-muted);line-height:1.7;">${esc(club.about_mission || club.description)}</p>
+            <div class="chip-row" style="margin-bottom:14px;">
+              ${club.focus_list.map((f) => `<span class="chip">${esc(f)}</span>`).join("")}
+            </div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--border);">
+              <button type="button" class="btn btn-primary btn-sm" data-tab="whatwedo">See What We Do &rarr;</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-tab="members">Meet Associated Members</button>
+            </div>
+          </div>
+
+          <div class="card reveal" style="--delay:80ms">
+            <h3 style="margin:0 0 12px;font-size:1.12rem;">Lab Information &amp; Governance</h3>
+            <div class="feed-item">
+              <div style="font-size:0.75rem;text-transform:uppercase;color:var(--ink-subtle);font-weight:700;">Campus Location</div>
+              <strong>${esc(club.location)}</strong> · Srinivas Institute of Technology, Valachil, Mangaluru
+            </div>
+            <div class="feed-item">
+              <div style="font-size:0.75rem;text-transform:uppercase;color:var(--ink-subtle);font-weight:700;">Faculty Coordinator &amp; Department Head</div>
+              <strong>${esc(facultyLead ? facultyLead.full_name : "Department Faculty Coordinator")}</strong> · HOD: <strong>Dr. Praveen Shenoy</strong>
+            </div>
+            <div class="feed-item">
+              <div style="font-size:0.75rem;text-transform:uppercase;color:var(--ink-subtle);font-weight:700;">Selective Induction Status</div>
+              <div style="margin-top:4px;">${club.recruitment_open ? `<span class="badge badge-green">Selection Window Open</span>` : `<span class="badge badge-slate">Closed</span>`}</div>
+              <div style="font-size:0.83rem;color:var(--ink-muted);margin-top:4px;">${esc(club.recruitment_note)}</div>
+            </div>
           </div>
         </div>
 
-        <div class="grid-2">
+        <div class="section-header">
+          <div>
+            <div class="section-kicker">RECENT PROGRESS</div>
+            <h2 class="section-title">${esc(club.short_name)} Milestones &amp; Highlights</h2>
+          </div>
+          ${permissions.is_club_member ? `<button type="button" class="btn btn-primary btn-sm" id="btn-publish-milestone">+ Publish Lab Milestone</button>` : ""}
+        </div>
+
+        <div class="grid-2" style="margin-bottom:24px;">
           ${
             posts.length
               ? posts
                   .map(
-                    (p) => `
-                <div class="card">
+                    (p, idx) => `
+                <div class="card reveal" style="--delay:${idx * 60}ms">
                   <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:6px;">
                     <span class="chip">${esc(p.category)}</span>
                     ${p.metrics_badge ? `<span class="badge badge-green">${esc(p.metrics_badge)}</span>` : ""}
@@ -840,415 +1147,217 @@
               : `<div class="card empty-state">No milestones published yet.</div>`
           }
         </div>
+
+        ${renderGallerySection(gallery_photos, club.slug, permissions.is_club_member)}
       </div>
     `;
   }
 
-  // ---------------------------------------------------------------------------
-  // DIGITAL SENSOR LOGBOOK & QR INVENTORY (Shared Engine, Tailored per Club)
-  // ---------------------------------------------------------------------------
-  function renderInventoryView() {
-    const { club, inventory, permissions } = state.clubData;
-    const canManage = permissions.can_manage_inventory;
+  // Tab 2: WHAT WE DO (Core Engineering Pillars + Club Workbench + Equipment Gallery)
+  function renderClubWhatWeDoView() {
+    const slug = state.context;
+    const { club, permissions, club_specific, inventory, gallery_photos } = state.clubData;
+    const pillars = club.what_we_do_list || [];
 
-    const filteredItems = inventory.items.filter((item) => {
-      const matchCat = state.invCategory === "all" || item.category === state.invCategory;
-      const q = state.invSearch.trim().toLowerCase();
-      const matchQ =
-        !q ||
-        item.asset_tag.toLowerCase().includes(q) ||
-        item.name.toLowerCase().includes(q) ||
-        item.bin_location.toLowerCase().includes(q) ||
-        (item.specs || "").toLowerCase().includes(q);
-      return matchCat && matchQ;
-    });
+    const pillarsHtml = `
+      <div class="section-header">
+        <div>
+          <div class="section-kicker">WHAT WE DO · ENGINEERING CAPABILITIES</div>
+          <h2 class="section-title">Core Domains &amp; Hands-On Engineering at ${esc(club.short_name)}</h2>
+          <p class="section-desc">${esc(club.tagline)}</p>
+        </div>
+      </div>
+      <div class="pillar-grid" style="margin-bottom:28px;">
+        ${pillars
+          .map(
+            (pt, i) => `
+          <div class="pillar-item reveal" style="--delay:${i * 55}ms">
+            <div class="pillar-num">0${i + 1}</div>
+            <div style="font-weight:600;font-size:0.9rem;color:var(--ink);">${esc(pt)}</div>
+          </div>`
+          )
+          .join("")}
+      </div>
+    `;
 
-    let tabBody = "";
-    if (state.invSubtab === "catalog") {
-      tabBody = `
-        <div class="toolbar">
-          <div class="toolbar-group">
-            <input class="input input-inline" id="inv-search-input" value="${esc(state.invSearch)}" placeholder="Search sensor, tag, specs, bin…" />
-            <select class="select" style="width:auto;" id="inv-cat-select">
-              <option value="all">All Categories</option>
-              ${inventory.categories
-                .map((cat) => `<option value="${esc(cat)}" ${state.invCategory === cat ? "selected" : ""}>${esc(cat)}</option>`)
-                .join("")}
-            </select>
+    let workbenchHtml = "";
+    if (slug === "saosc") {
+      const fleet = club_specific.fleet || [];
+      workbenchHtml = `
+        <div class="section-header">
+          <div>
+            <div class="section-kicker">OPEN-SOURCE FLEET &amp; FLIGHT STACKS</div>
+            <h2 class="section-title">SAOSC Active Drone &amp; RC Aircraft Fleet</h2>
           </div>
-          <div class="toolbar-group">
-            <button type="button" class="btn btn-secondary btn-sm" id="btn-print-all-qr">Print QR Sticker Sheet</button>
-            ${canManage ? `<button type="button" class="btn btn-primary btn-sm" id="btn-add-item">+ Add Component</button>` : ""}
-          </div>
+          <button type="button" class="btn btn-primary btn-sm" data-tab="inventory">Open Sensor &amp; Actuator Vault &rarr;</button>
         </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Asset Tag</th>
-                <th>Component &amp; Specs</th>
-                <th>Shelf / Bin</th>
-                <th>Stock</th>
-                <th>Status &amp; Policy</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${
-                filteredItems.length
-                  ? filteredItems
-                      .map((i) => {
-                        const pct = i.total_qty > 0 ? Math.round((i.available_qty / i.total_qty) * 100) : 0;
-                        const barColor = pct === 0 ? "var(--crimson)" : pct < 50 ? "var(--amber)" : "var(--emerald)";
-                        return `
-                    <tr>
-                      <td><span class="asset-tag-pill">${esc(i.asset_tag)}</span></td>
-                      <td>
-                        <strong>${esc(i.name)}</strong><br/>
-                        <small style="color:var(--ink-muted)">${esc(i.specs)}</small>
-                      </td>
-                      <td style="font-size:0.82rem;">${esc(i.bin_location)}</td>
-                      <td style="white-space:nowrap;">
-                        <strong>${i.available_qty} / ${i.total_qty}</strong> ${esc(i.unit)}
-                        <div class="stock-meter"><div class="stock-meter-fill" style="width:${pct}%;background:${barColor}"></div></div>
-                      </td>
-                      <td>
-                        <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-start;">
-                          ${UI.statusBadge(i.condition_status)}
-                          ${i.requires_faculty_signoff ? `<span class="badge badge-red">Faculty Sign-Off</span>` : ""}
-                          ${!i.allow_non_member_borrow ? `<span class="badge badge-amber">Selected Members Only</span>` : `<span class="chip">USN Borrow OK</span>`}
-                        </div>
-                      </td>
-                      <td>
-                        <div class="toolbar-group">
-                          <button type="button" class="btn btn-secondary btn-xs" data-open-qr="${esc(i.asset_tag)}">QR / Audit</button>
-                          ${
-                            canManage && i.available_qty > 0
-                              ? `<button type="button" class="btn btn-primary btn-xs" data-quick-issue="${i.id}">
-                                  ${i.item_type === "consumable" || i.item_type === "controlled" ? "Deduct" : "Issue"}
-                                </button>`
-                              : ""
-                          }
-                        </div>
-                      </td>
-                    </tr>`;
-                      })
-                      .join("")
-                  : `<tr><td colspan="6" class="empty-state">No matching components found.</td></tr>`
-              }
-            </tbody>
-          </table>
+        <div class="grid-3" style="margin-bottom:24px;">
+          ${fleet
+            .map(
+              (f, idx) => `
+            <div class="card card-hover reveal" style="--delay:${idx * 60}ms">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <span class="asset-tag-pill">${esc(f.callsign)}</span>
+                ${UI.statusBadge(f.status)}
+              </div>
+              <h3 style="margin:6px 0 4px;font-size:1.06rem;">${esc(f.aircraft_name)}</h3>
+              <div class="chip-row" style="margin-bottom:10px;">
+                <span class="chip">${esc(f.platform_type)}</span>
+                <span class="chip">${esc(f.flight_stack)}</span>
+                <span class="chip">LiPo Cycles: ${f.battery_cycles}</span>
+              </div>
+              <p style="margin:0 0 8px;font-size:0.85rem;color:var(--ink-muted);">${esc(f.last_flight_note)}</p>
+              <div style="font-size:0.78rem;color:var(--ink-subtle);border-top:1px solid var(--border);padding-top:8px;">
+                Target Event: <strong>${esc(f.competition_target || "Internal Training")}</strong>
+              </div>
+            </div>`
+            )
+            .join("")}
         </div>
-      `;
-    } else if (state.invSubtab === "loans") {
-      const loans = inventory.active_loans;
-      tabBody = `
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr><th>Component</th><th>Borrower &amp; USN</th><th>Qty</th><th>Purpose</th><th>Issued / Due</th><th>Custodian Action</th></tr>
-            </thead>
-            <tbody>
-              ${
-                loans.length
-                  ? loans
-                      .map(
-                        (tx) => `
-                    <tr>
-                      <td>
-                        <span class="mono" style="font-weight:700;">${esc(tx.asset_tag)}</span><br/>
-                        <small>${esc(tx.item_name)}</small>
-                      </td>
-                      <td>
-                        <strong>${esc(tx.borrower_name)}</strong><br/>
-                        <span class="mono" style="font-size:0.76rem;">${esc(tx.borrower_usn)}</span>
-                        ${tx.is_club_member ? `<span class="badge badge-green" style="margin-left:4px;">Member</span>` : `<span class="badge badge-amber" style="margin-left:4px;">Non-Member</span>`}
-                      </td>
-                      <td>${tx.quantity} ${esc(tx.unit)}</td>
-                      <td>${esc(tx.purpose)}</td>
-                      <td>
-                        <span class="mono" style="font-size:0.78rem;">Due: ${esc(tx.due_date || "N/A")}</span><br/>
-                        ${tx.is_overdue ? `<span class="badge badge-red">OVERDUE ${tx.days_overdue}d</span>` : `<span class="badge badge-blue">Active</span>`}
-                      </td>
-                      <td>
-                        ${
-                          canManage
-                            ? `<button type="button" class="btn btn-success btn-xs" data-return-loan="${tx.id}">Process Return</button>`
-                            : `<span style="font-size:0.78rem;color:var(--ink-subtle);">Custodian only</span>`
-                        }
-                      </td>
-                    </tr>`
-                      )
-                      .join("")
-                  : `<tr><td colspan="6" class="empty-state">All lab hardware is safely checked in!</td></tr>`
-              }
-            </tbody>
-          </table>
-        </div>
-      `;
-    } else {
-      const allTx = inventory.transactions;
-      tabBody = `
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr><th>Asset</th><th>Type</th><th>Borrower (USN)</th><th>Purpose</th><th>Issued By</th><th>Status / Condition</th></tr>
-            </thead>
-            <tbody>
-              ${allTx
-                .map(
-                  (tx) => `
-                <tr>
-                  <td><span class="mono" style="font-weight:700;">${esc(tx.asset_tag)}</span><br/><small>${esc(tx.item_name)}</small></td>
-                  <td><span class="chip">${esc(tx.tx_type)}</span></td>
-                  <td>${esc(tx.borrower_name)} (<span class="mono">${esc(tx.borrower_usn)}</span>)</td>
-                  <td>${esc(tx.purpose)}</td>
-                  <td>${esc(tx.issued_by_name)}<br/><small>${esc((tx.issued_at || "").slice(0, 10))}</small></td>
-                  <td>
-                    ${UI.statusBadge(tx.is_overdue ? `OVERDUE (${tx.days_overdue}d)` : tx.status)}
-                    ${tx.return_condition ? `<div style="font-size:0.75rem;color:var(--ink-subtle);margin-top:2px;">Return: ${esc(tx.return_condition)}</div>` : ""}
-                  </td>
-                </tr>`
-                )
-                .join("")}
-            </tbody>
-          </table>
-        </div>
-      `;
-    }
-
-    return `
-      ${renderClubHero()}
-      <div class="container page-body">
-        <div class="card" style="margin-bottom:18px;background:var(--surface-alt);">
-          <div class="toolbar" style="margin-bottom:0;">
-            <div>
-              <strong style="display:block;font-size:0.96rem;">10-Second QR / Asset Tag Terminal</strong>
-              <span style="font-size:0.82rem;color:var(--ink-muted);">Scan a bin QR sticker or enter an asset tag (e.g., <code class="mono">${club.slug === "saosc" ? "SAOSC-IMU-04" : club.slug === "lakshya" ? "LAK-DAQ-01" : "PAR-VR-01"}</code>) for instant issue, return &amp; audit trail.</span>
-            </div>
-            <form id="qr-lookup-form" class="toolbar-group">
-              <input class="input input-inline mono" name="tag" placeholder="Scan / Type Asset Tag…" required />
-              <button type="submit" class="btn btn-primary btn-sm">Open Asset Card</button>
-            </form>
-          </div>
-        </div>
-
         ${
-          !canManage
-            ? `<div class="callout callout-info">
-                <strong>Read-Only Public Catalog:</strong> Only selected <strong>${esc(club.short_name)} Custodians / Club Leads</strong>, Faculty Coordinators, or HOD can issue/return sensors. Use <em>Switch Role</em> in the top bar to test custodian actions!
+          permissions.is_club_member
+            ? `<div class="card" style="max-width:760px;margin-bottom:24px;">
+                <h3 style="margin:0 0 10px;">Log Aircraft / Flight-Test Update</h3>
+                <form id="saosc-fleet-form" class="form-grid">
+                  <div class="form-field"><label>Callsign *</label><input class="input mono" name="callsign" required placeholder="SAOSC-UAV-04" /></div>
+                  <div class="form-field"><label>Aircraft Name *</label><input class="input" name="aircraft_name" required placeholder="e.g., Pushpak-VTOL Prototype" /></div>
+                  <div class="form-field"><label>Platform Type *</label><input class="input" name="platform_type" required placeholder="Quadcopter / Fixed-Wing / VTOL" /></div>
+                  <div class="form-field"><label>Open-Source Flight Stack *</label><input class="input" name="flight_stack" required placeholder="ArduPilot / PX4 / Betaflight" /></div>
+                  <div class="form-field"><label>Status</label><select class="select" name="status"><option>Flight Ready</option><option>In Maintenance</option><option>Bench Testing</option></select></div>
+                  <div class="form-field"><label>LiPo Cycles</label><input class="input" type="number" name="battery_cycles" value="0" min="0" /></div>
+                  <div class="form-field full"><label>Competition / Training Target</label><input class="input" name="competition_target" placeholder="e.g., SAE Aero Design / Inter-College Drone Race" /></div>
+                  <div class="form-field full"><label>Latest Flight / Maintenance Note</label><textarea class="textarea" name="last_flight_note" placeholder="Flight duration, PID observations, airframe checks..."></textarea></div>
+                  <div class="form-field full" style="flex-direction:row;justify-content:flex-end;"><button type="submit" class="btn btn-primary">Save Fleet Record</button></div>
+                </form>
               </div>`
             : ""
         }
-
-        <div class="subtab-bar">
-          <button type="button" class="subtab-btn ${state.invSubtab === "catalog" ? "active" : ""}" data-inv-subtab="catalog">Component Catalog (${inventory.items.length})</button>
-          <button type="button" class="subtab-btn ${state.invSubtab === "loans" ? "active" : ""}" data-inv-subtab="loans">Active Issued Loans (${inventory.active_loans.length})</button>
-          <button type="button" class="subtab-btn ${state.invSubtab === "audit" ? "active" : ""}" data-inv-subtab="audit">Full Digital Logbook Audit (${inventory.transactions.length})</button>
-        </div>
-
-        ${tabBody}
-      </div>
-    `;
-  }
-
-  // ---------------------------------------------------------------------------
-  // CLUB SPECIALTY VIEWS (SAOSC Fleet / Lakshya Missions+Safety / Parallax 3D+VR)
-  // ---------------------------------------------------------------------------
-  function renderSpecialtyView() {
-    const slug = state.context;
-    const { permissions, club_specific, inventory } = state.clubData;
-
-    if (slug === "saosc") {
-      const fleet = club_specific.fleet || [];
-      return `
-        ${renderClubHero()}
-        <div class="container page-body">
-          <div class="section-header">
-            <div>
-              <h2 class="section-title">SAOSC Open-Source Drone &amp; RC Aircraft Fleet</h2>
-              <p class="section-desc">Flight readiness, ArduPilot/PX4/Betaflight stacks, LiPo battery cycles, and inter-college competition assignments.</p>
-            </div>
-          </div>
-
-          <div class="grid-3" style="margin-bottom:24px;">
-            ${fleet
-              .map(
-                (f) => `
-              <div class="card">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                  <span class="mono" style="font-weight:800;color:var(--accent);">${esc(f.callsign)}</span>
-                  ${UI.statusBadge(f.status)}
-                </div>
-                <h3 style="margin:0 0 4px;font-size:1.05rem;">${esc(f.aircraft_name)}</h3>
-                <div class="chip-row" style="margin-bottom:10px;">
-                  <span class="chip">${esc(f.platform_type)}</span>
-                  <span class="chip">${esc(f.flight_stack)}</span>
-                  <span class="chip">LiPo Cycles: ${f.battery_cycles}</span>
-                </div>
-                <p style="margin:0 0 8px;font-size:0.85rem;color:var(--ink-muted);">${esc(f.last_flight_note)}</p>
-                <div style="font-size:0.78rem;color:var(--ink-subtle);border-top:1px solid var(--border);padding-top:8px;">
-                  Target Event: <strong>${esc(f.competition_target || "Internal Training")}</strong>
-                </div>
-              </div>`
-              )
-              .join("")}
-          </div>
-
-          ${
-            permissions.is_club_member
-              ? `<div class="card" style="max-width:740px;">
-                  <h3 style="margin:0 0 10px;">Log Aircraft / Flight-Test Update</h3>
-                  <form id="saosc-fleet-form" class="form-grid">
-                    <div class="form-field"><label>Callsign *</label><input class="input mono" name="callsign" required placeholder="SAOSC-UAV-04" /></div>
-                    <div class="form-field"><label>Aircraft Name *</label><input class="input" name="aircraft_name" required placeholder="e.g., Pushpak-VTOL Prototype" /></div>
-                    <div class="form-field"><label>Platform Type *</label><input class="input" name="platform_type" required placeholder="Quadcopter / Fixed-Wing / VTOL" /></div>
-                    <div class="form-field"><label>Open-Source Flight Stack *</label><input class="input" name="flight_stack" required placeholder="ArduPilot / PX4 / Betaflight" /></div>
-                    <div class="form-field"><label>Status</label><select class="select" name="status"><option>Flight Ready</option><option>In Maintenance</option><option>Bench Testing</option></select></div>
-                    <div class="form-field"><label>LiPo Cycles</label><input class="input" type="number" name="battery_cycles" value="0" min="0" /></div>
-                    <div class="form-field full"><label>Competition / Training Target</label><input class="input" name="competition_target" placeholder="e.g., SAE Aero Design / Inter-College Drone Race" /></div>
-                    <div class="form-field full"><label>Latest Flight / Maintenance Note</label><textarea class="textarea" name="last_flight_note" placeholder="Flight duration, PID observations, airframe checks..."></textarea></div>
-                    <div class="form-field full" style="flex-direction:row;justify-content:flex-end;"><button type="submit" class="btn btn-primary">Save Fleet Record</button></div>
-                  </form>
-                </div>`
-              : `<div class="callout callout-info">Sign in as a selected SAOSC member or custodian to add or update flight-test logs.</div>`
-          }
-        </div>
       `;
-    }
-
-    if (slug === "lakshya") {
+    } else if (slug === "lakshya") {
       const missions = club_specific.missions || [];
       const clearances = club_specific.safety_clearances || [];
       const printJobs = club_specific.print_jobs || [];
-      return `
-        ${renderClubHero()}
-        <div class="container page-body">
-          <div class="section-header">
-            <div>
-              <h2 class="section-title">CubeSat, CanSat &amp; 3D-Printed Sounding Rocket Missions</h2>
-              <p class="section-desc">Live program status, thrust/apogee test logs, and safety gate clearance.</p>
-            </div>
+      workbenchHtml = `
+        <div class="section-header">
+          <div>
+            <div class="section-kicker">SPACE &amp; PROPULSION PROGRAMS</div>
+            <h2 class="section-title">CubeSat, CanSat &amp; 3D-Printed Sounding Rocket Missions</h2>
           </div>
-          <div class="grid-3" style="margin-bottom:26px;">
-            ${missions
+          <button type="button" class="btn btn-primary btn-sm" data-tab="inventory">Open Lakshya Hardware Vault &rarr;</button>
+        </div>
+        <div class="grid-3" style="margin-bottom:26px;">
+          ${missions
+            .map(
+              (m, idx) => `
+            <div class="card card-hover reveal" style="--delay:${idx * 60}ms">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <span class="asset-tag-pill">${esc(m.code)}</span>
+                ${UI.statusBadge(m.safety_status)}
+              </div>
+              <h3 style="margin:6px 0 4px;font-size:1.05rem;">${esc(m.mission_name)}</h3>
+              <div class="chip-row"><span class="chip">${esc(m.vehicle_type)}</span><span class="chip">${esc(m.target_metric)}</span></div>
+              <div style="margin-top:10px;display:flex;justify-content:space-between;font-size:0.78rem;font-weight:700;">
+                <span>${esc(m.stage)}</span><span>${m.progress_pct}%</span>
+              </div>
+              <div class="progress-track"><div class="progress-fill" style="width:${m.progress_pct}%"></div></div>
+              <p style="margin:8px 0 0;font-size:0.84rem;color:var(--ink-muted);">${esc(m.latest_test_log)}</p>
+            </div>`
+            )
+            .join("")}
+        </div>
+        <div class="grid-2" style="margin-bottom:24px;">
+          <div class="card">
+            <h3 style="margin:0 0 8px;">Propellant &amp; Static-Fire Faculty Safety Gate</h3>
+            <p style="margin:0 0 12px;font-size:0.84rem;color:var(--ink-muted);">All solid/liquid propellant handling and static-fire trials require verified Faculty Coordinator or HOD digital sign-off.</p>
+            ${clearances
               .map(
-                (m) => `
-              <div class="card">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                  <span class="mono" style="font-weight:800;color:var(--accent);">${esc(m.code)}</span>
-                  ${UI.statusBadge(m.safety_status)}
+                (sc) => `
+              <div class="feed-item">
+                <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:4px;">
+                  <strong>${esc(sc.activity_title)}</strong>
+                  ${UI.statusBadge(sc.status)}
                 </div>
-                <h3 style="margin:0 0 4px;font-size:1.05rem;">${esc(m.mission_name)}</h3>
-                <div class="chip-row"><span class="chip">${esc(m.vehicle_type)}</span><span class="chip">${esc(m.target_metric)}</span></div>
-                <div style="margin-top:10px;display:flex;justify-content:space-between;font-size:0.78rem;font-weight:700;">
-                  <span>${esc(m.stage)}</span><span>${m.progress_pct}%</span>
-                </div>
-                <div class="progress-track"><div class="progress-fill" style="width:${m.progress_pct}%"></div></div>
-                <p style="margin:8px 0 0;font-size:0.84rem;color:var(--ink-muted);">${esc(m.latest_test_log)}</p>
+                <div style="font-size:0.8rem;color:var(--ink-subtle);">${esc(sc.mission_code)} · ${esc(sc.propellant_class)} · By ${esc(sc.submitted_by_name)}</div>
+                <p style="margin:5px 0 6px;font-size:0.83rem;color:var(--ink-muted);">${esc(sc.checklist_summary)}</p>
+                ${
+                  permissions.can_approve_safety && sc.status === "pending"
+                    ? `<div class="toolbar-group">
+                        <button type="button" class="btn btn-success btn-xs" data-review-safety="${sc.id}" data-decision="approved">Sign Off &amp; Clear</button>
+                        <button type="button" class="btn btn-danger btn-xs" data-review-safety="${sc.id}" data-decision="flagged">Flag Revision</button>
+                      </div>`
+                    : sc.approved_by_name
+                    ? `<small style="color:var(--emerald);font-weight:600;">Signed off by ${esc(sc.approved_by_name)} ${sc.decision_note ? `— ${esc(sc.decision_note)}` : ""}</small>`
+                    : ""
+                }
               </div>`
               )
               .join("")}
+            ${
+              permissions.is_club_member
+                ? `<form id="lakshya-safety-form" class="form-grid" style="margin-top:14px;">
+                    <div class="form-field"><label>Mission Code *</label><input class="input mono" name="mission_code" required value="LAK-SR2" /></div>
+                    <div class="form-field"><label>Propellant / Test Class *</label><input class="input" name="propellant_class" required placeholder="e.g., Solid KNSB 80g / Cold-Flow" /></div>
+                    <div class="form-field full"><label>Test Activity Title *</label><input class="input" name="activity_title" required placeholder="e.g., Static-Fire Test #06" /></div>
+                    <div class="form-field full"><label>Safety Checklist Verified *</label><textarea class="textarea" name="checklist_summary" required placeholder="Perimeter clearance, PPE, remote interlock, fire extinguisher..."></textarea></div>
+                    <div class="form-field full" style="flex-direction:row;justify-content:flex-end;"><button type="submit" class="btn btn-primary btn-sm">Submit for Faculty Sign-Off</button></div>
+                  </form>`
+                : ""
+            }
           </div>
 
-          <div class="grid-2">
-            <div class="card">
-              <h3 style="margin:0 0 8px;">Propellant &amp; Static-Fire Faculty Safety Gate</h3>
-              <p style="margin:0 0 12px;font-size:0.84rem;color:var(--ink-muted);">All solid/liquid propellant handling and static-fire trials require verified Faculty Coordinator or HOD digital sign-off.</p>
-              ${clearances
-                .map(
-                  (sc) => `
-                <div style="padding:10px 0;border-bottom:1px solid var(--border);">
-                  <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:4px;">
-                    <strong>${esc(sc.activity_title)}</strong>
-                    ${UI.statusBadge(sc.status)}
-                  </div>
-                  <div style="font-size:0.8rem;color:var(--ink-subtle);">${esc(sc.mission_code)} · ${esc(sc.propellant_class)} · By ${esc(sc.submitted_by_name)}</div>
-                  <p style="margin:5px 0 6px;font-size:0.83rem;color:var(--ink-muted);">${esc(sc.checklist_summary)}</p>
-                  ${
-                    permissions.can_approve_safety && sc.status === "pending"
-                      ? `<div class="toolbar-group">
-                          <button type="button" class="btn btn-success btn-xs" data-review-safety="${sc.id}" data-decision="approved">Sign Off &amp; Clear</button>
-                          <button type="button" class="btn btn-danger btn-xs" data-review-safety="${sc.id}" data-decision="flagged">Flag Revision</button>
-                        </div>`
-                      : sc.approved_by_name
-                      ? `<small style="color:var(--emerald);font-weight:600;">Signed off by ${esc(sc.approved_by_name)} ${sc.decision_note ? `— ${esc(sc.decision_note)}` : ""}</small>`
-                      : ""
-                  }
-                </div>`
-                )
-                .join("")}
-              ${
-                permissions.is_club_member
-                  ? `<form id="lakshya-safety-form" class="form-grid" style="margin-top:14px;">
-                      <div class="form-field"><label>Mission Code *</label><input class="input mono" name="mission_code" required value="LAK-SR2" /></div>
-                      <div class="form-field"><label>Propellant / Test Class *</label><input class="input" name="propellant_class" required placeholder="e.g., Solid KNSB 80g / Cold-Flow" /></div>
-                      <div class="form-field full"><label>Test Activity Title *</label><input class="input" name="activity_title" required placeholder="e.g., Static-Fire Test #06" /></div>
-                      <div class="form-field full"><label>Safety Checklist Verified *</label><textarea class="textarea" name="checklist_summary" required placeholder="Perimeter clearance, PPE, remote interlock, fire extinguisher..."></textarea></div>
-                      <div class="form-field full" style="flex-direction:row;justify-content:flex-end;"><button type="submit" class="btn btn-primary btn-sm">Submit for Faculty Sign-Off</button></div>
-                    </form>`
-                  : ""
-              }
+          <div class="card">
+            <h3 style="margin:0 0 8px;">3D-Printed Sounding Rocket &amp; CubeSat Print Queue</h3>
+            <p style="margin:0 0 12px;font-size:0.84rem;color:var(--ink-muted);">Track additive manufacturing builds and CF-PETG filament usage across Lakshya missions.</p>
+            <div class="table-wrap" style="margin-bottom:14px;">
+              <table>
+                <thead><tr><th>Part / Mission</th><th>Material</th><th>Status</th><th>Action</th></tr></thead>
+                <tbody>
+                  ${printJobs
+                    .map(
+                      (j) => `
+                    <tr>
+                      <td><strong>${esc(j.part_name)}</strong><br/><small class="mono">${esc(j.mission_code)} · ${esc(j.requester_name)}</small></td>
+                      <td>${esc(j.material)} (${j.estimated_grams}g)</td>
+                      <td>${UI.statusBadge(j.status)}</td>
+                      <td>
+                        ${
+                          permissions.can_manage_inventory && j.status !== "Completed"
+                            ? `<button type="button" class="btn btn-secondary btn-xs" data-advance-print="${j.id}" data-next="${j.status === "Queued" ? "Printing" : "Completed"}">${j.status === "Queued" ? "Start Print" : "Mark Done"}</button>`
+                            : "—"
+                        }
+                      </td>
+                    </tr>`
+                    )
+                    .join("")}
+                </tbody>
+              </table>
             </div>
-
-            <div class="card">
-              <h3 style="margin:0 0 8px;">3D-Printed Sounding Rocket &amp; CubeSat Print Queue</h3>
-              <p style="margin:0 0 12px;font-size:0.84rem;color:var(--ink-muted);">Track additive manufacturing builds and filament usage across Lakshya missions.</p>
-              <div class="table-wrap" style="margin-bottom:14px;">
-                <table>
-                  <thead><tr><th>Part / Mission</th><th>Material</th><th>Status</th><th>Action</th></tr></thead>
-                  <tbody>
-                    ${printJobs
-                      .map(
-                        (j) => `
-                      <tr>
-                        <td><strong>${esc(j.part_name)}</strong><br/><small class="mono">${esc(j.mission_code)} · ${esc(j.requester_name)}</small></td>
-                        <td>${esc(j.material)} (${j.estimated_grams}g)</td>
-                        <td>${UI.statusBadge(j.status)}</td>
-                        <td>
-                          ${
-                            permissions.can_manage_inventory && j.status !== "Completed"
-                              ? `<button type="button" class="btn btn-secondary btn-xs" data-advance-print="${j.id}" data-next="${j.status === "Queued" ? "Printing" : "Completed"}">${j.status === "Queued" ? "Start Print" : "Mark Done"}</button>`
-                              : "—"
-                          }
-                        </td>
-                      </tr>`
-                      )
-                      .join("")}
-                  </tbody>
-                </table>
-              </div>
-              ${
-                permissions.is_club_member
-                  ? `<form id="lakshya-print-form" class="form-grid">
-                      <div class="form-field"><label>STL / Part Name *</label><input class="input" name="part_name" required placeholder="e.g., Fin Can Adapter v3" /></div>
-                      <div class="form-field"><label>Mission Code *</label><input class="input mono" name="mission_code" required value="LAK-SR2" /></div>
-                      <div class="form-field"><label>Filament Material *</label><select class="select" name="material"><option>CF-PETG</option><option>PETG</option><option>PLA+</option><option>ABS-CF</option></select></div>
-                      <div class="form-field"><label>Est. Grams *</label><input class="input" type="number" name="estimated_grams" required value="95" min="5" /></div>
-                      <div class="form-field full" style="flex-direction:row;justify-content:flex-end;"><button type="submit" class="btn btn-primary btn-sm">Add to Print Queue</button></div>
-                    </form>`
-                  : ""
-              }
-            </div>
+            ${
+              permissions.is_club_member
+                ? `<form id="lakshya-print-form" class="form-grid">
+                    <div class="form-field"><label>STL / Part Name *</label><input class="input" name="part_name" required placeholder="e.g., Fin Can Adapter v3" /></div>
+                    <div class="form-field"><label>Mission Code *</label><input class="input mono" name="mission_code" required value="LAK-SR2" /></div>
+                    <div class="form-field"><label>Filament Material *</label><select class="select" name="material"><option>CF-PETG</option><option>PETG</option><option>PLA+</option><option>ABS-CF</option></select></div>
+                    <div class="form-field"><label>Est. Grams *</label><input class="input" type="number" name="estimated_grams" required value="95" min="5" /></div>
+                    <div class="form-field full" style="flex-direction:row;justify-content:flex-end;"><button type="submit" class="btn btn-primary btn-sm">Add to Print Queue</button></div>
+                  </form>`
+                : ""
+            }
           </div>
         </div>
       `;
-    }
-
-    // AERO PARALLAX — Interactive 3D WebXR Studio + XR Rig Slot Booking
-    const bookings = club_specific.xr_bookings || [];
-    const assets = club_specific.xr_assets || [];
-    const xrRigs = inventory.items.filter((i) => i.item_type === "xr_rig" || i.club_slug === "parallax");
-    return `
-      ${renderClubHero()}
-      <div class="container page-body">
+    } else {
+      const bookings = club_specific.xr_bookings || [];
+      const assets = club_specific.xr_assets || [];
+      const xrRigs = (inventory.items || []).filter((i) => i.item_type === "xr_rig" || i.club_slug === "parallax");
+      workbenchHtml = `
         <div class="section-header">
           <div>
-            <h2 class="section-title">Aero Parallax Interactive 3D Aerospace Studio</h2>
-            <p class="section-desc">Drag to inspect 3D aeronautical assemblies built for SIT coursework and alumni previews—running directly in the browser.</p>
+            <div class="section-kicker">INTERACTIVE BROWSER WEBXR PREVIEW</div>
+            <h2 class="section-title">Aero Parallax 3D Aerospace Studio</h2>
+            <p class="section-desc">Drag to orbit 360°, toggle wireframe and airflow streamlines, and inspect models built for SIT aeronautical coursework.</p>
           </div>
         </div>
-
         <div class="viewer-card" style="margin-bottom:24px;">
           <div class="viewer-toolbar">
             <div class="toolbar-group">
@@ -1267,11 +1376,10 @@
             <canvas id="parallax-3d-canvas"></canvas>
           </div>
         </div>
-
-        <div class="grid-2">
+        <div class="grid-2" style="margin-bottom:24px;">
           <div class="card">
             <h3 style="margin:0 0 8px;">XR Headset &amp; GPU Workstation Time-Slot Booking</h3>
-            <p style="margin:0 0 12px;font-size:0.84rem;color:var(--ink-muted);">Selected Aero Parallax members reserve Meta Quest 3 headsets and GPU workstations by lab time slot to avoid conflicts.</p>
+            <p style="margin:0 0 12px;font-size:0.84rem;color:var(--ink-muted);">Selected Aero Parallax members reserve Meta Quest 3 headsets and GPU workstations by time slot.</p>
             <div class="table-wrap" style="margin-bottom:14px;">
               <table>
                 <thead><tr><th>XR Rig</th><th>Date &amp; Slot</th><th>Booked By</th><th>Purpose</th></tr></thead>
@@ -1303,38 +1411,20 @@
                         ${xrRigs.map((r) => `<option value="${esc(r.asset_tag)}">${esc(r.asset_tag)} — ${esc(r.name)}</option>`).join("")}
                       </select>
                     </div>
-                    <div class="form-field">
-                      <label>Lab Date *</label>
-                      <input class="input" type="date" name="booking_date" value="${UI.defaultDueDate(1)}" required />
-                    </div>
-                    <div class="form-field">
-                      <label>Time Slot *</label>
-                      <select class="select" name="time_slot" required>
-                        <option>09:00 - 11:00</option>
-                        <option>11:00 - 13:00</option>
-                        <option>14:00 - 16:00</option>
-                        <option>16:00 - 18:00</option>
-                      </select>
-                    </div>
-                    <div class="form-field">
-                      <label>Project / Course Demo *</label>
-                      <input class="input" name="project_purpose" required placeholder="e.g., Cockpit VR Hand-Tracking Test" />
-                    </div>
-                    <div class="form-field full" style="flex-direction:row;justify-content:flex-end;">
-                      <button type="submit" class="btn btn-primary btn-sm">Reserve XR Slot</button>
-                    </div>
+                    <div class="form-field"><label>Lab Date *</label><input class="input" type="date" name="booking_date" value="${UI.defaultDueDate(1)}" required /></div>
+                    <div class="form-field"><label>Time Slot *</label><select class="select" name="time_slot" required><option>09:00 - 11:00</option><option>11:00 - 13:00</option><option>14:00 - 16:00</option><option>16:00 - 18:00</option></select></div>
+                    <div class="form-field"><label>Project / Course Demo *</label><input class="input" name="project_purpose" required placeholder="e.g., Cockpit VR Hand-Tracking Test" /></div>
+                    <div class="form-field full" style="flex-direction:row;justify-content:flex-end;"><button type="submit" class="btn btn-primary btn-sm">Reserve XR Slot</button></div>
                   </form>`
                 : `<div class="callout callout-info">Sign in as a selected Aero Parallax member, Faculty, or HOD to book XR lab time slots.</div>`
             }
           </div>
-
           <div class="card">
             <h3 style="margin:0 0 8px;">3D Aerospace Asset &amp; Teaching Module Library</h3>
-            <p style="margin:0 0 12px;font-size:0.84rem;color:var(--ink-muted);">Reusable interactive modules built by Aero Parallax for Aeronautical Engineering classes.</p>
             ${assets
               .map(
                 (a) => `
-              <div style="padding:12px 0;border-bottom:1px solid var(--border);">
+              <div class="feed-item">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;">
                   <strong>${esc(a.title)}</strong>
                   <span class="badge badge-blue">${esc(a.engine)}</span>
@@ -1349,68 +1439,461 @@
               .join("")}
           </div>
         </div>
+      `;
+    }
+
+    return `
+      ${renderClubHero()}
+      <div class="container page-body page-transition">
+        ${pillarsHtml}
+        ${workbenchHtml}
+        ${renderGallerySection(gallery_photos, club.slug, permissions.is_club_member)}
       </div>
     `;
   }
 
-  function renderClubRosterView() {
-    const { club, members, alumni_mentors } = state.clubData;
+  // Tab 3: WORKSHOPS & COMPETITIONS (with Flyers & Brochures Showcase + Upload!)
+  function renderClubWorkshopsView() {
+    const { club, events_media, alumni, permissions } = state.clubData;
+    const filters = ["All", "Workshop", "Competition", "Flyer", "Brochure"];
+    const filtered = (events_media || []).filter((e) => state.eventFilter === "All" || e.event_type === state.eventFilter);
+
     return `
       ${renderClubHero()}
-      <div class="container page-body">
+      <div class="container page-body page-transition">
         <div class="section-header">
           <div>
-            <h2 class="section-title">Selected Active Members — ${esc(club.short_name)}</h2>
-            <p class="section-desc">Only vetted, inducted students and faculty coordinators hold active lab access and equipment responsibilities.</p>
+            <div class="section-kicker">FLYERS, BROCHURES &amp; ACHIEVEMENTS</div>
+            <h2 class="section-title">${esc(club.short_name)} Workshops, Competitions &amp; Brochures</h2>
+            <p class="section-desc">Official event flyers, downloadable brochures, student training camps, and inter-college competition results—click any poster to inspect or print.</p>
           </div>
-          <button type="button" class="btn btn-primary btn-sm" data-switch-hub-apply="1">Apply During Selection Window</button>
+          ${permissions.is_club_member ? `<button type="button" class="btn btn-primary btn-sm" id="btn-add-event-media">+ Upload Flyer / Brochure / Event</button>` : ""}
         </div>
 
-        <div class="table-wrap" style="margin-bottom:26px;">
+        <div class="toolbar-group" style="margin-bottom:18px;">
+          ${filters
+            .map(
+              (f) => `
+            <button type="button" class="btn btn-xs ${state.eventFilter === f ? "btn-primary" : "btn-secondary"}" data-event-filter="${esc(f)}">
+              ${esc(f)}
+            </button>`
+            )
+            .join("")}
+        </div>
+
+        <div class="flyer-grid" style="margin-bottom:32px;">
+          ${
+            filtered.length
+              ? filtered.map((ev, idx) => renderFlyerCard(ev, idx)).join("")
+              : `<div class="card empty-state" style="grid-column:1/-1;">No flyers or events logged under this filter yet.</div>`
+          }
+        </div>
+
+        <div class="section-header">
+          <div>
+            <div class="section-kicker">UPCOMING ALUMNI-LED SESSIONS (₹0)</div>
+            <h2 class="section-title">Upcoming Non-Monetary Alumni Workshops for ${esc(club.short_name)}</h2>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" data-tab="alumni">Full Alumni Workshop Portal &rarr;</button>
+        </div>
+
+        <div class="grid-2">
+          ${
+            (alumni.upcoming_sessions || []).length
+              ? alumni.upcoming_sessions
+                  .map(
+                    (s) => `
+                <div class="card">
+                  <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:6px;">
+                    <span class="badge badge-blue">${esc(s.contribution_type)}</span>
+                    <span class="badge badge-green">Free · Alumni-Led</span>
+                  </div>
+                  <h3 style="margin:4px 0 6px;font-size:1.05rem;">${esc(s.title)}</h3>
+                  <p style="margin:0 0 10px;font-size:0.86rem;color:var(--ink-muted);">${esc(s.abstract)}</p>
+                  <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--border);padding-top:10px;">
+                    <span class="mono" style="font-size:0.78rem;">${esc(s.proposed_date)} · ${esc(s.delivery_mode)}</span>
+                    ${s.is_registered ? `<span class="badge badge-green">Registered</span>` : `<button type="button" class="btn btn-primary btn-xs" data-rsvp-session="${s.id}">RSVP Seat</button>`}
+                  </div>
+                </div>`
+                  )
+                  .join("")
+              : `<div class="card empty-state" style="grid-column:1/-1;">Alumni can propose a free hands-on workshop anytime via the Alumni tab.</div>`
+          }
+        </div>
+      </div>
+    `;
+  }
+
+  // Tab 4: ASSOCIATED MEMBERS (Recruiter Portfolio Ecosystem + Instagram/LinkedIn!)
+  function renderClubMembersView() {
+    const { club, associated_members, permissions } = state.clubData;
+    const q = state.memberSearch.trim().toLowerCase();
+    const list = (associated_members || []).filter((m) => {
+      if (!q) return true;
+      return (
+        m.full_name.toLowerCase().includes(q) ||
+        (m.usn || "").toLowerCase().includes(q) ||
+        (m.recruiter_headline || "").toLowerCase().includes(q) ||
+        (m.skills_list || []).some((s) => s.toLowerCase().includes(q))
+      );
+    });
+
+    return `
+      ${renderClubHero()}
+      <div class="container page-body page-transition">
+        <div class="section-header">
+          <div>
+            <div class="section-kicker">RECRUITER-VERIFIED CONTRIBUTOR ECOSYSTEM</div>
+            <h2 class="section-title">Associated Members &amp; Alumni of ${esc(club.short_name)}</h2>
+            <p class="section-desc">Highlighting every student engineer, custodian, faculty mentor, and alumnus who contributed to ${esc(club.short_name)}—with LinkedIn, Instagram, and shareable HOD-verified recruiter portfolios.</p>
+          </div>
+          <div class="toolbar-group">
+            ${permissions.can_manage_inventory ? `<button type="button" class="btn btn-primary btn-sm" id="btn-add-contrib">+ Log Verified Contribution</button>` : ""}
+            ${state.bootstrap.user ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-edit-profile-inline">Edit My Profile &amp; Links</button>` : ""}
+            <button type="button" class="btn btn-secondary btn-sm" data-switch-hub-apply="1">Apply for Selection</button>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <input class="input input-inline" id="member-search-input" value="${esc(state.memberSearch)}" placeholder="Filter by name, USN, or skill (e.g., Pixhawk, OpenRocket, Unity)…" />
+          <span class="chip">${list.length} Verified Associate(s)</span>
+        </div>
+
+        <div class="member-grid">
+          ${list.length ? list.map((m, idx) => renderMemberCard(m, idx)).join("") : `<div class="card empty-state" style="grid-column:1/-1;">No matching associated members found.</div>`}
+        </div>
+      </div>
+    `;
+  }
+
+  // Tab 5: DEDICATED LOGIN-PROTECTED HARDWARE VAULT (SAOSC & SRINIVAS LAKSHYA) + SERIAL REGISTRY!
+  function renderVaultLoginGate() {
+    const { club, inventory } = state.clubData;
+    const sum = inventory.summary || {};
+    const authorizedDemos = (state.bootstrap.demo_accounts || []).filter((acc) => {
+      if (acc.global_role === "hod" || acc.global_role === "faculty") return true;
+      return (acc.club_roles || "").includes(`${club.slug}:`);
+    });
+
+    return `
+      ${renderClubHero()}
+      <div class="container page-body page-transition">
+        <div class="vault-login-shell animate-in">
+          <div class="vault-login-info">
+            <div>
+              <span class="charter-badge" style="margin-bottom:12px;">Authorized Member Access Only</span>
+              <h2 style="margin:0 0 8px;color:#fff;font-size:1.55rem;">${esc(club.short_name)} Hardware &amp; Sensor Vault</h2>
+              <p style="margin:0;color:rgba(226,232,240,0.88);font-size:0.9rem;line-height:1.6;">
+                To protect lab accountability, complete sensor &amp; actuator totals, individual serial numbers, calibration logs, and QR issue/return records are restricted to authenticated <strong>${esc(club.short_name)} Members, Custodians, Faculty Coordinators, and the HOD</strong>.
+              </p>
+            </div>
+            <div class="vault-stat-grid">
+              <div class="vault-stat-box"><strong>${sum.total_units || 0}</strong><span>Total Tracked Units</span></div>
+              <div class="vault-stat-box"><strong>${sum.total_serials || 0}</strong><span>Logged Serial Numbers</span></div>
+              <div class="vault-stat-box"><strong>${sum.sensor_units || 0}</strong><span>Sensors &amp; Avionics</span></div>
+              <div class="vault-stat-box"><strong>${sum.actuator_units || 0}</strong><span>Actuators &amp; Servos</span></div>
+            </div>
+            <div style="font-size:0.78rem;color:#94a3b8;">
+              Not a selected member yet? Apply during the open selection window via the Department Hub.
+            </div>
+          </div>
+
+          <div class="vault-login-form-pane">
+            <h3 style="margin:0 0 4px;font-size:1.2rem;">Sign In to Unlock ${esc(club.short_name)} Vault</h3>
+            <p style="margin:0 0 16px;font-size:0.84rem;color:var(--ink-muted);">Enter your SIT College Email or Student USN and password.</p>
+            <form id="vault-login-form" class="form-grid">
+              <div class="form-field full">
+                <label>College Email or Student USN *</label>
+                <input class="input" name="identifier" required placeholder="${club.slug === "saosc" ? "karthik.saosc@sitmng.ac.in or 4SN23AE014" : "ananya.lakshya@sitmng.ac.in or 4SN23AE007"}" />
+              </div>
+              <div class="form-field full">
+                <label>Password *</label>
+                <input class="input" type="password" name="password" required placeholder="••••••••" />
+              </div>
+              <div class="form-field full">
+                <button type="submit" class="btn btn-primary" style="width:100%;">Unlock Serialized Hardware Vault &rarr;</button>
+              </div>
+            </form>
+
+            ${
+              authorizedDemos.length
+                ? `<div style="margin-top:20px;padding-top:16px;border-top:1px dashed var(--border-strong);">
+                    <div style="font-size:0.74rem;font-weight:700;text-transform:uppercase;color:var(--ink-subtle);margin-bottom:8px;">
+                      Quick Demo Login (Authorized for ${esc(club.short_name)} · pw: <code class="mono">avartan2026</code>)
+                    </div>
+                    <div style="display:flex;flex-direction:column;gap:7px;">
+                      ${authorizedDemos
+                        .slice(0, 4)
+                        .map(
+                          (acc) => `
+                        <button type="button" class="demo-card" data-vault-demo="${esc(acc.email)}" style="display:flex;justify-content:space-between;align-items:center;">
+                          <div><strong>${esc(acc.full_name)}</strong><small>${esc(acc.company_or_title)}</small></div>
+                          ${UI.roleBadge(acc.global_role)}
+                        </button>`
+                        )
+                        .join("")}
+                    </div>
+                  </div>`
+                : ""
+            }
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderInventoryView() {
+    const { club, inventory, permissions } = state.clubData;
+    if (inventory.locked) {
+      return renderVaultLoginGate();
+    }
+
+    const canManage = permissions.can_manage_inventory;
+    const sum = inventory.summary || {};
+
+    const filteredItems = inventory.items.filter((item) => {
+      const matchCat = state.invCategory === "all" || item.category === state.invCategory;
+      const q = state.invSearch.trim().toLowerCase();
+      const matchQ =
+        !q ||
+        item.asset_tag.toLowerCase().includes(q) ||
+        item.name.toLowerCase().includes(q) ||
+        (item.manufacturer || "").toLowerCase().includes(q) ||
+        (item.model_number || "").toLowerCase().includes(q) ||
+        item.bin_location.toLowerCase().includes(q) ||
+        (item.specs || "").toLowerCase().includes(q) ||
+        (item.serial_units || []).some((s) => s.serial_number.toLowerCase().includes(q));
+      return matchCat && matchQ;
+    });
+
+    let tabBody = "";
+    if (state.invSubtab === "catalog") {
+      tabBody = `
+        <div class="toolbar">
+          <div class="toolbar-group">
+            <input class="input input-inline" id="inv-search-input" value="${esc(state.invSearch)}" placeholder="Search sensor, actuator, model, or serial #…" />
+            <select class="select" style="width:auto;" id="inv-cat-select">
+              <option value="all">All Categories</option>
+              ${inventory.categories
+                .map((cat) => `<option value="${esc(cat)}" ${state.invCategory === cat ? "selected" : ""}>${esc(cat)}</option>`)
+                .join("")}
+            </select>
+          </div>
+          <div class="toolbar-group">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-print-all-qr">Print QR Sticker Sheet</button>
+            ${canManage ? `<button type="button" class="btn btn-primary btn-sm" id="btn-add-item">+ Register Hardware &amp; Serials</button>` : ""}
+          </div>
+        </div>
+        <div class="table-wrap">
           <table>
-            <thead><tr><th>Member Name</th><th>USN / ID</th><th>Club Role</th><th>Batch</th><th>Focus</th></tr></thead>
+            <thead>
+              <tr>
+                <th>Hardware, Make &amp; Tag</th>
+                <th>Total / Available</th>
+                <th>Individual Serial Numbers</th>
+                <th>Status &amp; Bin</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
             <tbody>
-              ${members
+              ${
+                filteredItems.length
+                  ? filteredItems
+                      .map((i) => {
+                        const pct = i.total_qty > 0 ? Math.round((i.available_qty / i.total_qty) * 100) : 0;
+                        const barColor = pct === 0 ? "var(--crimson)" : pct < 50 ? "var(--amber)" : "var(--emerald)";
+                        const serials = i.serial_units || [];
+                        const previewSerials = serials.slice(0, 6);
+                        const moreCount = Math.max(0, serials.length - previewSerials.length);
+                        return `
+                    <tr>
+                      <td>
+                        <div style="display:flex;gap:10px;align-items:flex-start;">
+                          ${i.image_url ? `<img class="hw-thumb" src="${esc(i.image_url)}" alt="${esc(i.name)}" />` : ""}
+                          <div>
+                            <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
+                              <span class="asset-tag-pill">${esc(i.asset_tag)}</span>
+                              <span class="chip">${esc(i.category)}</span>
+                            </div>
+                            <strong style="display:block;margin-top:4px;">${esc(i.name)}</strong>
+                            <div style="font-size:0.75rem;color:var(--ink-subtle);">${esc(i.manufacturer || "Standard")}${i.model_number ? ` · <span class="mono">${esc(i.model_number)}</span>` : ""}</div>
+                            <small style="color:var(--ink-muted)">${esc(i.specs)}</small>
+                          </div>
+                        </div>
+                      </td>
+                      <td style="white-space:nowrap;">
+                        <div style="font-size:0.88rem;">Total: <strong>${i.total_qty}</strong> ${esc(i.unit)}</div>
+                        <div style="font-size:0.76rem;color:var(--emerald);font-weight:700;">Avail: ${i.available_qty} · Out: ${i.issued_qty || 0}</div>
+                        <div class="stock-meter"><div class="stock-meter-fill" style="width:${pct}%;background:${barColor}"></div></div>
+                      </td>
+                      <td style="max-width:260px;">
+                        <div class="serial-grid">
+                          ${previewSerials
+                            .map((s) => {
+                              const cls =
+                                s.unit_status === "Available"
+                                  ? "available"
+                                  : s.unit_status === "Issued" || s.unit_status === "Consumed"
+                                  ? "issued"
+                                  : "damaged";
+                              return `<span class="serial-chip ${cls}" title="${esc(s.unit_status)}${s.assigned_to_usn ? ` — ${s.assigned_to_usn}` : ""}">${esc(s.serial_number)}</span>`;
+                            })
+                            .join("")}
+                          ${moreCount > 0 ? `<button type="button" class="serial-chip" data-open-qr="${esc(i.asset_tag)}" style="cursor:pointer;">+${moreCount} more…</button>` : ""}
+                        </div>
+                      </td>
+                      <td>
+                        <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-start;">
+                          ${UI.statusBadge(i.condition_status)}
+                          <span style="font-size:0.76rem;color:var(--ink-muted);">${esc(i.bin_location)}</span>
+                          ${i.requires_faculty_signoff ? `<span class="badge badge-red">Faculty Sign-Off</span>` : ""}
+                        </div>
+                      </td>
+                      <td>
+                        <div class="toolbar-group">
+                          <button type="button" class="btn btn-secondary btn-xs" data-open-qr="${esc(i.asset_tag)}">Serials &amp; QR</button>
+                          ${
+                            canManage && i.available_qty > 0
+                              ? `<button type="button" class="btn btn-primary btn-xs" data-quick-issue="${i.id}">
+                                  ${i.item_type === "consumable" || i.item_type === "controlled" ? "Deduct" : "Issue"}
+                                </button>`
+                              : ""
+                          }
+                        </div>
+                      </td>
+                    </tr>`;
+                      })
+                      .join("")
+                  : `<tr><td colspan="5" class="empty-state">No matching components or serial numbers found.</td></tr>`
+              }
+            </tbody>
+          </table>
+        </div>
+      `;
+    } else if (state.invSubtab === "loans") {
+      const loans = inventory.active_loans;
+      tabBody = `
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Component &amp; Serial #</th><th>Borrower &amp; USN</th><th>Qty</th><th>Purpose</th><th>Issued / Due</th><th>Custodian Action</th></tr>
+            </thead>
+            <tbody>
+              ${
+                loans.length
+                  ? loans
+                      .map(
+                        (tx) => `
+                    <tr>
+                      <td>
+                        <span class="asset-tag-pill">${esc(tx.asset_tag)}</span><br/>
+                        <small><strong>${esc(tx.item_name)}</strong></small>
+                        ${tx.serial_number ? `<div class="mono" style="font-size:0.72rem;color:var(--accent-dark);margin-top:2px;">S/N: ${esc(tx.serial_number)}</div>` : ""}
+                      </td>
+                      <td>
+                        <strong>${esc(tx.borrower_name)}</strong><br/>
+                        <span class="mono" style="font-size:0.76rem;">${esc(tx.borrower_usn)}</span>
+                        ${tx.is_club_member ? `<span class="badge badge-green" style="margin-left:4px;">Member</span>` : `<span class="badge badge-amber" style="margin-left:4px;">Non-Member</span>`}
+                      </td>
+                      <td>${tx.quantity} ${esc(tx.unit)}</td>
+                      <td>${esc(tx.purpose)}</td>
+                      <td>
+                        <span class="mono" style="font-size:0.78rem;">Due: ${esc(tx.due_date || "N/A")}</span><br/>
+                        ${tx.is_overdue ? `<span class="badge badge-red">OVERDUE ${tx.days_overdue}d</span>` : `<span class="badge badge-blue">Active</span>`}
+                      </td>
+                      <td>
+                        ${canManage ? `<button type="button" class="btn btn-success btn-xs" data-return-loan="${tx.id}">Process Return</button>` : `<span style="font-size:0.78rem;color:var(--ink-subtle);">Custodian only</span>`}
+                      </td>
+                    </tr>`
+                      )
+                      .join("")
+                  : `<tr><td colspan="6" class="empty-state">All lab hardware is safely checked in!</td></tr>`
+              }
+            </tbody>
+          </table>
+        </div>
+      `;
+    } else {
+      const allTx = inventory.transactions;
+      tabBody = `
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Asset &amp; Serial #</th><th>Type</th><th>Borrower (USN)</th><th>Purpose</th><th>Issued By</th><th>Status / Condition</th></tr>
+            </thead>
+            <tbody>
+              ${allTx
                 .map(
-                  (m) => `
+                  (tx) => `
                 <tr>
-                  <td><strong>${esc(m.full_name)}</strong></td>
-                  <td class="mono">${esc(m.usn || "FACULTY")}</td>
-                  <td>${UI.roleBadge(m.club_role)}</td>
-                  <td>${esc(m.batch_year || "Faculty")}</td>
-                  <td style="font-size:0.84rem;color:var(--ink-muted);">${esc(m.company_or_title)}</td>
+                  <td>
+                    <span class="asset-tag-pill">${esc(tx.asset_tag)}</span><br/>
+                    <small>${esc(tx.item_name)}</small>
+                    ${tx.serial_number ? `<div class="mono" style="font-size:0.72rem;color:var(--ink-subtle);">S/N: ${esc(tx.serial_number)}</div>` : ""}
+                  </td>
+                  <td><span class="chip">${esc(tx.tx_type)}</span></td>
+                  <td>${esc(tx.borrower_name)} (<span class="mono">${esc(tx.borrower_usn)}</span>)</td>
+                  <td>${esc(tx.purpose)}</td>
+                  <td>${esc(tx.issued_by_name)}<br/><small>${esc((tx.issued_at || "").slice(0, 10))}</small></td>
+                  <td>
+                    ${UI.statusBadge(tx.is_overdue ? `OVERDUE (${tx.days_overdue}d)` : tx.status)}
+                    ${tx.return_condition ? `<div style="font-size:0.75rem;color:var(--ink-subtle);margin-top:2px;">Return: ${esc(tx.return_condition)}</div>` : ""}
+                  </td>
                 </tr>`
                 )
                 .join("")}
             </tbody>
           </table>
         </div>
+      `;
+    }
 
-        <div class="section-header">
-          <div>
-            <h2 class="section-title">Graduated Alumni Mentors from ${esc(club.short_name)}</h2>
-            <p class="section-desc">Former lab leads &amp; members who transitioned into Verified Alumni contributing workshops and guidance.</p>
+    return `
+      ${renderClubHero()}
+      <div class="container page-body page-transition">
+        <div class="kpi-grid hero-overlap animate-in">
+          <div class="kpi-card">
+            <div class="kpi-label">Total Hardware Units</div>
+            <div class="kpi-value">${sum.total_units || 0}</div>
+            <div class="kpi-sub">${sum.total_skus || 0} cataloged SKUs in ${esc(club.short_name)}</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Sensors &amp; Flight Controllers</div>
+            <div class="kpi-value">${sum.sensor_units || 0}</div>
+            <div class="kpi-sub">IMUs, LiDAR, GPS, Pitot, Altimeters</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Actuators &amp; Propulsion</div>
+            <div class="kpi-value">${sum.actuator_units || 0}</div>
+            <div class="kpi-sub">BLDC motors, ESCs &amp; metal-gear servos</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Tracked Serial Numbers</div>
+            <div class="kpi-value">${sum.total_serials || 0}</div>
+            <div class="kpi-sub">${inventory.active_loans.length} active loan(s) · ${inventory.overdue_count} overdue</div>
           </div>
         </div>
-        <div class="grid-3">
-          ${
-            alumni_mentors.length
-              ? alumni_mentors
-                  .map(
-                    (a) => `
-                <div class="card">
-                  <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
-                    <strong>${esc(a.full_name)}</strong>
-                    <span class="badge badge-amber">Batch ${esc(a.batch_year || "Alumni")}</span>
-                  </div>
-                  <div style="font-size:0.84rem;color:var(--accent);font-weight:600;margin-bottom:6px;">${esc(a.company_or_title)}</div>
-                  <p style="margin:0;font-size:0.83rem;color:var(--ink-muted);">${esc(a.bio)}</p>
-                </div>`
-                  )
-                  .join("")
-              : `<div class="card empty-state">Graduating members will automatically appear here after Annual Batch Handover.</div>`
-          }
+
+        <div class="card" style="margin-bottom:18px;background:var(--surface-alt);">
+          <div class="toolbar" style="margin-bottom:0;">
+            <div>
+              <strong style="display:block;font-size:0.96rem;">10-Second QR / Serial Number Terminal</strong>
+              <span style="font-size:0.82rem;color:var(--ink-muted);">Scan a QR sticker or enter an asset tag / serial number (e.g., <code class="mono">${club.slug === "saosc" ? "SAOSC-FC-01 or SN-PX6C-25-001" : club.slug === "lakshya" ? "LAK-DAQ-01 or SN-LDAQ-25-001" : "PAR-VR-01"}</code>).</span>
+            </div>
+            <form id="qr-lookup-form" class="toolbar-group">
+              <input class="input input-inline mono" name="tag" placeholder="Scan / Type Tag or Serial #…" required />
+              <button type="submit" class="btn btn-primary btn-sm">Inspect Unit</button>
+            </form>
+          </div>
         </div>
+
+        <div class="subtab-bar">
+          <button type="button" class="subtab-btn ${state.invSubtab === "catalog" ? "active" : ""}" data-inv-subtab="catalog">Complete Serialized Registry (${inventory.items.length} SKUs)</button>
+          <button type="button" class="subtab-btn ${state.invSubtab === "loans" ? "active" : ""}" data-inv-subtab="loans">Active Issued Loans (${inventory.active_loans.length})</button>
+          <button type="button" class="subtab-btn ${state.invSubtab === "audit" ? "active" : ""}" data-inv-subtab="audit">Full Digital Logbook Audit (${inventory.transactions.length})</button>
+        </div>
+
+        ${tabBody}
       </div>
     `;
   }
@@ -1427,11 +1910,12 @@
     const user = state.bootstrap.user;
 
     return `
-      <div class="container page-body">
+      <div class="container page-body page-transition">
         <div class="section-header">
           <div>
+            <div class="section-kicker">INSTITUTIONAL GOVERNANCE</div>
             <h2 class="section-title">${g.is_hod ? "HOD Command Center — Dr. Praveen Shenoy" : "Club Governance & Custodian Console"}</h2>
-            <p class="section-desc">Unified oversight across ${g.visible_clubs.map((c) => c.toUpperCase()).join(", ")}: overdue hardware escalations, selective membership inductions, alumni workshop approvals, batch handover, and Lab Clearance (No-Dues).</p>
+            <p class="section-desc">Unified oversight across ${g.visible_clubs.map((c) => c.toUpperCase()).join(", ")}: overdue escalations, selective membership inductions, alumni approvals, batch handover, and Lab Clearance (No-Dues).</p>
           </div>
           <div class="toolbar-group">
             <button type="button" class="btn btn-secondary btn-sm" id="btn-annual-report">Generate NAAC/NBA Annual Report</button>
@@ -1470,17 +1954,13 @@
                 ? g.escalations
                     .map(
                       (e) => `
-                  <div style="padding:10px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;gap:10px;align-items:center;">
+                  <div class="feed-item" style="display:flex;justify-content:space-between;gap:10px;align-items:center;">
                     <div>
                       <span class="badge badge-red">${e.status === "damaged_return" ? "DAMAGED RETURN" : `OVERDUE ${e.days_overdue} DAYS`}</span>
                       <strong style="display:block;margin-top:4px;">${esc(e.asset_tag)} — ${esc(e.item_name)}</strong>
                       <small style="color:var(--ink-muted)">${esc(e.borrower_name)} (<span class="mono">${esc(e.borrower_usn)}</span>) · ${esc(e.club_short_name)} · Due ${esc(e.due_date || "N/A")}</small>
                     </div>
-                    ${
-                      e.status === "issued"
-                        ? `<button type="button" class="btn btn-success btn-xs" data-gov-return="${e.id}">Log Return</button>`
-                        : ""
-                    }
+                    ${e.status === "issued" ? `<button type="button" class="btn btn-success btn-xs" data-gov-return="${e.id}">Log Return</button>` : ""}
                   </div>`
                     )
                     .join("")
@@ -1495,7 +1975,7 @@
                 ? g.pending_alumni
                     .map(
                       (p) => `
-                  <div style="padding:10px 0;border-bottom:1px solid var(--border);">
+                  <div class="feed-item">
                     <div style="display:flex;justify-content:space-between;gap:8px;">
                       <strong>${esc(p.title)}</strong>
                       <span class="badge badge-blue">${esc(p.club_short_name)}</span>
@@ -1522,7 +2002,7 @@
                 ${g.pending_safety
                   .map(
                     (sc) => `
-                  <div style="padding:10px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;">
+                  <div class="feed-item" style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;">
                     <div>
                       <strong>${esc(sc.activity_title)}</strong> (${esc(sc.mission_code)} · ${esc(sc.propellant_class)})<br/>
                       <small style="color:var(--ink-muted)">Checklist: ${esc(sc.checklist_summary)}</small>
@@ -1702,8 +2182,9 @@
               </div>
             </div>
             <div>
-              <h4 class="footer-heading">Alumni &amp; Induction</h4>
+              <h4 class="footer-heading">Recruiters &amp; Alumni</h4>
               <div class="footer-links">
+                <button type="button" class="footer-link-btn" data-switch-hub-tab="contributors">Recruiter Talent &amp; Verified Portfolios</button>
                 <button type="button" class="footer-link-btn" data-open-alumni-proposal="hub">Propose Workshop / Tech Talk (₹0)</button>
                 <button type="button" class="footer-link-btn" data-switch-hub-apply="1">Apply for Selective Club Membership</button>
                 <span style="font-size:0.78rem;color:#6ee7b7;margin-top:4px;">Zero Financial Solicitation · Pure Knowledge Circle</span>
@@ -1735,6 +2216,8 @@
     } else if (state.context === "hub") {
       if (state.tab === "alumni") {
         bodyHtml = renderAlumniView(state.hubData.alumni, "hub", false, user && (user.global_role === "hod" || user.global_role === "faculty"));
+      } else if (state.tab === "contributors") {
+        bodyHtml = renderHubContributorsView();
       } else if (state.tab === "apply") {
         bodyHtml = renderApplyView();
       } else {
@@ -1742,24 +2225,27 @@
       }
     } else {
       const perms = state.clubData.permissions;
-      if (state.tab === "inventory") {
+      if (state.tab === "whatwedo") {
+        bodyHtml = renderClubWhatWeDoView();
+      } else if (state.tab === "workshops") {
+        bodyHtml = renderClubWorkshopsView();
+      } else if (state.tab === "members") {
+        bodyHtml = renderClubMembersView();
+      } else if (state.tab === "inventory") {
         bodyHtml = renderInventoryView();
-      } else if (state.tab === "specialty") {
-        bodyHtml = renderSpecialtyView();
       } else if (state.tab === "alumni") {
         bodyHtml = `${renderClubHero()}${renderAlumniView(state.clubData.alumni, state.context, perms.can_manage_inventory, perms.can_approve_alumni)}`;
-      } else if (state.tab === "roster") {
-        bodyHtml = renderClubRosterView();
       } else {
-        bodyHtml = renderClubOverview();
+        bodyHtml = renderClubAboutView();
       }
     }
 
     app.innerHTML = `${renderTopBar()}${renderHeader()}<main>${bodyHtml}</main>${renderFooter()}`;
     bindEvents();
+    initScrollReveal();
 
-    // Boot interactive 3D aerospace viewer when on Aero Parallax Specialty Studio
-    if (state.context === "parallax" && state.tab === "specialty") {
+    // Boot interactive 3D aerospace viewer on Aero Parallax "What We Do"
+    if (state.context === "parallax" && state.tab === "whatwedo") {
       const canvas = document.getElementById("parallax-3d-canvas");
       if (canvas && global.AerospaceViewer3D) {
         state.viewerInstance = new global.AerospaceViewer3D(canvas, { modelKey: state.viewerModel });
@@ -1771,11 +2257,18 @@
     const user = state.bootstrap.user;
 
     document.querySelectorAll("[data-switch-ctx]").forEach((el) => {
-      el.addEventListener("click", () => switchContext(el.getAttribute("data-switch-ctx"), "overview"));
+      el.addEventListener("click", () => {
+        const targetTab = el.getAttribute("data-open-tab") || "overview";
+        switchContext(el.getAttribute("data-switch-ctx"), targetTab);
+      });
     });
 
     document.querySelectorAll("[data-switch-hub-apply]").forEach((el) => {
       el.addEventListener("click", () => switchContext("hub", "apply"));
+    });
+
+    document.querySelectorAll("[data-switch-hub-tab]").forEach((el) => {
+      el.addEventListener("click", () => switchContext("hub", el.getAttribute("data-switch-hub-tab")));
     });
 
     document.querySelectorAll("[data-tab]").forEach((el) => {
@@ -1787,6 +2280,13 @@
       authBtn.addEventListener("click", () => UI.openAuthModal(state.bootstrap.demo_accounts, () => loadAllAndRender()));
     }
 
+    const editProfBtns = [document.getElementById("btn-edit-my-profile"), document.getElementById("btn-edit-profile-inline")].filter(Boolean);
+    editProfBtns.forEach((b) => {
+      b.addEventListener("click", () => {
+        if (user) UI.openEditProfileModal(user, () => loadAllAndRender());
+      });
+    });
+
     const logoutBtn = document.getElementById("btn-logout");
     if (logoutBtn) {
       logoutBtn.addEventListener("click", async () => {
@@ -1795,6 +2295,113 @@
         if (state.tab === "governance") state.tab = "overview";
         await loadAllAndRender();
       });
+    }
+
+    // Dedicated Lab Vault Login Form & Quick Demo buttons (SAOSC & Lakshya)
+    const vaultLoginForm = document.getElementById("vault-login-form");
+    if (vaultLoginForm) {
+      vaultLoginForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const fd = new FormData(vaultLoginForm);
+        try {
+          const res = await API.login({ identifier: fd.get("identifier"), password: fd.get("password") });
+          UI.showToast(`Welcome, ${res.user.full_name} — Vault Unlocked.`, "success");
+          await loadAllAndRender();
+        } catch (err) {
+          UI.showToast(err.message, "error");
+        }
+      });
+    }
+
+    document.querySelectorAll("[data-vault-demo]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          const res = await API.demoLogin(btn.getAttribute("data-vault-demo"));
+          UI.showToast(`Vault unlocked as ${res.user.full_name}.`, "success");
+          await loadAllAndRender();
+        } catch (err) {
+          UI.showToast(err.message, "error");
+        }
+      });
+    });
+
+    // Recruiter Portfolio Dossier triggers
+    document.querySelectorAll("[data-open-dossier]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          const data = await API.contributorDossier(btn.getAttribute("data-open-dossier"));
+          UI.openRecruiterDossierModal(data.dossier);
+        } catch (err) {
+          UI.showToast(err.message, "error");
+        }
+      });
+    });
+
+    // Log Verified Contribution button
+    const addContribBtn = document.getElementById("btn-add-contrib");
+    if (addContribBtn && state.clubData) {
+      addContribBtn.addEventListener("click", () => {
+        UI.openAddContributionModal(state.context, state.clubData.associated_members, () => loadAllAndRender());
+      });
+    }
+
+    // Member Search Input
+    const memSearch = document.getElementById("member-search-input");
+    if (memSearch) {
+      memSearch.addEventListener("input", (e) => {
+        state.memberSearch = e.target.value;
+        const pos = e.target.selectionStart;
+        render();
+        const next = document.getElementById("member-search-input");
+        if (next) {
+          next.focus();
+          next.setSelectionRange(pos, pos);
+        }
+      });
+    }
+
+    // Flyer / Brochure Inspection & Filter & Upload
+    document.querySelectorAll("[data-open-flyer]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const id = Number(el.getAttribute("data-open-flyer"));
+        const source = state.context === "hub" ? state.hubData.events_media : state.clubData.events_media;
+        const ev = (source || []).find((x) => x.id === id);
+        if (ev) UI.openFlyerBrochureModal(ev);
+      });
+    });
+
+    document.querySelectorAll("[data-event-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.eventFilter = btn.getAttribute("data-event-filter");
+        render();
+      });
+    });
+
+    const addEventBtn = document.getElementById("btn-add-event-media");
+    if (addEventBtn) {
+      addEventBtn.addEventListener("click", () => UI.openAddEventMediaModal(state.context, () => loadAllAndRender()));
+    }
+
+    // Gallery Lightbox, Filter & Upload
+    document.querySelectorAll("[data-gallery-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.galleryFilter = btn.getAttribute("data-gallery-filter");
+        render();
+      });
+    });
+
+    document.querySelectorAll("[data-open-photo]").forEach((tile) => {
+      tile.addEventListener("click", () => {
+        const id = Number(tile.getAttribute("data-open-photo"));
+        const source = state.context === "hub" ? state.hubData.gallery_preview : state.clubData.gallery_photos;
+        const photo = (source || []).find((p) => p.id === id);
+        if (photo) UI.openPhotoLightboxModal(photo);
+      });
+    });
+
+    const uploadPhotoBtn = document.getElementById("btn-upload-photo");
+    if (uploadPhotoBtn) {
+      uploadPhotoBtn.addEventListener("click", () => UI.openUploadPhotoModal(state.context, () => loadAllAndRender()));
     }
 
     // Alumni proposal modals
@@ -1809,7 +2416,6 @@
       hubProposeBtn.addEventListener("click", () => UI.openAlumniProposalModal(user, "hub", () => loadAllAndRender()));
     }
 
-    // Alumni volunteer on lab need
     document.querySelectorAll("[data-volunteer-need]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const id = Number(btn.getAttribute("data-volunteer-need"));
@@ -1819,7 +2425,6 @@
       });
     });
 
-    // Workshop RSVP
     document.querySelectorAll("[data-rsvp-session]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const id = Number(btn.getAttribute("data-rsvp-session"));
@@ -1829,7 +2434,6 @@
       });
     });
 
-    // Review alumni proposal (Approve / Decline)
     document.querySelectorAll("[data-review-alumni]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         try {
@@ -1845,7 +2449,6 @@
       });
     });
 
-    // Mark alumni session completed (Impact wall)
     document.querySelectorAll("[data-complete-alumni]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const summary = window.prompt("Short student outcome summary for the Alumni Impact Wall:", "High student participation and hands-on lab takeaways.");
@@ -1863,24 +2466,17 @@
       });
     });
 
-    // Post Expertise Need & Publish Lab Milestone
     const postNeedBtn = document.getElementById("btn-post-need");
-    if (postNeedBtn) {
-      postNeedBtn.addEventListener("click", () => UI.openPostNeedModal(state.context, () => loadAllAndRender()));
-    }
+    if (postNeedBtn) postNeedBtn.addEventListener("click", () => UI.openPostNeedModal(state.context, () => loadAllAndRender()));
     const postMilestoneBtn = document.getElementById("btn-publish-milestone");
-    if (postMilestoneBtn) {
-      postMilestoneBtn.addEventListener("click", () => UI.openPostProgressModal(state.context, () => loadAllAndRender()));
-    }
+    if (postMilestoneBtn) postMilestoneBtn.addEventListener("click", () => UI.openPostProgressModal(state.context, () => loadAllAndRender()));
 
-    // Selective Membership Application Submit
     const appForm = document.getElementById("club-application-form");
     if (appForm) {
       appForm.addEventListener("submit", async (e) => {
         e.preventDefault();
-        const fd = new FormData(appForm);
         try {
-          const res = await API.submitApplication(Object.fromEntries(fd.entries()));
+          const res = await API.submitApplication(Object.fromEntries(new FormData(appForm).entries()));
           UI.showToast(res.message, "success");
           appForm.reset();
         } catch (err) {
@@ -1962,25 +2558,20 @@
     });
 
     const addItemBtn = document.getElementById("btn-add-item");
-    if (addItemBtn) {
-      addItemBtn.addEventListener("click", () => UI.openAddItemModal(state.context, () => loadAllAndRender()));
-    }
+    if (addItemBtn) addItemBtn.addEventListener("click", () => UI.openAddItemModal(state.context, () => loadAllAndRender()));
 
     const printAllQrBtn = document.getElementById("btn-print-all-qr");
     if (printAllQrBtn && state.clubData) {
-      printAllQrBtn.addEventListener("click", () => {
-        UI.openPrintableQRSheet(state.clubData.inventory.items, state.clubData.club.short_name);
-      });
+      printAllQrBtn.addEventListener("click", () => UI.openPrintableQRSheet(state.clubData.inventory.items, state.clubData.club.short_name));
     }
 
-    // SAOSC Fleet Form
+    // SAOSC Fleet, Lakshya Safety & Print, Parallax 3D & Booking
     const fleetForm = document.getElementById("saosc-fleet-form");
     if (fleetForm) {
       fleetForm.addEventListener("submit", async (e) => {
         e.preventDefault();
-        const fd = new FormData(fleetForm);
         try {
-          const res = await API.addFleet(Object.fromEntries(fd.entries()));
+          const res = await API.addFleet(Object.fromEntries(new FormData(fleetForm).entries()));
           UI.showToast(res.message, "success");
           await loadAllAndRender();
         } catch (err) {
@@ -1989,7 +2580,6 @@
       });
     }
 
-    // Lakshya Safety & 3D Print Queue
     const safetyForm = document.getElementById("lakshya-safety-form");
     if (safetyForm) {
       safetyForm.addEventListener("submit", async (e) => {
@@ -2051,7 +2641,6 @@
       });
     });
 
-    // Aero Parallax 3D Controls & Bookings
     document.querySelectorAll("[data-3d-model], [data-load-3d]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const key = btn.getAttribute("data-3d-model") || btn.getAttribute("data-load-3d");
@@ -2065,17 +2654,9 @@
     });
 
     const wireBtn = document.getElementById("btn-3d-wire");
-    if (wireBtn) {
-      wireBtn.addEventListener("click", () => {
-        if (state.viewerInstance) state.viewerInstance.setWireframe(!state.viewerInstance.wireframe);
-      });
-    }
+    if (wireBtn) wireBtn.addEventListener("click", () => state.viewerInstance && state.viewerInstance.setWireframe(!state.viewerInstance.wireframe));
     const flowBtn = document.getElementById("btn-3d-flow");
-    if (flowBtn) {
-      flowBtn.addEventListener("click", () => {
-        if (state.viewerInstance) state.viewerInstance.setAirflow(!state.viewerInstance.showAirflow);
-      });
-    }
+    if (flowBtn) flowBtn.addEventListener("click", () => state.viewerInstance && state.viewerInstance.setAirflow(!state.viewerInstance.showAirflow));
     const ziBtn = document.getElementById("btn-3d-zoom-in");
     if (ziBtn) ziBtn.addEventListener("click", () => state.viewerInstance && state.viewerInstance.adjustZoom(0.15));
     const zoBtn = document.getElementById("btn-3d-zoom-out");
@@ -2099,9 +2680,7 @@
     document.querySelectorAll("[data-review-app]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         try {
-          const res = await API.reviewApplication(Number(btn.getAttribute("data-review-app")), {
-            status: btn.getAttribute("data-decision"),
-          });
+          const res = await API.reviewApplication(Number(btn.getAttribute("data-review-app")), { status: btn.getAttribute("data-decision") });
           UI.showToast(res.message, "success");
           await loadAllAndRender();
         } catch (err) {
@@ -2121,9 +2700,7 @@
     document.querySelectorAll("[data-change-role]").forEach((sel) => {
       sel.addEventListener("change", async (e) => {
         try {
-          const res = await API.updateMemberRole(Number(sel.getAttribute("data-change-role")), {
-            club_role: e.target.value,
-          });
+          const res = await API.updateMemberRole(Number(sel.getAttribute("data-change-role")), { club_role: e.target.value });
           UI.showToast(res.message, "success");
           await loadAllAndRender();
         } catch (err) {
@@ -2172,12 +2749,13 @@
     }
   }
 
-  // Handle browser Back/Forward smoothly
   window.addEventListener("popstate", (e) => {
     const ctx = (e.state && e.state.context) || "hub";
     const tab = (e.state && e.state.tab) || "overview";
     switchContext(ctx, tab, false);
   });
+
+  window.addEventListener("hashchange", () => checkDeepLinkProfile());
 
   // Boot
   applyTheme(state.context);
