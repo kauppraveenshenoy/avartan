@@ -936,6 +936,7 @@
             </p>
             <div class="hero-actions">
               <button type="button" class="btn btn-hero" data-tab="alumni">Explore Alumni Portal</button>
+              <button type="button" class="btn btn-hero-ghost" id="btn-watch-reel" data-reel-launch="hub">&#9654; Watch Showcase Reel</button>
               <button type="button" class="btn btn-hero-ghost" data-tab="contributors">Recruiter Portfolios</button>
             </div>
           </div>
@@ -1173,7 +1174,7 @@
   // ---------------------------------------------------------------------------
   // EXCLUSIVE MAIN-DOMAIN ALUMNI PORTAL (avartan.in ONLY!)
   // Pillars: 1) Orbital Honour Wall  2) Career & Internship Board
-  //          3) Direct R&D Desk (Dr. Praveen Shenoy)  4) Workshops (₹0)
+  //          3) Direct R&D Desk (Dr. Praveen Shenoy)  4) Workshops (Non-Monetary)
   // ---------------------------------------------------------------------------
   function renderMainDomainAlumniPortal() {
     const data = state.alumniPortalData;
@@ -1833,6 +1834,7 @@
             </div>
             <div style="display:flex;gap:10px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--border);">
               <button type="button" class="btn btn-primary btn-sm" data-tab="whatwedo">See What We Do &rarr;</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-reel-launch="${esc(club.slug)}">&#9654; Watch ${esc(club.short_name)} Reel</button>
               <button type="button" class="btn btn-secondary btn-sm" data-tab="members">Meet Associated Members</button>
             </div>
           </div>
@@ -2090,9 +2092,9 @@
       workbenchHtml = `
         <div class="section-header">
           <div>
-            <div class="section-kicker">INTERACTIVE BROWSER WEBXR · EXPLODED-VIEW CAD STUDIO</div>
+            <div class="section-kicker">INTERACTIVE WEBGL PBR · GUIDED 3D CAD STUDIO</div>
             <h2 class="section-title">Aero Parallax 3D Aerospace Studio</h2>
-            <p class="section-desc">Drag to orbit 360°, slide Exploded-View to separate internal components, switch lighting modes, and click any subsystem below to isolate and inspect engineering specs.</p>
+            <p class="section-desc">Drag to orbit 360°, launch a Guided Cinematic Tour with engineering captions, slide Exploded-View to separate internal components, or switch Photoreal PBR, Wireframe, and Luminescence modes.</p>
           </div>
         </div>
         <div class="viewer-card" style="margin-bottom:24px;">
@@ -2101,9 +2103,10 @@
               <button type="button" class="sub-pill ${state.viewerModel === "turbofan" ? "active" : ""}" data-3d-model="turbofan">Turbofan Cutaway</button>
               <button type="button" class="sub-pill ${state.viewerModel === "airfoil" ? "active" : ""}" data-3d-model="airfoil">NACA 2412 Wing</button>
               <button type="button" class="sub-pill ${state.viewerModel === "cubesat" ? "active" : ""}" data-3d-model="cubesat">1U CubeSat (× Lakshya)</button>
+              <button type="button" class="sub-pill viewer-tour-btn" id="btn-3d-tour">&#9654; Guided Tour</button>
             </div>
             <div class="toolbar-group">
-              <button type="button" class="sub-pill ${state.viewerRenderMode === "shaded" ? "active" : ""}" data-3d-mode="shaded">Shaded</button>
+              <button type="button" class="sub-pill ${state.viewerRenderMode === "shaded" ? "active" : ""}" data-3d-mode="shaded">Photoreal PBR</button>
               <button type="button" class="sub-pill ${state.viewerRenderMode === "wireframe" ? "active" : ""}" data-3d-mode="wireframe">Wireframe</button>
               <button type="button" class="sub-pill ${state.viewerRenderMode === "luminescence" ? "active" : ""}" data-3d-mode="luminescence">Luminescence</button>
               <button type="button" class="sub-pill active" id="btn-3d-flow">Airflow</button>
@@ -2113,6 +2116,22 @@
           </div>
           <div class="viewer-canvas-wrap">
             <canvas id="parallax-3d-canvas"></canvas>
+            <div class="viewer-engine-badge mono" id="viewer-engine-badge">WEBGL PBR · THREE.JS</div>
+            <div class="viewer-tour-overlay hidden" id="viewer-tour-overlay" role="region" aria-label="Guided Camera Tour Caption">
+              <div class="viewer-tour-meta">
+                <div class="viewer-tour-head">
+                  <span class="viewer-tour-code" id="tour-shot-code">SHOT 01</span>
+                  <span class="viewer-tour-step" id="tour-shot-step">01 / 04</span>
+                </div>
+                <h4 class="viewer-tour-title" id="tour-shot-title">Guided Engineering Tour</h4>
+                <p class="viewer-tour-caption" id="tour-shot-caption"></p>
+              </div>
+              <div class="viewer-tour-controls">
+                <button type="button" class="sub-pill" id="btn-tour-prev">&larr; Prev</button>
+                <button type="button" class="sub-pill active" id="btn-tour-next">Next Shot &rarr;</button>
+                <button type="button" class="sub-pill" id="btn-tour-stop">Exit</button>
+              </div>
+            </div>
           </div>
           <div class="viewer-inspector-bar">
             <div class="viewer-explode-row">
@@ -3117,19 +3136,85 @@
       });
     }
 
-    // 3. Boot Upgraded Exploded-View 3D Aerospace Viewer on Aero Parallax (#2, #13, #20)
+    // 3. Boot Photoreal WebGL PBR 3D Studio on Aero Parallax (with automatic Canvas fallback)
     if (state.context === "parallax" && state.tab === "whatwedo") {
-      const canvas = document.getElementById("parallax-3d-canvas");
-      if (canvas && global.AerospaceViewer3D) {
-        state.viewerInstance = new global.AerospaceViewer3D(canvas, {
-          modelKey: state.viewerModel,
-          renderMode: state.viewerRenderMode,
-        });
-        state.viewerInstance.setExplode(state.viewerExplode);
-        state.viewerInstance.setActivePart(state.viewerActivePart);
-        syncViewerSubsystemsUI();
+      let canvas = document.getElementById("parallax-3d-canvas");
+      const badgeEl = document.getElementById("viewer-engine-badge");
+      if (canvas) {
+        let mounted = false;
+        if (global.THREE && global.AerospaceViewerPBR) {
+          try {
+            state.viewerInstance = new global.AerospaceViewerPBR(canvas, {
+              modelKey: state.viewerModel,
+              renderMode: state.viewerRenderMode,
+              onTourUpdate: handleViewerTourUpdate,
+            });
+            if (badgeEl) badgeEl.textContent = "WEBGL PBR · THREE.JS";
+            mounted = true;
+          } catch (err) {
+            // Replace canvas cleanly before 2D fallback in case partial WebGL context was bound
+            const fresh = canvas.cloneNode(false);
+            canvas.replaceWith(fresh);
+            canvas = fresh;
+          }
+        }
+        if (!mounted && global.AerospaceViewer3D) {
+          state.viewerInstance = new global.AerospaceViewer3D(canvas, {
+            modelKey: state.viewerModel,
+            renderMode: state.viewerRenderMode,
+          });
+          if (badgeEl) badgeEl.textContent = "INTERACTIVE 3D STUDIO";
+        }
+        if (state.viewerInstance) {
+          state.viewerInstance.setExplode(state.viewerExplode);
+          state.viewerInstance.setActivePart(state.viewerActivePart);
+          syncViewerSubsystemsUI();
+        }
       }
     }
+  }
+
+  function handleViewerTourUpdate(st) {
+    const overlay = document.getElementById("viewer-tour-overlay");
+    const tourBtn = document.getElementById("btn-3d-tour");
+    if (!overlay) return;
+
+    if (!st || !st.active || !st.shot) {
+      overlay.classList.add("hidden");
+      if (tourBtn) {
+        tourBtn.classList.remove("active");
+        tourBtn.innerHTML = "&#9654; Guided Tour";
+      }
+      return;
+    }
+
+    overlay.classList.remove("hidden");
+    const setTxt = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = val;
+    };
+    setTxt("tour-shot-code", st.shot.code);
+    setTxt("tour-shot-step", `0${st.index + 1} / 0${st.total}`);
+    setTxt("tour-shot-title", st.shot.title);
+    setTxt("tour-shot-caption", st.shot.caption);
+
+    if (tourBtn) {
+      tourBtn.classList.add("active");
+      tourBtn.innerHTML = "&#9632; Stop Tour";
+    }
+
+    // Keep Exploded-View slider and Subsystem Inspector locked in sync with Shot Director
+    const pct = Math.round((st.shot.explode || 0) * 100);
+    state.viewerExplode = st.shot.explode || 0;
+    const explodeSlider = document.getElementById("viewer-explode-slider");
+    const explodeVal = document.getElementById("viewer-explode-val");
+    const explodeToggle = document.getElementById("btn-3d-explode-toggle");
+    if (explodeSlider) explodeSlider.value = pct;
+    if (explodeVal) explodeVal.textContent = `${pct}%`;
+    if (explodeToggle) explodeToggle.textContent = pct > 50 ? "Reassemble" : "Explode Parts";
+
+    state.viewerActivePart = st.shot.part || "all";
+    syncViewerSubsystemsUI();
   }
 
   function syncViewerSubsystemsUI() {
@@ -3155,6 +3240,7 @@
 
     pillsWrap.querySelectorAll("[data-3d-part]").forEach((btn) => {
       btn.addEventListener("click", () => {
+        if (typeof v.stopGuidedTour === "function") v.stopGuidedTour();
         state.viewerActivePart = btn.getAttribute("data-3d-part");
         v.setActivePart(state.viewerActivePart);
         syncViewerSubsystemsUI();
@@ -3667,7 +3753,10 @@
           state.viewerInstance.setModel(key);
           document.querySelectorAll("[data-3d-model]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-3d-model") === key));
           syncViewerSubsystemsUI();
-          window.scrollTo({ top: 180, behavior: "smooth" });
+          if (btn.hasAttribute("data-load-3d")) {
+            const vc = document.querySelector(".viewer-card");
+            if (vc) vc.scrollIntoView({ behavior: "smooth", block: "center" });
+          }
         }
       });
     });
@@ -3681,11 +3770,61 @@
       });
     });
 
+    // Playable Animated Department & Lab Showcase Reel Modal
+    document.querySelectorAll("[data-reel-launch]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (typeof global.openShowcaseReelModal === "function") {
+          global.openShowcaseReelModal(btn.getAttribute("data-reel-launch") || "hub");
+        }
+      });
+    });
+
+    const tourBtn = document.getElementById("btn-3d-tour");
+    if (tourBtn) {
+      tourBtn.addEventListener("click", () => {
+        const v = state.viewerInstance;
+        if (!v) return;
+        if (typeof v.startGuidedTour !== "function") {
+          UI.showToast("Guided camera tours require WebGL acceleration.", "info");
+          return;
+        }
+        if (v.tourActive) {
+          v.stopGuidedTour();
+        } else {
+          v.startGuidedTour(0);
+        }
+      });
+    }
+    const tourPrevBtn = document.getElementById("btn-tour-prev");
+    if (tourPrevBtn) {
+      tourPrevBtn.addEventListener("click", () => {
+        const v = state.viewerInstance;
+        if (v && typeof v.goToShot === "function") v.goToShot((v.tourIndex || 0) - 1);
+      });
+    }
+    const tourNextBtn = document.getElementById("btn-tour-next");
+    if (tourNextBtn) {
+      tourNextBtn.addEventListener("click", () => {
+        const v = state.viewerInstance;
+        if (v && typeof v.goToShot === "function") v.goToShot((v.tourIndex || 0) + 1);
+      });
+    }
+    const tourStopBtn = document.getElementById("btn-tour-stop");
+    if (tourStopBtn) {
+      tourStopBtn.addEventListener("click", () => {
+        const v = state.viewerInstance;
+        if (v && typeof v.stopGuidedTour === "function") v.stopGuidedTour();
+      });
+    }
+
     const explodeSlider = document.getElementById("viewer-explode-slider");
     const explodeVal = document.getElementById("viewer-explode-val");
     const explodeToggle = document.getElementById("btn-3d-explode-toggle");
     if (explodeSlider) {
       explodeSlider.addEventListener("input", () => {
+        if (state.viewerInstance && typeof state.viewerInstance.stopGuidedTour === "function") {
+          state.viewerInstance.stopGuidedTour();
+        }
         const pct = Number(explodeSlider.value);
         state.viewerExplode = pct / 100;
         if (state.viewerInstance) state.viewerInstance.setExplode(state.viewerExplode);
@@ -3695,6 +3834,9 @@
     }
     if (explodeToggle) {
       explodeToggle.addEventListener("click", () => {
+        if (state.viewerInstance && typeof state.viewerInstance.stopGuidedTour === "function") {
+          state.viewerInstance.stopGuidedTour();
+        }
         const nextPct = state.viewerExplode > 0.5 ? 0 : 85;
         state.viewerExplode = nextPct / 100;
         if (state.viewerInstance) state.viewerInstance.setExplode(state.viewerExplode);
