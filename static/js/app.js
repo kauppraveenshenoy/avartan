@@ -212,7 +212,7 @@
               </svg>
             </div>
             <div>
-              <h2 class="brand-title">${esc(brandName)}</h2>
+              <h2 class="brand-title">${esc(brandName)}${isHub ? `<span class="brand-sanskrit">आवर्तन</span>` : ""}</h2>
               <p class="brand-sub">${esc(brandSub)}</p>
             </div>
           </div>
@@ -231,6 +231,22 @@
     `;
   }
 
+  const CLUB_IMAGES = {
+    saosc: "/static/images/club-saosc.jpg",
+    lakshya: "/static/images/club-lakshya.jpg",
+    parallax: "/static/images/club-parallax.jpg",
+  };
+
+  function heroOrbitSVG() {
+    return `
+      <svg class="hero-orbit-ring" viewBox="0 0 400 400" fill="none" aria-hidden="true">
+        <circle cx="200" cy="200" r="185" stroke="white" stroke-width="1" stroke-dasharray="4 8"/>
+        <ellipse cx="200" cy="200" rx="175" ry="72" transform="rotate(-24 200 200)" stroke="#7DD3FC" stroke-width="1.2"/>
+        <ellipse cx="200" cy="200" rx="150" ry="56" transform="rotate(26 200 200)" stroke="#FDE68A" stroke-width="1"/>
+        <circle cx="348" cy="134" r="4" fill="#7DD3FC"/>
+      </svg>`;
+  }
+
   // ---------------------------------------------------------------------------
   // HUB VIEW (avartan.in)
   // ---------------------------------------------------------------------------
@@ -239,12 +255,14 @@
     const stats = state.bootstrap.stats;
     return `
       <section class="hero">
-        <div class="container hero-inner">
+        <img class="hero-bg-img" src="/static/images/hero-avartan.jpg" alt="" />
+        ${heroOrbitSVG()}
+        <div class="container hero-inner animate-in">
           <div class="hero-copy">
-            <div class="hero-eyebrow">Avartan · ${esc(inst.college)}</div>
-            <h1>Avartan — Orbital Cycle of Aeronautical Discovery &amp; Mentorship</h1>
+            <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>Avartan · ${esc(inst.college)}</div>
+            <h1>Orbital Cycle of <span class="hero-accent-word">Aeronautical Discovery</span> &amp; Mentorship</h1>
             <p>
-              Unified departmental platform for <strong>${esc(inst.department)}</strong> connecting <strong>SAOSC</strong>, <strong>Srinivas Lakshya Innovation Centre</strong>, and <strong>Aero Parallax</strong>—where lab sensors are digitized, membership is selective, and alumni return full circle with workshops and tech talks.
+              Unified departmental ecosystem for <strong>${esc(inst.department)}</strong> connecting <strong>SAOSC</strong>, <strong>Srinivas Lakshya Innovation Centre</strong>, and <strong>Aero Parallax</strong>—where lab sensors are digitized, membership is earned, and alumni return full circle with workshops and tech talks.
             </p>
             <div class="hero-actions">
               <button type="button" class="btn btn-hero" data-tab="alumni">Contribute a Workshop / Tech Talk</button>
@@ -253,10 +271,11 @@
             </div>
           </div>
           <div class="hero-meta-panel">
+            <div class="hero-meta-title">TELEMETRY // DEPARTMENTAL AXIS</div>
             <div class="hero-meta-row"><span>Head of Department</span><strong>${esc(inst.hod)}</strong></div>
-            <div class="hero-meta-row"><span>Active Club Subdomains</span><strong>${stats.clubs_count} Labs</strong></div>
-            <div class="hero-meta-row"><span>Alumni Policy</span><strong>Knowledge Only (₹0)</strong></div>
-            <div class="hero-meta-row"><span>Open Expertise Needs</span><strong>${stats.open_alumni_needs} Requests</strong></div>
+            <div class="hero-meta-row"><span>Active Subdomain Labs</span><strong>${stats.clubs_count} Centers</strong></div>
+            <div class="hero-meta-row"><span>Alumni Charter</span><strong>Knowledge Only (₹0)</strong></div>
+            <div class="hero-meta-row"><span>Open Expertise Needs</span><strong>${stats.open_alumni_needs} Active</strong></div>
           </div>
         </div>
       </section>
@@ -272,7 +291,7 @@
     return `
       ${renderHubHero()}
       <div class="container page-body">
-        <div class="kpi-grid">
+        <div class="kpi-grid hero-overlap animate-in">
           <div class="kpi-card">
             <div class="kpi-label">Active Subdomain Labs</div>
             <div class="kpi-value">${stats.clubs_count}</div>
@@ -297,8 +316,9 @@
 
         <div class="section-header">
           <div>
-            <h2 class="section-title">Three Specialized Club Subdomains</h2>
-            <p class="section-desc">Each lab operates on its own dedicated subdomain while sharing department-wide governance, hardware accountability, and alumni visibility.</p>
+            <div class="section-kicker">UNIFIED SUBDOMAIN NETWORK</div>
+            <h2 class="section-title">Three Specialized Aerospace Labs</h2>
+            <p class="section-desc">Each center operates on its own dedicated subdomain with bespoke engineering tools while sharing department-wide governance, hardware accountability, and alumni visibility.</p>
           </div>
         </div>
 
@@ -306,24 +326,29 @@
           ${clubs
             .map(
               (c) => `
-            <div class="card card-hover club-card" style="border-top-color:${esc(c.accent_color)}">
-              <div>
-                <span class="club-subdomain-tag" style="background:${esc(c.accent_color)}18;color:${esc(c.accent_color)}">${esc(c.subdomain)}</span>
-                <h3>${esc(c.name)}</h3>
-                <p>${esc(c.description)}</p>
-                <div class="chip-row">
-                  ${c.focus_list.map((f) => `<span class="chip">${esc(f)}</span>`).join("")}
-                </div>
+            <div class="card card-hover club-card animate-in">
+              <div class="club-card-media">
+                <img src="${CLUB_IMAGES[c.slug] || "/static/images/hero-avartan.jpg"}" alt="${esc(c.name)}" loading="lazy" />
+                <span class="club-media-badge">${esc(c.subdomain)}</span>
+                <span class="club-media-loc">${esc(c.location)}</span>
               </div>
-              <div>
-                <div class="club-metrics">
-                  <div><strong>${c.member_count}</strong><span>Selected Roster</span></div>
-                  <div><strong>${c.asset_count}</strong><span>Tracked Assets</span></div>
-                  <div><strong>${c.open_needs}</strong><span>Alumni Needs</span></div>
+              <div class="club-card-body">
+                <div>
+                  <h3>${esc(c.name)}</h3>
+                  <p>${esc(c.description)}</p>
+                  <div class="chip-row">
+                    ${c.focus_list.slice(0, 5).map((f) => `<span class="chip">${esc(f)}</span>`).join("")}
+                  </div>
                 </div>
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:8px;">
-                  <span style="font-size:0.78rem;color:var(--ink-subtle);">${esc(c.location)}</span>
-                  <button type="button" class="btn btn-primary btn-sm" style="background:${esc(c.accent_color)}" data-switch-ctx="${esc(c.slug)}">Enter Subdomain &rarr;</button>
+                <div>
+                  <div class="club-metrics">
+                    <div><strong>${c.member_count}</strong><span>Selected Roster</span></div>
+                    <div><strong>${c.asset_count}</strong><span>Tracked Assets</span></div>
+                    <div><strong>${c.open_needs}</strong><span>Alumni Needs</span></div>
+                  </div>
+                  <div style="margin-top:12px;">
+                    <button type="button" class="btn btn-primary btn-sm" style="width:100%;background:${esc(c.accent_color)};box-shadow:none;" data-switch-ctx="${esc(c.slug)}">Explore ${esc(c.short_name)} Subdomain &rarr;</button>
+                  </div>
                 </div>
               </div>
             </div>`
@@ -333,8 +358,9 @@
 
         <div class="section-header">
           <div>
-            <h2 class="section-title">Alumni Knowledge &amp; Workshop Provision</h2>
-            <p class="section-desc">Highlighting real student progress so alumni can step in with workshops, tech talks, and design reviews—never monetary contributions.</p>
+            <div class="section-kicker">RETURNING FULL CIRCLE</div>
+            <h2 class="section-title">Alumni Knowledge &amp; Workshop Circle</h2>
+            <p class="section-desc">Highlighting real student progress so alumni can step in with workshops, tech talks, and design reviews—strictly without monetary contributions.</p>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" data-tab="alumni">Open Full Alumni Portal &rarr;</button>
         </div>
@@ -343,20 +369,20 @@
 
         <div class="grid-2">
           <div class="card">
-            <h3 style="margin:0 0 12px;font-size:1.05rem;">Live Lab Progress Feed (All 3 Subdomains)</h3>
+            <h3 style="margin:0 0 12px;font-size:1.08rem;">Live Lab Progress Feed (All 3 Subdomains)</h3>
             ${posts
               .slice(0, 5)
               .map(
                 (p) => `
-              <div style="padding:11px 0;border-bottom:1px solid var(--border);">
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+              <div class="feed-item">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:5px;">
                   <div style="display:flex;align-items:center;gap:6px;">
                     <span class="badge badge-slate" style="border-color:${esc(p.accent_color)}55;color:${esc(p.accent_color)}">${esc(p.club_short_name)}</span>
                     <span class="chip">${esc(p.category)}</span>
                   </div>
                   ${p.metrics_badge ? `<span class="badge badge-green">${esc(p.metrics_badge)}</span>` : ""}
                 </div>
-                <strong style="font-size:0.94rem;">${esc(p.title)}</strong>
+                <strong style="font-size:0.95rem;">${esc(p.title)}</strong>
                 <p style="margin:4px 0 0;font-size:0.84rem;color:var(--ink-muted);">${esc(p.summary)}</p>
               </div>`
               )
@@ -365,7 +391,7 @@
 
           <div class="card">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-              <h3 style="margin:0;font-size:1.05rem;">Upcoming Approved Alumni Sessions</h3>
+              <h3 style="margin:0;font-size:1.08rem;">Upcoming Approved Alumni Sessions</h3>
               <button type="button" class="btn btn-primary btn-xs" id="btn-hub-propose-alumni">+ Propose Session</button>
             </div>
             ${
@@ -373,13 +399,13 @@
                 ? upcoming
                     .map(
                       (s) => `
-                  <div style="padding:12px 0;border-bottom:1px solid var(--border);">
-                    <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:4px;">
+                  <div class="feed-item">
+                    <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:5px;">
                       <span class="badge badge-blue">${esc(s.contribution_type)}</span>
                       <span class="mono" style="font-size:0.78rem;color:var(--ink-subtle);">${esc(s.proposed_date)}</span>
                     </div>
                     <strong style="display:block;font-size:0.95rem;">${esc(s.title)}</strong>
-                    <div style="font-size:0.82rem;color:var(--ink-muted);margin:3px 0 8px;">
+                    <div style="font-size:0.82rem;color:var(--ink-muted);margin:3px 0 9px;">
                       By <strong>${esc(s.alumni_name)}</strong> (${esc(s.alumni_org)}${s.alumni_batch ? ` · Batch ${s.alumni_batch}` : ""}) · ${esc(s.delivery_mode)}
                     </div>
                     <div style="display:flex;justify-content:space-between;align-items:center;">
@@ -395,6 +421,30 @@
                     .join("")
                 : `<div class="empty-state">No upcoming sessions scheduled yet.</div>`
             }
+            ${
+              (state.hubData.alumni.expertise_needs || []).filter((n) => n.status === "open").length
+                ? `<div style="margin-top:18px;padding-top:16px;border-top:1px dashed var(--border-strong);">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                      <span class="section-kicker" style="margin:0;">OPEN LAB NEEDS SEEKING ALUMNI</span>
+                      <button type="button" class="btn btn-secondary btn-xs" data-tab="alumni">View All &rarr;</button>
+                    </div>
+                    ${(state.hubData.alumni.expertise_needs || [])
+                      .filter((n) => n.status === "open")
+                      .slice(0, 3)
+                      .map(
+                        (n) => `
+                      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);">
+                        <div>
+                          <span class="badge badge-slate" style="color:${esc(n.accent_color)};margin-right:6px;">${esc(n.club_short_name)}</span>
+                          <strong style="font-size:0.86rem;">${esc(n.title)}</strong>
+                        </div>
+                        <button type="button" class="btn btn-primary btn-xs" data-volunteer-need="${n.id}">Volunteer</button>
+                      </div>`
+                      )
+                      .join("")}
+                  </div>`
+                : ""
+            }
           </div>
         </div>
       </div>
@@ -406,16 +456,26 @@
   // ---------------------------------------------------------------------------
   function renderNonMonetaryBanner(targetClub) {
     return `
-      <div class="charter-banner">
-        <div>
-          <span class="charter-badge">No Money · Knowledge &amp; Mentorship Only</span>
-          <h3>Contribute Your Expertise to SIT Aeronautical Clubs</h3>
+      <div class="charter-banner animate-in">
+        <div class="charter-content">
+          <span class="charter-badge">Zero Financial Solicitation · 100% Knowledge &amp; Mentorship</span>
+          <h3>Return Full Circle: Share Your Expertise with SIT Aeronautical Clubs</h3>
           <p>
-            We do <strong>not</strong> seek or accept monetary donations on this portal. Alumni strengthen SAOSC, Srinivas Lakshya, and Aero Parallax by conducting hands-on workshops, delivering tech talks, reviewing student designs, or mentoring competition squads.
+            Avartan does <strong>not</strong> seek or accept monetary donations. Alumni elevate SAOSC, Srinivas Lakshya, and Aero Parallax exclusively through hands-on workshops, technical talks, project design reviews, and pre-competition guidance.
           </p>
+          <div class="charter-pillars">
+            <span class="charter-pillar">Hands-On Workshops</span>
+            <span class="charter-pillar">Tech Talks</span>
+            <span class="charter-pillar">Design Reviews</span>
+            <span class="charter-pillar">Mock Jury</span>
+            <span class="charter-pillar">Industry Challenges</span>
+          </div>
+          <div style="margin-top:8px;">
+            <button type="button" class="btn btn-hero" data-open-alumni-proposal="${esc(targetClub)}">Propose a Workshop or Tech Talk &rarr;</button>
+          </div>
         </div>
-        <div class="toolbar-group">
-          <button type="button" class="btn btn-primary" data-open-alumni-proposal="${esc(targetClub)}">Propose Workshop / Tech Talk</button>
+        <div class="charter-media">
+          <img src="/static/images/alumni-circle.jpg" alt="Aerospace blueprints and mentorship craft" loading="lazy" />
         </div>
       </div>
     `;
@@ -686,11 +746,14 @@
   // ---------------------------------------------------------------------------
   function renderClubHero() {
     const { club, members, inventory, permissions } = state.clubData;
+    const bgImg = CLUB_IMAGES[club.slug] || "/static/images/hero-avartan.jpg";
     return `
       <section class="hero">
-        <div class="container hero-inner">
+        <img class="hero-bg-img" src="${bgImg}" alt="" />
+        ${heroOrbitSVG()}
+        <div class="container hero-inner animate-in">
           <div class="hero-copy">
-            <div class="hero-eyebrow">${esc(club.subdomain)} · ${esc(club.location)}</div>
+            <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>${esc(club.subdomain)} · ${esc(club.location)}</div>
             <h1>${esc(club.name)}</h1>
             <p>${esc(club.description)}</p>
             <div class="hero-actions">
@@ -704,6 +767,7 @@
             </div>
           </div>
           <div class="hero-meta-panel">
+            <div class="hero-meta-title">LAB STATUS // ${esc(club.short_name.toUpperCase())}</div>
             <div class="hero-meta-row"><span>Selected Active Roster</span><strong>${members.length} Members</strong></div>
             <div class="hero-meta-row"><span>Tracked Lab SKUs</span><strong>${inventory.items.length} Assets</strong></div>
             <div class="hero-meta-row"><span>Active Issued Loans</span><strong>${inventory.active_loans.length} Open</strong></div>
@@ -719,7 +783,7 @@
     return `
       ${renderClubHero()}
       <div class="container page-body">
-        <div class="kpi-grid">
+        <div class="kpi-grid hero-overlap animate-in">
           <div class="kpi-card">
             <div class="kpi-label">Tracked Components</div>
             <div class="kpi-value">${inventory.items.reduce((a, i) => a + i.total_qty, 0)}</div>
@@ -833,10 +897,12 @@
               ${
                 filteredItems.length
                   ? filteredItems
-                      .map(
-                        (i) => `
+                      .map((i) => {
+                        const pct = i.total_qty > 0 ? Math.round((i.available_qty / i.total_qty) * 100) : 0;
+                        const barColor = pct === 0 ? "var(--crimson)" : pct < 50 ? "var(--amber)" : "var(--emerald)";
+                        return `
                     <tr>
-                      <td class="mono" style="font-weight:700;white-space:nowrap;">${esc(i.asset_tag)}</td>
+                      <td><span class="asset-tag-pill">${esc(i.asset_tag)}</span></td>
                       <td>
                         <strong>${esc(i.name)}</strong><br/>
                         <small style="color:var(--ink-muted)">${esc(i.specs)}</small>
@@ -844,6 +910,7 @@
                       <td style="font-size:0.82rem;">${esc(i.bin_location)}</td>
                       <td style="white-space:nowrap;">
                         <strong>${i.available_qty} / ${i.total_qty}</strong> ${esc(i.unit)}
+                        <div class="stock-meter"><div class="stock-meter-fill" style="width:${pct}%;background:${barColor}"></div></div>
                       </td>
                       <td>
                         <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-start;">
@@ -864,8 +931,8 @@
                           }
                         </div>
                       </td>
-                    </tr>`
-                      )
+                    </tr>`;
+                      })
                       .join("")
                   : `<tr><td colspan="6" class="empty-state">No matching components found.</td></tr>`
               }
@@ -1615,12 +1682,37 @@
   function renderFooter() {
     return `
       <footer class="site-footer">
-        <div class="container footer-inner">
-          <div>
-            <strong>Avartan</strong> · Department of Aeronautical Engineering, Srinivas Institute of Technology, Mangaluru
+        <div class="container">
+          <div class="footer-grid">
+            <div>
+              <div class="footer-brand">Avartan <span style="color:#7dd3fc;font-weight:500;font-size:0.9rem;">आवर्तन</span></div>
+              <p style="margin:0 0 8px;line-height:1.6;">
+                <em>Orbital revolution &amp; returning cycle of aeronautical wisdom.</em><br/>
+                Department of Aeronautical Engineering, Srinivas Institute of Technology, Valachil, Mangaluru.
+              </p>
+              <div style="font-size:0.78rem;color:#cbd5e1;">Head of Department: <strong>Dr. Praveen Shenoy</strong></div>
+            </div>
+            <div>
+              <h4 class="footer-heading">Club Subdomains</h4>
+              <div class="footer-links">
+                <button type="button" class="footer-link-btn" data-switch-ctx="hub">avartan.in — Departmental Hub</button>
+                <button type="button" class="footer-link-btn" data-switch-ctx="saosc">saosc.avartan.in — Drones &amp; RC Planes</button>
+                <button type="button" class="footer-link-btn" data-switch-ctx="lakshya">lakshya.avartan.in — Rockets &amp; CubeSats</button>
+                <button type="button" class="footer-link-btn" data-switch-ctx="parallax">parallax.avartan.in — AR/VR Studio</button>
+              </div>
+            </div>
+            <div>
+              <h4 class="footer-heading">Alumni &amp; Induction</h4>
+              <div class="footer-links">
+                <button type="button" class="footer-link-btn" data-open-alumni-proposal="hub">Propose Workshop / Tech Talk (₹0)</button>
+                <button type="button" class="footer-link-btn" data-switch-hub-apply="1">Apply for Selective Club Membership</button>
+                <span style="font-size:0.78rem;color:#6ee7b7;margin-top:4px;">Zero Financial Solicitation · Pure Knowledge Circle</span>
+              </div>
+            </div>
           </div>
-          <div>
-            Subdomains: <span class="mono">saosc.avartan.in</span> · <span class="mono">lakshya.avartan.in</span> · <span class="mono">parallax.avartan.in</span> · <strong>Zero-Fee Alumni Knowledge Circle</strong>
+          <div class="footer-bottom">
+            <span>© ${new Date().getFullYear()} Avartan · Department of Aeronautical Engineering, SIT Mangaluru</span>
+            <span class="mono">SAOSC · SRINIVAS LAKSHYA · AERO PARALLAX</span>
           </div>
         </div>
       </footer>
