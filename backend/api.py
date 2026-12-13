@@ -1,0 +1,1574 @@
+"""REST API handlers for the SIT Aero Unified Platform."""
+
+from __future__ import annotations
+
+import csv
+import io
+import os
+import sqlite3
+from datetime import datetime
+from typing import Any
+
+from backend import auth
+from backend.db import hash_password, verify_password
+
+VALID_CLUBS = ("saosc", "lakshya", "parallax")
+VALID_CONTRIBUTION_TYPES = (
+    "Hands-On Workshop",
+    "Tech Talk / Guest Lecture",
+    "Project Design Review",
+    "Competition Mock Jury",
+    "Industry Problem Statement",
+)
+VALID_DELIVERY_MODES = ("On-Campus at SIT", "Live Online", "Hybrid")
+
+
+class APIError(Exception):
+    """Structured HTTP API error."""
+
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+def now_ts() -> str:
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def today_str() -> str:
+    return datetime.now().strftime("%Y-%m-%d")
+
+
+def _require_fields(payload: dict[str, Any], fields: list[str]) -> None:
+    missing = [f for f in fields if payload.get(f) is None or str(payload.get(f)).strip() == ""]
+    if missing:
+        raise APIError(400, f"Missing required field(s): {', '.join(missing)}")
+
+
+def _is_overdue(due_date: str | None, status: str) -> tuple[bool, int]:
+    if status != "issued" or not due_date:
+        return False, 0
+    try:
+        due = datetime.strptime(due_date[:10], "%Y-%m-%d").date()
+        delta = (datetime.now().date() - due).days
+        return delta > 0, max(delta, 0)
+    except ValueError:
+        return False, 0
+
+
+def _enrich_transaction(row: sqlite3.Row) -> dict[str, Any]:
+    tx = dict(row)
+    overdue, days_overdue = _is_overdue(tx.get("due_date"), tx.get("status", ""))
+    tx["is_overdue"] = overdue
+    tx["days_overdue"] = days_overdue
+    return tx
+
+
+# ---------------------------------------------------------------------------
+# Bootstrap & Authentication
+# ---------------------------------------------------------------------------
+
+def get_bootstrap(conn: sqlite3.Connection, user: dict[str, Any] | None, host_club: str) -> dict[str, Any]:
+    clubs = []
+    for c in conn.execute("SELECT * FROM clubs ORDER BY CASE slug WHEN 'saosc' THEN 1 WHEN 'lakshya' THEN 2 ELSE 3 END").fetchall():
+        club_dict = dict(c)
+        slug = club_dict["slug"]
+        club_dict["focus_list"] = [x.strip() for x in club_dict["focus_areas"].split(",") if x.strip()]
+        club_dict["member_count"] = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM club_memberships WHERE club_slug = ? AND status = 'active'",
+            (slug,),
+        ).fetchone()["cnt"]
+        club_dict["asset_count"] = conn.execute(
+            "SELECT COALESCE(SUM(total_qty), 0) AS cnt FROM inventory_items WHERE club_slug = ?",
+            (slug,),
+        ).fetchone()["cnt"]
+        club_dict["active_loans"] = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM inventory_transactions WHERE club_slug = ? AND status = 'issued'",
+            (slug,),
+        ).fetchone()["cnt"]
+        club_dict["open_needs"] = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM expertise_needs WHERE club_slug = ? AND status = 'open'",
+            (slug,),
+        ).fetchone()["cnt"]
+        clubs.append(club_dict)
+
+    stats = {
+        "clubs_count": len(clubs),
+        "selected_members": conn.execute(
+            "SELECT COUNT(DISTINCT user_id) AS cnt FROM club_memberships WHERE status = 'active' AND club_role IN ('club_lead', 'custodian', 'member')"
+        ).fetchone()["cnt"],
+        "tracked_components": conn.execute(
+            "SELECT COALESCE(SUM(total_qty), 0) AS cnt FROM inventory_items"
+        ).fetchone()["cnt"],
+        "alumni_sessions": conn.execute(
+            "SELECT COUNT(*) AS cnt FROM alumni_contributions WHERE status IN ('approved', 'completed')"
+        ).fetchone()["cnt"],
+        "open_alumni_needs": conn.execute(
+            "SELECT COUNT(*) AS cnt FROM expertise_needs WHERE status = 'open'"
+        ).fetchone()["cnt"],
+    }
+
+    demo_accounts = []
+    if os.environ.get("DISABLE_DEMO_LOGIN") != "1":
+        rows = conn.execute(
+            """
+            SELECT u.email, u.full_name, u.usn, u.global_role, u.company_or_title,
+                   GROUP_CONCAT(cm.club_slug || ':' || cm.club_role, ', ') AS club_roles
+            FROM users u
+            LEFT JOIN club_memberships cm ON cm.user_id = u.id AND cm.status = 'active'
+            WHERE u.is_active = 1
+            GROUP BY u.id
+            ORDER BY CASE u.global_role WHEN 'hod' THEN 1 WHEN 'faculty' THEN 2 WHEN 'student' THEN 3 ELSE 4 END, u.id
+            """
+        ).fetchall()
+        demo_accounts = [dict(r) for r in rows]
+
+    return {
+        "host_context": host_club,
+        "institution": {
+            "brand": "SIT Aero",
+            "department": "Department of Aeronautical Engineering",
+            "college": "Srinivas Institute of Technology, Mangaluru",
+            "hod": "Dr. Praveen Shenai",
+            "domain": "sitaero.in",
+            "non_monetary_policy": "Strictly Zero Monetary Contributions — Alumni contribute exclusively through workshops, tech talks, project reviews, and mentorship.",
+        },
+        "user": user,
+        "clubs": clubs,
+        "stats": stats,
+        "demo_accounts": demo_accounts,
+    }
+
+
+def login(conn: sqlite3.Connection, payload: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    _require_fields(payload, ["identifier", "password"])
+    ident = str(payload["identifier"]).strip().lower()
+    password = str(payload["password"])
+
+    row = conn.execute(
+        "SELECT * FROM users WHERE (LOWER(email) = ? OR LOWER(COALESCE(usn, '')) = ?) AND is_active = 1",
+        (ident, ident),
+    ).fetchone()
+    if not row or not verify_password(password, row["password_hash"]):
+        raise APIError(401, "Invalid email/USN or password.")
+
+    token = auth.create_session(conn, row["id"])
+    return {"user": auth.serialize_user(conn, row)}, token
+
+
+def demo_login(conn: sqlite3.Connection, payload: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    if os.environ.get("DISABLE_DEMO_LOGIN") == "1":
+        raise APIError(403, "Demo role switching is disabled in production.")
+    _require_fields(payload, ["email"])
+    email = str(payload["email"]).strip().lower()
+    row = conn.execute("SELECT * FROM users WHERE LOWER(email) = ? AND is_active = 1", (email,)).fetchone()
+    if not row:
+        raise APIError(404, "Demo account not found.")
+    token = auth.create_session(conn, row["id"])
+    return {"user": auth.serialize_user(conn, row)}, token
+
+
+def register_alumni(conn: sqlite3.Connection, payload: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    _require_fields(payload, ["full_name", "email", "password", "batch_year", "company_or_title"])
+    if not payload.get("non_monetary_pledge"):
+        raise APIError(400, "Please confirm the non-monetary knowledge contribution policy.")
+
+    email = str(payload["email"]).strip().lower()
+    existing = conn.execute("SELECT id FROM users WHERE LOWER(email) = ?", (email,)).fetchone()
+    if existing:
+        raise APIError(409, "An account with this email already exists. Please sign in.")
+
+    try:
+        batch_year = int(payload["batch_year"])
+    except (TypeError, ValueError):
+        raise APIError(400, "Batch year must be a valid graduation year (e.g., 2021).")
+
+    pw_hash = hash_password(str(payload["password"]))
+    cur = conn.execute(
+        """
+        INSERT INTO users (email, usn, full_name, password_hash, global_role, batch_year, department, company_or_title, bio, is_active, created_at)
+        VALUES (?, ?, ?, ?, 'alumni', ?, 'Aeronautical Engineering', ?, ?, 1, ?)
+        """,
+        (
+            email,
+            str(payload.get("usn", "")).strip().upper() or None,
+            str(payload["full_name"]).strip(),
+            pw_hash,
+            batch_year,
+            str(payload["company_or_title"]).strip(),
+            str(payload.get("bio", "")).strip(),
+            now_ts(),
+        ),
+    )
+    user_id = cur.lastrowid
+
+    former_club = str(payload.get("former_club", "")).strip().lower()
+    if former_club in VALID_CLUBS:
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO club_memberships (user_id, club_slug, club_role, status, joined_at)
+            VALUES (?, ?, 'alumni_mentor', 'graduated', ?)
+            """,
+            (user_id, former_club, now_ts()),
+        )
+    conn.commit()
+    row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    token = auth.create_session(conn, user_id)
+    return {"user": auth.serialize_user(conn, row)}, token
+
+
+# ---------------------------------------------------------------------------
+# Hub & Club Overviews
+# ---------------------------------------------------------------------------
+
+def get_hub_overview(conn: sqlite3.Connection, user: dict[str, Any] | None) -> dict[str, Any]:
+    posts = [
+        dict(r)
+        for r in conn.execute(
+            """
+            SELECT p.*, c.short_name AS club_short_name, c.accent_color, u.full_name AS author_name
+            FROM lab_progress_posts p
+            JOIN clubs c ON c.slug = p.club_slug
+            LEFT JOIN users u ON u.id = p.author_id
+            ORDER BY p.created_at DESC
+            LIMIT 12
+            """
+        ).fetchall()
+    ]
+    alumni_data = get_alumni_overview(conn, user, club_slug=None)
+    return {
+        "progress_posts": posts,
+        "alumni": alumni_data,
+    }
+
+
+def get_club_detail(conn: sqlite3.Connection, user: dict[str, Any] | None, slug: str) -> dict[str, Any]:
+    if slug not in VALID_CLUBS:
+        raise APIError(404, f"Unknown club subdomain: {slug}")
+
+    club = dict(conn.execute("SELECT * FROM clubs WHERE slug = ?", (slug,)).fetchone())
+    club["focus_list"] = [x.strip() for x in club["focus_areas"].split(",") if x.strip()]
+
+    members = [
+        dict(r)
+        for r in conn.execute(
+            """
+            SELECT cm.id AS membership_id, cm.club_role, cm.status, cm.joined_at,
+                   u.id AS user_id, u.full_name, u.usn, u.email, u.global_role, u.batch_year, u.company_or_title
+            FROM club_memberships cm
+            JOIN users u ON u.id = cm.user_id
+            WHERE cm.club_slug = ? AND cm.status = 'active'
+            ORDER BY CASE cm.club_role
+                WHEN 'faculty_coordinator' THEN 1
+                WHEN 'club_lead' THEN 2
+                WHEN 'custodian' THEN 3
+                ELSE 4 END, u.full_name
+            """,
+            (slug,),
+        ).fetchall()
+    ]
+
+    alumni_mentors = [
+        dict(r)
+        for r in conn.execute(
+            """
+            SELECT u.full_name, u.batch_year, u.company_or_title, u.bio
+            FROM club_memberships cm
+            JOIN users u ON u.id = cm.user_id
+            WHERE cm.club_slug = ? AND (cm.club_role = 'alumni_mentor' OR u.global_role = 'alumni')
+            ORDER BY u.batch_year DESC
+            """,
+            (slug,),
+        ).fetchall()
+    ]
+
+    posts = [
+        dict(r)
+        for r in conn.execute(
+            """
+            SELECT p.*, c.short_name AS club_short_name, c.accent_color, u.full_name AS author_name
+            FROM lab_progress_posts p
+            JOIN clubs c ON c.slug = p.club_slug
+            LEFT JOIN users u ON u.id = p.author_id
+            WHERE p.club_slug = ?
+            ORDER BY p.created_at DESC
+            """,
+            (slug,),
+        ).fetchall()
+    ]
+
+    inventory = get_inventory(conn, slug=slug)
+    alumni = get_alumni_overview(conn, user, club_slug=slug)
+
+    permissions = {
+        "can_manage_inventory": auth.can_manage_inventory(user, slug),
+        "is_club_member": auth.is_club_member(user, slug),
+        "can_review_applications": auth.can_review_applications(user, slug),
+        "can_approve_safety": auth.can_approve_safety(user),
+        "can_approve_alumni": auth.can_approve_alumni(user),
+    }
+
+    club_specific: dict[str, Any] = {}
+    if slug == "saosc":
+        club_specific["fleet"] = [
+            dict(r) for r in conn.execute("SELECT * FROM saosc_fleet ORDER BY id").fetchall()
+        ]
+    elif slug == "lakshya":
+        club_specific["missions"] = [
+            dict(r) for r in conn.execute("SELECT * FROM lakshya_missions ORDER BY id").fetchall()
+        ]
+        club_specific["safety_clearances"] = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT sc.*, u.full_name AS approved_by_name
+                FROM lakshya_safety_clearances sc
+                LEFT JOIN users u ON u.id = sc.approved_by
+                ORDER BY CASE sc.status WHEN 'pending' THEN 1 ELSE 2 END, sc.created_at DESC
+                """
+            ).fetchall()
+        ]
+        club_specific["print_jobs"] = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM lakshya_print_jobs ORDER BY CASE status WHEN 'Printing' THEN 1 WHEN 'Queued' THEN 2 ELSE 3 END, id DESC"
+            ).fetchall()
+        ]
+    elif slug == "parallax":
+        club_specific["xr_bookings"] = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM parallax_xr_bookings WHERE status != 'Cancelled' ORDER BY booking_date ASC, time_slot ASC"
+            ).fetchall()
+        ]
+        club_specific["xr_assets"] = [
+            dict(r) for r in conn.execute("SELECT * FROM parallax_assets ORDER BY id").fetchall()
+        ]
+
+    return {
+        "club": club,
+        "members": members,
+        "alumni_mentors": alumni_mentors,
+        "posts": posts,
+        "inventory": inventory,
+        "alumni": alumni,
+        "permissions": permissions,
+        "club_specific": club_specific,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Digital Inventory & Sensor Logbook Engine
+# ---------------------------------------------------------------------------
+
+def get_inventory(
+    conn: sqlite3.Connection,
+    slug: str | None = None,
+    query: str | None = None,
+    category: str | None = None,
+) -> dict[str, Any]:
+    clauses = []
+    params: list[Any] = []
+    if slug and slug in VALID_CLUBS:
+        clauses.append("club_slug = ?")
+        params.append(slug)
+    if category and category != "all":
+        clauses.append("category = ?")
+        params.append(category)
+    if query:
+        q = f"%{query.strip()}%"
+        clauses.append("(asset_tag LIKE ? OR name LIKE ? OR specs LIKE ? OR bin_location LIKE ?)")
+        params.extend([q, q, q, q])
+
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    items = [
+        dict(r)
+        for r in conn.execute(f"SELECT * FROM inventory_items {where} ORDER BY club_slug, asset_tag", params).fetchall()
+    ]
+
+    tx_where = "WHERE t.club_slug = ?" if (slug and slug in VALID_CLUBS) else ""
+    tx_params = [slug] if (slug and slug in VALID_CLUBS) else []
+    tx_rows = conn.execute(
+        f"""
+        SELECT t.*, i.asset_tag, i.name AS item_name, i.unit, i.bin_location,
+               u1.full_name AS issued_by_name, u2.full_name AS returned_to_name
+        FROM inventory_transactions t
+        JOIN inventory_items i ON i.id = t.item_id
+        JOIN users u1 ON u1.id = t.issued_by
+        LEFT JOIN users u2 ON u2.id = t.returned_to
+        {tx_where}
+        ORDER BY CASE t.status WHEN 'issued' THEN 1 ELSE 2 END, t.issued_at DESC
+        LIMIT 80
+        """,
+        tx_params,
+    ).fetchall()
+    transactions = [_enrich_transaction(r) for r in tx_rows]
+
+    active_loans = [t for t in transactions if t["status"] == "issued"]
+    overdue_loans = [t for t in active_loans if t["is_overdue"]]
+    categories = sorted({i["category"] for i in items})
+
+    return {
+        "items": items,
+        "transactions": transactions,
+        "active_loans": active_loans,
+        "overdue_count": len(overdue_loans),
+        "categories": categories,
+    }
+
+
+def get_inventory_by_tag(conn: sqlite3.Connection, asset_tag: str) -> dict[str, Any]:
+    row = conn.execute(
+        "SELECT * FROM inventory_items WHERE UPPER(asset_tag) = ?",
+        (asset_tag.strip().upper(),),
+    ).fetchone()
+    if not row:
+        raise APIError(404, f"Asset tag '{asset_tag}' not found in lab inventory.")
+
+    history = [
+        _enrich_transaction(r)
+        for r in conn.execute(
+            """
+            SELECT t.*, i.asset_tag, i.name AS item_name, i.unit,
+                   u1.full_name AS issued_by_name, u2.full_name AS returned_to_name
+            FROM inventory_transactions t
+            JOIN inventory_items i ON i.id = t.item_id
+            JOIN users u1 ON u1.id = t.issued_by
+            LEFT JOIN users u2 ON u2.id = t.returned_to
+            WHERE t.item_id = ?
+            ORDER BY t.issued_at DESC
+            """,
+            (row["id"],),
+        ).fetchall()
+    ]
+    return {"item": dict(row), "history": history}
+
+
+def create_inventory_item(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    _require_fields(payload, ["club_slug", "asset_tag", "name", "category", "total_qty", "bin_location"])
+    slug = str(payload["club_slug"]).strip().lower()
+    if slug not in VALID_CLUBS:
+        raise APIError(400, "Invalid club.")
+    if not auth.can_manage_inventory(user, slug):
+        raise APIError(403, "Only authorized Lab Custodians, Club Leads, Faculty, or HOD can add inventory components.")
+
+    try:
+        total_qty = int(payload["total_qty"])
+        if total_qty < 1:
+            raise ValueError()
+    except ValueError:
+        raise APIError(400, "Total quantity must be a positive integer.")
+
+    item_type = str(payload.get("item_type", "returnable")).strip()
+    if item_type not in ("returnable", "consumable", "controlled", "xr_rig"):
+        item_type = "returnable"
+
+    asset_tag = str(payload["asset_tag"]).strip().upper()
+    existing = conn.execute("SELECT id FROM inventory_items WHERE UPPER(asset_tag) = ?", (asset_tag,)).fetchone()
+    if existing:
+        raise APIError(409, f"Asset tag {asset_tag} already exists.")
+
+    cur = conn.execute(
+        """
+        INSERT INTO inventory_items (
+            club_slug, asset_tag, name, category, item_type, total_qty, available_qty,
+            unit, bin_location, condition_status, specs, datasheet_url,
+            allow_non_member_borrow, requires_faculty_signoff, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Good', ?, ?, ?, ?, ?)
+        """,
+        (
+            slug,
+            asset_tag,
+            str(payload["name"]).strip(),
+            str(payload["category"]).strip(),
+            item_type,
+            total_qty,
+            total_qty,
+            str(payload.get("unit", "units")).strip() or "units",
+            str(payload["bin_location"]).strip(),
+            str(payload.get("specs", "")).strip(),
+            str(payload.get("datasheet_url", "")).strip(),
+            1 if payload.get("allow_non_member_borrow", True) else 0,
+            1 if (payload.get("requires_faculty_signoff") or item_type == "controlled") else 0,
+            now_ts(),
+        ),
+    )
+    conn.commit()
+    item = dict(conn.execute("SELECT * FROM inventory_items WHERE id = ?", (cur.lastrowid,)).fetchone())
+    return {"item": item, "message": f"Component {asset_tag} added to lab inventory."}
+
+
+def issue_inventory_item(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    _require_fields(payload, ["borrower_name", "borrower_usn", "purpose"])
+    if not payload.get("item_id") and not payload.get("asset_tag"):
+        raise APIError(400, "Provide item_id or asset_tag.")
+
+    if payload.get("item_id"):
+        item = conn.execute("SELECT * FROM inventory_items WHERE id = ?", (int(payload["item_id"]),)).fetchone()
+    else:
+        item = conn.execute(
+            "SELECT * FROM inventory_items WHERE UPPER(asset_tag) = ?",
+            (str(payload["asset_tag"]).strip().upper(),),
+        ).fetchone()
+
+    if not item:
+        raise APIError(404, "Inventory component not found.")
+
+    slug = item["club_slug"]
+    if not auth.can_manage_inventory(user, slug):
+        raise APIError(403, f"Only selected {slug.upper()} custodians, leads, faculty, or HOD may issue or deduct lab stock.")
+
+    if item["requires_faculty_signoff"] and not auth.is_faculty_or_hod(user):
+        raise APIError(403, "This controlled/high-risk item requires Faculty Coordinator or HOD sign-off to issue.")
+
+    try:
+        qty = int(payload.get("quantity", 1))
+        if qty < 1:
+            raise ValueError()
+    except ValueError:
+        raise APIError(400, "Quantity must be at least 1.")
+
+    if item["available_qty"] < qty:
+        raise APIError(400, f"Insufficient stock. Only {item['available_qty']} {item['unit']} available.")
+
+    borrower_usn = str(payload["borrower_usn"]).strip().upper()
+    borrower_name = str(payload["borrower_name"]).strip()
+    borrower_email = str(payload.get("borrower_email", "")).strip()
+
+    # Check if borrower is an active club member in DB
+    member_row = conn.execute(
+        """
+        SELECT cm.id FROM club_memberships cm
+        JOIN users u ON u.id = cm.user_id
+        WHERE UPPER(COALESCE(u.usn, '')) = ? AND cm.club_slug = ? AND cm.status = 'active'
+        """,
+        (borrower_usn, slug),
+    ).fetchone()
+    is_member = 1 if member_row else 0
+
+    if not is_member and not item["allow_non_member_borrow"] and not auth.is_faculty_or_hod(user):
+        raise APIError(
+            403,
+            f"Asset {item['asset_tag']} is restricted to selected {slug.upper()} members (or requires Faculty/HOD override).",
+        )
+
+    is_consumable = item["item_type"] in ("consumable", "controlled")
+    tx_type = "consume" if is_consumable else "issue"
+    tx_status = "consumed" if is_consumable else "issued"
+    due_date = None if is_consumable else str(payload.get("due_date", "")).strip()
+    if not is_consumable and not due_date:
+        raise APIError(400, "Expected return due_date is required for returnable hardware.")
+
+    now = now_ts()
+    cur = conn.execute(
+        """
+        INSERT INTO inventory_transactions (
+            item_id, club_slug, tx_type, borrower_name, borrower_usn, borrower_email,
+            is_club_member, quantity, purpose, issued_by, issued_at, due_date,
+            status, returned_at, returned_to, return_condition, notes
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            item["id"],
+            slug,
+            tx_type,
+            borrower_name,
+            borrower_usn,
+            borrower_email,
+            is_member,
+            qty,
+            str(payload["purpose"]).strip(),
+            user["id"],
+            now,
+            due_date,
+            tx_status,
+            now if is_consumable else None,
+            user["id"] if is_consumable else None,
+            "Consumed" if is_consumable else None,
+            str(payload.get("notes", "")).strip(),
+        ),
+    )
+    conn.execute(
+        "UPDATE inventory_items SET available_qty = available_qty - ?, updated_at = ? WHERE id = ?",
+        (qty, now, item["id"]),
+    )
+    conn.commit()
+
+    tx = _enrich_transaction(
+        conn.execute(
+            """
+            SELECT t.*, i.asset_tag, i.name AS item_name, i.unit,
+                   u1.full_name AS issued_by_name, u2.full_name AS returned_to_name
+            FROM inventory_transactions t
+            JOIN inventory_items i ON i.id = t.item_id
+            JOIN users u1 ON u1.id = t.issued_by
+            LEFT JOIN users u2 ON u2.id = t.returned_to
+            WHERE t.id = ?
+            """,
+            (cur.lastrowid,),
+        ).fetchone()
+    )
+    action_label = "deducted" if is_consumable else "issued"
+    return {"transaction": tx, "message": f"{qty} {item['unit']} of {item['asset_tag']} {action_label} to {borrower_name} ({borrower_usn})."}
+
+
+def return_inventory_item(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    _require_fields(payload, ["transaction_id", "return_condition"])
+    tx_id = int(payload["transaction_id"])
+    row = conn.execute("SELECT * FROM inventory_transactions WHERE id = ?", (tx_id,)).fetchone()
+    if not row:
+        raise APIError(404, "Logbook entry not found.")
+    if row["status"] != "issued":
+        raise APIError(400, "This logbook entry is already closed.")
+
+    slug = row["club_slug"]
+    if not auth.can_manage_inventory(user, slug):
+        raise APIError(403, f"Only selected {slug.upper()} custodians, leads, faculty, or HOD can log returns.")
+
+    condition = str(payload["return_condition"]).strip()
+    if condition not in ("Good", "Needs Calibration", "Damaged"):
+        raise APIError(400, "return_condition must be 'Good', 'Needs Calibration', or 'Damaged'.")
+
+    new_status = "damaged_return" if condition == "Damaged" else "returned"
+    note_addition = str(payload.get("notes", "")).strip()
+    combined_notes = f"{row['notes']} | Return: {note_addition}".strip(" |") if note_addition else row["notes"]
+    now = now_ts()
+
+    conn.execute(
+        """
+        UPDATE inventory_transactions
+        SET status = ?, returned_at = ?, returned_to = ?, return_condition = ?, notes = ?
+        WHERE id = ?
+        """,
+        (new_status, now, user["id"], condition, combined_notes, tx_id),
+    )
+
+    if condition == "Damaged":
+        # Flag item as Damaged (do not add broken hardware back to immediately usable stock)
+        conn.execute(
+            "UPDATE inventory_items SET condition_status = 'Damaged', updated_at = ? WHERE id = ?",
+            (now, row["item_id"]),
+        )
+    else:
+        item_cond = "Needs Calibration" if condition == "Needs Calibration" else "Good"
+        conn.execute(
+            """
+            UPDATE inventory_items
+            SET available_qty = MIN(total_qty, available_qty + ?),
+                condition_status = ?,
+                updated_at = ?
+            WHERE id = ?
+            """,
+            (row["quantity"], item_cond, now, row["item_id"]),
+        )
+    conn.commit()
+    return {"message": f"Return recorded ({condition}) and digital logbook closed."}
+
+
+# ---------------------------------------------------------------------------
+# Alumni Non-Monetary Contribution Portal (Workshops, Tech Talks, Mentorship)
+# ---------------------------------------------------------------------------
+
+def get_alumni_overview(conn: sqlite3.Connection, user: dict[str, Any] | None, club_slug: str | None = None) -> dict[str, Any]:
+    club_filter = "AND ac.club_slug = ?" if (club_slug in VALID_CLUBS) else ""
+    club_params = [club_slug] if (club_slug in VALID_CLUBS) else []
+
+    rows = conn.execute(
+        f"""
+        SELECT ac.*,
+               COALESCE(c.short_name, 'Department-Wide') AS club_short_name,
+               u.full_name AS approved_by_name,
+               (SELECT COUNT(*) FROM workshop_registrations wr WHERE wr.contribution_id = ac.id) AS registered_count
+        FROM alumni_contributions ac
+        LEFT JOIN clubs c ON c.slug = ac.club_slug
+        LEFT JOIN users u ON u.id = ac.approved_by
+        WHERE 1=1 {club_filter}
+        ORDER BY ac.proposed_date ASC, ac.created_at DESC
+        """,
+        club_params,
+    ).fetchall()
+
+    user_registered_ids: set[int] = set()
+    if user and user.get("usn"):
+        reg_rows = conn.execute(
+            "SELECT contribution_id FROM workshop_registrations WHERE UPPER(usn) = ?",
+            (user["usn"].upper(),),
+        ).fetchall()
+        user_registered_ids = {r["contribution_id"] for r in reg_rows}
+
+    upcoming = []
+    pending = []
+    completed = []
+    for r in rows:
+        item = dict(r)
+        item["is_registered"] = item["id"] in user_registered_ids
+        if item["status"] == "approved":
+            upcoming.append(item)
+        elif item["status"] == "completed":
+            completed.append(item)
+        elif item["status"] == "pending":
+            # Show pending to HOD, Faculty, or the alumnus who submitted it
+            if auth.can_approve_alumni(user) or (user and item.get("alumni_user_id") == user["id"]):
+                pending.append(item)
+
+    needs_filter = "WHERE en.club_slug = ?" if (club_slug in VALID_CLUBS) else ""
+    needs = [
+        dict(r)
+        for r in conn.execute(
+            f"""
+            SELECT en.*, c.short_name AS club_short_name, c.accent_color
+            FROM expertise_needs en
+            JOIN clubs c ON c.slug = en.club_slug
+            {needs_filter}
+            ORDER BY CASE en.status WHEN 'open' THEN 1 WHEN 'matched' THEN 2 ELSE 3 END, en.created_at DESC
+            """,
+            club_params,
+        ).fetchall()
+    ]
+
+    return {
+        "policy": {
+            "monetary_donations_allowed": False,
+            "charter": "Zero Financial Solicitation — SIT Aero clubs invite alumni solely for hands-on workshops, tech talks, project design reviews, competition jury panels, and industry problem statements.",
+            "contribution_types": list(VALID_CONTRIBUTION_TYPES),
+            "delivery_modes": list(VALID_DELIVERY_MODES),
+        },
+        "upcoming_sessions": upcoming,
+        "pending_proposals": pending,
+        "impact_wall": completed,
+        "expertise_needs": needs,
+    }
+
+
+def submit_alumni_contribution(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    _require_fields(
+        payload,
+        ["club_slug", "alumni_name", "alumni_email", "alumni_org", "contribution_type", "title", "abstract", "delivery_mode", "proposed_date"],
+    )
+    if not payload.get("non_monetary_confirmed"):
+        raise APIError(
+            400,
+            "Please confirm that this contribution is strictly knowledge/workshop/mentorship-based (no monetary contribution).",
+        )
+
+    club_slug = str(payload["club_slug"]).strip().lower()
+    if club_slug not in (*VALID_CLUBS, "all"):
+        raise APIError(400, "Target club must be saosc, lakshya, parallax, or all.")
+
+    ctype = str(payload["contribution_type"]).strip()
+    if ctype not in VALID_CONTRIBUTION_TYPES:
+        raise APIError(400, f"Invalid contribution_type. Choose from: {', '.join(VALID_CONTRIBUTION_TYPES)}")
+
+    mode = str(payload["delivery_mode"]).strip()
+    if mode not in VALID_DELIVERY_MODES:
+        raise APIError(400, f"Invalid delivery_mode. Choose from: {', '.join(VALID_DELIVERY_MODES)}")
+
+    batch = payload.get("alumni_batch")
+    batch_int = int(batch) if batch not in (None, "") else (user.get("batch_year") if user else None)
+    max_seats = int(payload.get("max_seats") or 40)
+
+    cur = conn.execute(
+        """
+        INSERT INTO alumni_contributions (
+            club_slug, alumni_user_id, alumni_name, alumni_email, alumni_batch, alumni_org,
+            contribution_type, title, abstract, delivery_mode, proposed_date, duration_hours,
+            prerequisites, max_seats, status, non_monetary_confirmed, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 1, ?)
+        """,
+        (
+            club_slug,
+            user["id"] if user else None,
+            str(payload["alumni_name"]).strip(),
+            str(payload["alumni_email"]).strip().lower(),
+            batch_int,
+            str(payload["alumni_org"]).strip(),
+            ctype,
+            str(payload["title"]).strip(),
+            str(payload["abstract"]).strip(),
+            mode,
+            str(payload["proposed_date"]).strip(),
+            str(payload.get("duration_hours", "2 Hours")).strip() or "2 Hours",
+            str(payload.get("prerequisites", "Open to selected club members and Aero students")).strip(),
+            max(5, min(max_seats, 300)),
+            now_ts(),
+        ),
+    )
+    conn.commit()
+    return {
+        "id": cur.lastrowid,
+        "message": "Thank you! Your non-monetary workshop/tech talk proposal has been sent to the HOD & Faculty Coordinator for scheduling.",
+    }
+
+
+def review_alumni_contribution(
+    conn: sqlite3.Connection,
+    user: dict[str, Any] | None,
+    contribution_id: int,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    if not auth.can_approve_alumni(user):
+        raise APIError(403, "Only HOD or Faculty Coordinators can approve or update alumni sessions.")
+
+    decision = str(payload.get("status", "")).strip().lower()
+    if decision not in ("approved", "completed", "declined"):
+        raise APIError(400, "Status must be approved, completed, or declined.")
+
+    row = conn.execute("SELECT id FROM alumni_contributions WHERE id = ?", (contribution_id,)).fetchone()
+    if not row:
+        raise APIError(404, "Alumni contribution proposal not found.")
+
+    conn.execute(
+        """
+        UPDATE alumni_contributions
+        SET status = ?, approved_by = ?, review_note = ?,
+            impact_summary = CASE WHEN ? != '' THEN ? ELSE impact_summary END
+        WHERE id = ?
+        """,
+        (
+            decision,
+            user["id"],
+            str(payload.get("review_note", "")).strip(),
+            str(payload.get("impact_summary", "")).strip(),
+            str(payload.get("impact_summary", "")).strip(),
+            contribution_id,
+        ),
+    )
+    conn.commit()
+    return {"message": f"Alumni session marked as {decision}."}
+
+
+def register_for_workshop(
+    conn: sqlite3.Connection,
+    user: dict[str, Any] | None,
+    contribution_id: int,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    session = conn.execute(
+        "SELECT * FROM alumni_contributions WHERE id = ? AND status = 'approved'",
+        (contribution_id,),
+    ).fetchone()
+    if not session:
+        raise APIError(404, "Approved alumni session not found.")
+
+    student_name = str(payload.get("student_name") or (user["full_name"] if user else "")).strip()
+    usn = str(payload.get("usn") or (user.get("usn") if user else "")).strip().upper()
+    email = str(payload.get("email") or (user["email"] if user else "")).strip().lower()
+    if not student_name or not usn or not email:
+        raise APIError(400, "Student name, USN, and email are required to RSVP.")
+
+    current_count = conn.execute(
+        "SELECT COUNT(*) AS cnt FROM workshop_registrations WHERE contribution_id = ?",
+        (contribution_id,),
+    ).fetchone()["cnt"]
+    if current_count >= session["max_seats"]:
+        raise APIError(400, "This session has reached maximum seat capacity.")
+
+    try:
+        conn.execute(
+            """
+            INSERT INTO workshop_registrations (contribution_id, student_name, usn, email, registered_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (contribution_id, student_name, usn, email, now_ts()),
+        )
+        conn.commit()
+    except sqlite3.IntegrityError:
+        raise APIError(409, f"USN {usn} is already registered for this session.")
+
+    return {"message": f"Seat confirmed for '{session['title']}' ({student_name} · {usn})."}
+
+
+def create_expertise_need(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    _require_fields(payload, ["club_slug", "title", "contribution_type", "description", "target_timeframe"])
+    slug = str(payload["club_slug"]).strip().lower()
+    if slug not in VALID_CLUBS:
+        raise APIError(400, "Invalid club.")
+    if not auth.can_manage_inventory(user, slug):
+        raise APIError(403, "Only Club Leads, Custodians, Faculty Coordinators, or HOD can post Expertise Needs.")
+
+    cur = conn.execute(
+        """
+        INSERT INTO expertise_needs (club_slug, title, contribution_type, description, target_timeframe, status, posted_by, created_at)
+        VALUES (?, ?, ?, ?, ?, 'open', ?, ?)
+        """,
+        (
+            slug,
+            str(payload["title"]).strip(),
+            str(payload["contribution_type"]).strip(),
+            str(payload["description"]).strip(),
+            str(payload["target_timeframe"]).strip(),
+            user["id"],
+            now_ts(),
+        ),
+    )
+    conn.commit()
+    return {"id": cur.lastrowid, "message": "Non-monetary expertise need published on the Alumni Board."}
+
+
+def volunteer_for_need(conn: sqlite3.Connection, user: dict[str, Any] | None, need_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    need = conn.execute("SELECT * FROM expertise_needs WHERE id = ?", (need_id,)).fetchone()
+    if not need:
+        raise APIError(404, "Expertise need not found.")
+    if need["status"] != "open":
+        raise APIError(400, "This expertise need has already been matched.")
+
+    _require_fields(payload, ["alumni_name", "alumni_email", "alumni_org", "proposed_date", "delivery_mode"])
+    if not payload.get("non_monetary_confirmed"):
+        raise APIError(400, "Please confirm this is a non-monetary knowledge contribution.")
+
+    alumni_name = str(payload["alumni_name"]).strip()
+    batch = payload.get("alumni_batch")
+    label = f"{alumni_name} (Batch {batch})" if batch else alumni_name
+
+    # Mark need as matched AND create a linked pending alumni workshop/tech talk proposal
+    conn.execute(
+        "UPDATE expertise_needs SET status = 'matched', matched_alumni_name = ? WHERE id = ?",
+        (label, need_id),
+    )
+    conn.execute(
+        """
+        INSERT INTO alumni_contributions (
+            club_slug, alumni_user_id, alumni_name, alumni_email, alumni_batch, alumni_org,
+            contribution_type, title, abstract, delivery_mode, proposed_date, duration_hours,
+            prerequisites, max_seats, status, non_monetary_confirmed, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 45, 'pending', 1, ?)
+        """,
+        (
+            need["club_slug"],
+            user["id"] if user else None,
+            alumni_name,
+            str(payload["alumni_email"]).strip().lower(),
+            int(batch) if batch not in (None, "") else None,
+            str(payload["alumni_org"]).strip(),
+            need["contribution_type"] if need["contribution_type"] in VALID_CONTRIBUTION_TYPES else "Hands-On Workshop",
+            need["title"],
+            f"Volunteered for lab need: {need['description']}\n\nAlumni note: {str(payload.get('note', '')).strip()}",
+            str(payload["delivery_mode"]).strip(),
+            str(payload["proposed_date"]).strip(),
+            str(payload.get("duration_hours", "2 Hours")).strip() or "2 Hours",
+            "Open to requesting club members & Aero students",
+            now_ts(),
+        ),
+    )
+    conn.commit()
+    return {"message": f"Thank you, {alumni_name}! You've been matched to this need and a session proposal has been sent to the HOD for scheduling."}
+
+
+# ---------------------------------------------------------------------------
+# Lab Progress Posts & Club-Specific Engineering Workflows
+# ---------------------------------------------------------------------------
+
+def create_progress_post(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    _require_fields(payload, ["club_slug", "title", "category", "summary"])
+    slug = str(payload["club_slug"]).strip().lower()
+    if slug not in VALID_CLUBS:
+        raise APIError(400, "Invalid club.")
+    if not auth.is_club_member(user, slug):
+        raise APIError(403, f"Only selected {slug.upper()} members, faculty, or HOD can publish lab progress updates.")
+
+    cur = conn.execute(
+        """
+        INSERT INTO lab_progress_posts (club_slug, title, category, summary, metrics_badge, author_id, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            slug,
+            str(payload["title"]).strip(),
+            str(payload["category"]).strip(),
+            str(payload["summary"]).strip(),
+            str(payload.get("metrics_badge", "")).strip(),
+            user["id"],
+            now_ts(),
+        ),
+    )
+    conn.commit()
+    return {"id": cur.lastrowid, "message": "Lab progress milestone published to the club subdomain and unified SIT Aero hub."}
+
+
+def add_saosc_fleet_entry(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    if not auth.is_club_member(user, "saosc"):
+        raise APIError(403, "Only selected SAOSC members can log fleet updates.")
+    _require_fields(payload, ["callsign", "aircraft_name", "platform_type", "flight_stack"])
+    callsign = str(payload["callsign"]).strip().upper()
+    existing = conn.execute("SELECT id FROM saosc_fleet WHERE UPPER(callsign) = ?", (callsign,)).fetchone()
+    if existing:
+        conn.execute(
+            """
+            UPDATE saosc_fleet
+            SET status = ?, battery_cycles = ?, last_flight_note = ?, competition_target = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (
+                str(payload.get("status", "Flight Ready")).strip(),
+                int(payload.get("battery_cycles", 0)),
+                str(payload.get("last_flight_note", "")).strip(),
+                str(payload.get("competition_target", "")).strip(),
+                now_ts(),
+                existing["id"],
+            ),
+        )
+        conn.commit()
+        return {"message": f"Flight log updated for {callsign}."}
+
+    conn.execute(
+        """
+        INSERT INTO saosc_fleet (callsign, aircraft_name, platform_type, flight_stack, status, battery_cycles, last_flight_note, competition_target, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            callsign,
+            str(payload["aircraft_name"]).strip(),
+            str(payload["platform_type"]).strip(),
+            str(payload["flight_stack"]).strip(),
+            str(payload.get("status", "Flight Ready")).strip(),
+            int(payload.get("battery_cycles", 0)),
+            str(payload.get("last_flight_note", "")).strip(),
+            str(payload.get("competition_target", "")).strip(),
+            now_ts(),
+        ),
+    )
+    conn.commit()
+    return {"message": f"Aircraft {callsign} added to SAOSC fleet tracker."}
+
+
+def submit_lakshya_safety(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    if not auth.is_club_member(user, "lakshya"):
+        raise APIError(403, "Only selected Lakshya members can submit propulsion/static-fire safety checklists.")
+    _require_fields(payload, ["mission_code", "activity_title", "propellant_class", "checklist_summary"])
+    cur = conn.execute(
+        """
+        INSERT INTO lakshya_safety_clearances (mission_code, activity_title, propellant_class, submitted_by_name, submitted_by_usn, checklist_summary, status, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)
+        """,
+        (
+            str(payload["mission_code"]).strip().upper(),
+            str(payload["activity_title"]).strip(),
+            str(payload["propellant_class"]).strip(),
+            user["full_name"],
+            user.get("usn") or "LAK-MEM",
+            str(payload["checklist_summary"]).strip(),
+            now_ts(),
+        ),
+    )
+    conn.commit()
+    return {"id": cur.lastrowid, "message": "Safety clearance submitted to Faculty Coordinator & HOD for sign-off."}
+
+
+def review_lakshya_safety(conn: sqlite3.Connection, user: dict[str, Any] | None, clearance_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    if not auth.can_approve_safety(user):
+        raise APIError(403, "Only Faculty Coordinator or HOD can sign off Lakshya propulsion safety clearances.")
+    decision = str(payload.get("status", "")).strip().lower()
+    if decision not in ("approved", "flagged"):
+        raise APIError(400, "Decision must be approved or flagged.")
+    conn.execute(
+        "UPDATE lakshya_safety_clearances SET status = ?, approved_by = ?, decision_note = ? WHERE id = ?",
+        (decision, user["id"], str(payload.get("decision_note", "")).strip(), clearance_id),
+    )
+    conn.commit()
+    return {"message": f"Safety clearance #{clearance_id} marked {decision}."}
+
+
+def submit_lakshya_print_job(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    if not auth.is_club_member(user, "lakshya"):
+        raise APIError(403, "Only selected Lakshya members can queue 3D print jobs.")
+    _require_fields(payload, ["part_name", "mission_code", "material", "estimated_grams"])
+    cur = conn.execute(
+        """
+        INSERT INTO lakshya_print_jobs (part_name, mission_code, material, estimated_grams, requester_name, requester_usn, status, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, 'Queued', ?)
+        """,
+        (
+            str(payload["part_name"]).strip(),
+            str(payload["mission_code"]).strip().upper(),
+            str(payload["material"]).strip(),
+            int(payload["estimated_grams"]),
+            user["full_name"],
+            user.get("usn") or "LAK-MEM",
+            now_ts(),
+        ),
+    )
+    conn.commit()
+    return {"id": cur.lastrowid, "message": "3D print job added to Lakshya fabrication queue."}
+
+
+def update_lakshya_print_job(conn: sqlite3.Connection, user: dict[str, Any] | None, job_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    if not auth.can_manage_inventory(user, "lakshya"):
+        raise APIError(403, "Only Lakshya leads/custodians, faculty, or HOD can update print queue status.")
+    status = str(payload.get("status", "")).strip()
+    if status not in ("Queued", "Printing", "Completed"):
+        raise APIError(400, "Invalid print job status.")
+    conn.execute("UPDATE lakshya_print_jobs SET status = ? WHERE id = ?", (status, job_id))
+    conn.commit()
+    return {"message": f"Print job updated to {status}."}
+
+
+def create_parallax_booking(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    if not auth.is_club_member(user, "parallax"):
+        raise APIError(403, "Only selected Aero Parallax members, faculty, or HOD may book XR headsets & GPU workstations.")
+    _require_fields(payload, ["asset_tag", "booking_date", "time_slot", "project_purpose"])
+
+    asset_tag = str(payload["asset_tag"]).strip().upper()
+    item = conn.execute(
+        "SELECT name FROM inventory_items WHERE UPPER(asset_tag) = ? AND club_slug = 'parallax'",
+        (asset_tag,),
+    ).fetchone()
+    if not item:
+        raise APIError(404, f"Aero Parallax rig {asset_tag} not found.")
+
+    try:
+        cur = conn.execute(
+            """
+            INSERT INTO parallax_xr_bookings (rig_name, asset_tag, booking_date, time_slot, student_name, usn, project_purpose, status, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'Confirmed', ?)
+            """,
+            (
+                item["name"],
+                asset_tag,
+                str(payload["booking_date"]).strip(),
+                str(payload["time_slot"]).strip(),
+                user["full_name"],
+                user.get("usn") or "PAR-MEM",
+                str(payload["project_purpose"]).strip(),
+                now_ts(),
+            ),
+        )
+        conn.commit()
+    except sqlite3.IntegrityError:
+        raise APIError(409, "That XR rig is already booked for the selected date and time slot.")
+
+    return {"id": cur.lastrowid, "message": f"Booked {item['name']} for {payload['booking_date']} ({payload['time_slot']})."}
+
+
+# ---------------------------------------------------------------------------
+# Selective Membership Applications, Governance & Annual Handover
+# ---------------------------------------------------------------------------
+
+def submit_application(conn: sqlite3.Connection, payload: dict[str, Any]) -> dict[str, Any]:
+    _require_fields(payload, ["club_slug", "applicant_name", "usn", "email", "semester", "skills", "statement"])
+    slug = str(payload["club_slug"]).strip().lower()
+    if slug not in VALID_CLUBS:
+        raise APIError(400, "Invalid target club.")
+
+    club = conn.execute("SELECT recruitment_open, short_name FROM clubs WHERE slug = ?", (slug,)).fetchone()
+    if not club or not club["recruitment_open"]:
+        raise APIError(400, f"Selective induction for {slug.upper()} is currently closed.")
+
+    cur = conn.execute(
+        """
+        INSERT INTO membership_applications (club_slug, applicant_name, usn, email, semester, skills, statement, status, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+        """,
+        (
+            slug,
+            str(payload["applicant_name"]).strip(),
+            str(payload["usn"]).strip().upper(),
+            str(payload["email"]).strip().lower(),
+            str(payload["semester"]).strip(),
+            str(payload["skills"]).strip(),
+            str(payload["statement"]).strip(),
+            now_ts(),
+        ),
+    )
+    conn.commit()
+    return {
+        "id": cur.lastrowid,
+        "message": f"Application submitted to {club['short_name']}. Only selected candidates approved by the Club Lead & Faculty Coordinator are inducted.",
+    }
+
+
+def get_governance_dashboard(conn: sqlite3.Connection, user: dict[str, Any] | None) -> dict[str, Any]:
+    if not auth.can_manage_any_club(user):
+        raise APIError(403, "Governance dashboard is restricted to HOD, Faculty Coordinators, and Club Leads.")
+
+    # Scope visible clubs for non-HOD/non-faculty leads
+    if auth.is_faculty_or_hod(user):
+        visible_clubs = list(VALID_CLUBS)
+    else:
+        visible_clubs = [
+            m["club_slug"]
+            for m in user.get("memberships", [])
+            if m["status"] == "active" and m["club_role"] in ("club_lead", "custodian")
+        ]
+
+    placeholders = ",".join("?" for _ in visible_clubs)
+
+    applications = [
+        dict(r)
+        for r in conn.execute(
+            f"""
+            SELECT a.*, c.short_name AS club_short_name
+            FROM membership_applications a
+            JOIN clubs c ON c.slug = a.club_slug
+            WHERE a.club_slug IN ({placeholders})
+            ORDER BY CASE a.status WHEN 'pending' THEN 1 ELSE 2 END, a.created_at DESC
+            """,
+            visible_clubs,
+        ).fetchall()
+    ]
+
+    all_active_tx = [
+        _enrich_transaction(r)
+        for r in conn.execute(
+            f"""
+            SELECT t.*, i.asset_tag, i.name AS item_name, i.unit, c.short_name AS club_short_name,
+                   u.full_name AS issued_by_name
+            FROM inventory_transactions t
+            JOIN inventory_items i ON i.id = t.item_id
+            JOIN clubs c ON c.slug = t.club_slug
+            JOIN users u ON u.id = t.issued_by
+            WHERE t.club_slug IN ({placeholders}) AND t.status IN ('issued', 'damaged_return')
+            ORDER BY t.due_date ASC
+            """,
+            visible_clubs,
+        ).fetchall()
+    ]
+    escalations = [t for t in all_active_tx if t["is_overdue"] or t["status"] == "damaged_return"]
+
+    pending_alumni = []
+    if auth.can_approve_alumni(user):
+        pending_alumni = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT ac.*, COALESCE(c.short_name, 'Department-Wide') AS club_short_name
+                FROM alumni_contributions ac
+                LEFT JOIN clubs c ON c.slug = ac.club_slug
+                WHERE ac.status = 'pending'
+                ORDER BY ac.created_at DESC
+                """
+            ).fetchall()
+        ]
+
+    pending_safety = []
+    if auth.can_approve_safety(user):
+        pending_safety = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM lakshya_safety_clearances WHERE status = 'pending' ORDER BY created_at DESC"
+            ).fetchall()
+        ]
+
+    roster = [
+        dict(r)
+        for r in conn.execute(
+            f"""
+            SELECT cm.id AS membership_id, cm.club_slug, cm.club_role, cm.status, cm.joined_at,
+                   c.short_name AS club_short_name,
+                   u.id AS user_id, u.full_name, u.usn, u.email, u.batch_year, u.global_role
+            FROM club_memberships cm
+            JOIN clubs c ON c.slug = cm.club_slug
+            JOIN users u ON u.id = cm.user_id
+            WHERE cm.club_slug IN ({placeholders}) AND cm.status = 'active'
+            ORDER BY cm.club_slug, CASE cm.club_role WHEN 'faculty_coordinator' THEN 1 WHEN 'club_lead' THEN 2 WHEN 'custodian' THEN 3 ELSE 4 END
+            """,
+            visible_clubs,
+        ).fetchall()
+    ]
+
+    graduating_batches = [
+        dict(r)
+        for r in conn.execute(
+            """
+            SELECT u.batch_year, COUNT(DISTINCT u.id) AS active_student_count
+            FROM users u
+            JOIN club_memberships cm ON cm.user_id = u.id AND cm.status = 'active'
+            WHERE u.global_role = 'student' AND u.batch_year IS NOT NULL
+            GROUP BY u.batch_year
+            ORDER BY u.batch_year ASC
+            """
+        ).fetchall()
+    ]
+
+    return {
+        "visible_clubs": visible_clubs,
+        "applications": applications,
+        "escalations": escalations,
+        "pending_alumni": pending_alumni,
+        "pending_safety": pending_safety,
+        "roster": roster,
+        "graduating_batches": graduating_batches,
+        "is_hod": auth.is_hod(user),
+    }
+
+
+def review_application(conn: sqlite3.Connection, user: dict[str, Any] | None, app_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    app_row = conn.execute("SELECT * FROM membership_applications WHERE id = ?", (app_id,)).fetchone()
+    if not app_row:
+        raise APIError(404, "Application not found.")
+    if not auth.can_review_applications(user, app_row["club_slug"]):
+        raise APIError(403, "Only the HOD, Club Faculty Coordinator, or Club Lead can review applications.")
+
+    decision = str(payload.get("status", "")).strip().lower()
+    if decision not in ("approved", "rejected"):
+        raise APIError(400, "Decision must be approved or rejected.")
+
+    conn.execute(
+        "UPDATE membership_applications SET status = ?, reviewed_by = ?, review_note = ? WHERE id = ?",
+        (decision, user["id"], str(payload.get("review_note", "")).strip(), app_id),
+    )
+
+    if decision == "approved":
+        # Find or create student account and grant curated membership in that club
+        existing_user = conn.execute(
+            "SELECT id FROM users WHERE LOWER(email) = ? OR UPPER(COALESCE(usn, '')) = ?",
+            (app_row["email"].lower(), app_row["usn"].upper()),
+        ).fetchone()
+        if existing_user:
+            target_uid = existing_user["id"]
+        else:
+            cur = conn.execute(
+                """
+                INSERT INTO users (email, usn, full_name, password_hash, global_role, batch_year, department, company_or_title, is_active, created_at)
+                VALUES (?, ?, ?, ?, 'student', 2028, 'Aeronautical Engineering', ?, 1, ?)
+                """,
+                (
+                    app_row["email"].lower(),
+                    app_row["usn"].upper(),
+                    app_row["applicant_name"],
+                    hash_password("sitaero2026"),
+                    f"{app_row['semester']} Aero Student",
+                    now_ts(),
+                ),
+            )
+            target_uid = cur.lastrowid
+
+        conn.execute(
+            """
+            INSERT INTO club_memberships (user_id, club_slug, club_role, status, joined_at)
+            VALUES (?, ?, 'member', 'active', ?)
+            ON CONFLICT(user_id, club_slug) DO UPDATE SET status = 'active', club_role = 'member'
+            """,
+            (target_uid, app_row["club_slug"], now_ts()),
+        )
+
+    conn.commit()
+    return {"message": f"Application for {app_row['applicant_name']} ({app_row['usn']}) {decision}."}
+
+
+def update_member_role(conn: sqlite3.Connection, user: dict[str, Any] | None, membership_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    if not auth.is_faculty_or_hod(user):
+        raise APIError(403, "Only HOD or Faculty Coordinators may promote, demote, or revoke club roles.")
+
+    row = conn.execute("SELECT * FROM club_memberships WHERE id = ?", (membership_id,)).fetchone()
+    if not row:
+        raise APIError(404, "Membership record not found.")
+
+    if payload.get("revoke"):
+        conn.execute("UPDATE club_memberships SET status = 'revoked' WHERE id = ?", (membership_id,))
+        conn.commit()
+        return {"message": "Member access revoked cleanly."}
+
+    new_role = str(payload.get("club_role", "")).strip()
+    if new_role not in ("club_lead", "custodian", "member", "faculty_coordinator"):
+        raise APIError(400, "Invalid club role.")
+
+    conn.execute("UPDATE club_memberships SET club_role = ? WHERE id = ?", (new_role, membership_id))
+    conn.commit()
+    return {"message": f"Club role updated to {new_role}."}
+
+
+def execute_batch_handover(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    if not auth.is_hod(user):
+        raise APIError(403, "Only the HOD (Super Admin) can execute an Annual Batch Graduation Handover.")
+    _require_fields(payload, ["batch_year"])
+    batch_year = int(payload["batch_year"])
+
+    graduating = conn.execute(
+        "SELECT id, full_name, usn FROM users WHERE global_role = 'student' AND batch_year = ? AND is_active = 1",
+        (batch_year,),
+    ).fetchall()
+    if not graduating:
+        raise APIError(404, f"No active student accounts found for graduating batch {batch_year}.")
+
+    uids = [r["id"] for r in graduating]
+    placeholders = ",".join("?" for _ in uids)
+
+    # Check if any graduating student still holds unreturned equipment
+    open_loans = conn.execute(
+        f"""
+        SELECT borrower_name, borrower_usn, COUNT(*) AS cnt
+        FROM inventory_transactions
+        WHERE status = 'issued' AND UPPER(borrower_usn) IN (
+            SELECT UPPER(COALESCE(usn, '')) FROM users WHERE id IN ({placeholders})
+        )
+        GROUP BY borrower_usn
+        """,
+        uids,
+    ).fetchall()
+    if open_loans and not payload.get("force"):
+        names = ", ".join(f"{r['borrower_name']} ({r['borrower_usn']}: {r['cnt']} items)" for r in open_loans)
+        raise APIError(
+            409,
+            f"Cannot complete handover cleanly — unreturned lab hardware held by: {names}. Clear No-Dues first or confirm force handover.",
+        )
+
+    # Transition students -> verified alumni & convert active memberships -> alumni_mentor (graduated)
+    conn.execute(
+        f"UPDATE users SET global_role = 'alumni', company_or_title = 'SIT Aero Graduate — Batch of ' || ? WHERE id IN ({placeholders})",
+        [batch_year, *uids],
+    )
+    conn.execute(
+        f"UPDATE club_memberships SET club_role = 'alumni_mentor', status = 'graduated' WHERE user_id IN ({placeholders}) AND status = 'active'",
+        uids,
+    )
+    conn.commit()
+    return {
+        "transitioned_count": len(uids),
+        "students": [dict(r) for r in graduating],
+        "message": f"Batch {batch_year} handover complete: {len(uids)} student(s) had lab custodian access revoked and transitioned to Verified Alumni Mentors.",
+    }
+
+
+# ---------------------------------------------------------------------------
+# Reports: Semester-End Lab Clearance (No-Dues) & Annual NAAC/NBA Summary
+# ---------------------------------------------------------------------------
+
+def get_no_dues_report(conn: sqlite3.Connection, usn_filter: str | None = None) -> dict[str, Any]:
+    rows = conn.execute(
+        """
+        SELECT u.full_name, u.usn, u.email, u.batch_year, u.global_role
+        FROM users u
+        WHERE u.global_role = 'student' AND u.usn IS NOT NULL
+        UNION
+        SELECT DISTINCT t.borrower_name AS full_name, t.borrower_usn AS usn, t.borrower_email AS email, NULL AS batch_year, 'student' AS global_role
+        FROM inventory_transactions t
+        WHERE t.borrower_usn NOT IN (SELECT COALESCE(usn, '') FROM users)
+        ORDER BY usn
+        """
+    ).fetchall()
+
+    records = []
+    seen_usns: set[str] = set()
+    for r in rows:
+        usn = (r["usn"] or "").upper()
+        if not usn or usn in seen_usns:
+            continue
+        if usn_filter and usn_filter.strip().upper() not in usn and usn_filter.strip().lower() not in r["full_name"].lower():
+            continue
+        seen_usns.add(usn)
+
+        open_tx = [
+            _enrich_transaction(t)
+            for t in conn.execute(
+                """
+                SELECT t.*, i.asset_tag, i.name AS item_name, c.short_name AS club_short_name
+                FROM inventory_transactions t
+                JOIN inventory_items i ON i.id = t.item_id
+                JOIN clubs c ON c.slug = t.club_slug
+                WHERE UPPER(t.borrower_usn) = ? AND t.status IN ('issued', 'damaged_return')
+                """,
+                (usn,),
+            ).fetchall()
+        ]
+        overdue_cnt = sum(1 for t in open_tx if t["is_overdue"])
+        damaged_cnt = sum(1 for t in open_tx if t["status"] == "damaged_return")
+
+        if not open_tx:
+            clearance_status = "CLEARED"
+        elif damaged_cnt > 0:
+            clearance_status = "HOLD — DAMAGED ITEM"
+        elif overdue_cnt > 0:
+            clearance_status = "HOLD — OVERDUE"
+        else:
+            clearance_status = "PENDING RETURN"
+
+        records.append(
+            {
+                "usn": usn,
+                "student_name": r["full_name"],
+                "batch_year": r["batch_year"],
+                "open_items_count": len(open_tx),
+                "overdue_count": overdue_cnt,
+                "clearance_status": clearance_status,
+                "pending_items": [
+                    f"{t['asset_tag']} ({t['item_name']} ×{t['quantity']}, due {t['due_date'] or 'N/A'})"
+                    for t in open_tx
+                ],
+            }
+        )
+
+    return {
+        "generated_at": now_ts(),
+        "department": "Department of Aeronautical Engineering, Srinivas Institute of Technology",
+        "records": records,
+    }
+
+
+def no_dues_csv(report: dict[str, Any]) -> str:
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["USN", "Student Name", "Batch", "Open Items", "Overdue Items", "Lab Clearance Status", "Pending Hardware"])
+    for r in report["records"]:
+        writer.writerow(
+            [
+                r["usn"],
+                r["student_name"],
+                r["batch_year"] or "",
+                r["open_items_count"],
+                r["overdue_count"],
+                r["clearance_status"],
+                "; ".join(r["pending_items"]),
+            ]
+        )
+    return buf.getvalue()
+
+
+def get_annual_report(conn: sqlite3.Connection) -> dict[str, Any]:
+    clubs_summary = []
+    for c in conn.execute("SELECT * FROM clubs ORDER BY slug").fetchall():
+        slug = c["slug"]
+        clubs_summary.append(
+            {
+                "slug": slug,
+                "name": c["name"],
+                "short_name": c["short_name"],
+                "subdomain": c["subdomain"],
+                "selected_members": conn.execute(
+                    "SELECT COUNT(*) AS cnt FROM club_memberships WHERE club_slug = ? AND status = 'active'",
+                    (slug,),
+                ).fetchone()["cnt"],
+                "inventory_skus": conn.execute(
+                    "SELECT COUNT(*) AS cnt FROM inventory_items WHERE club_slug = ?",
+                    (slug,),
+                ).fetchone()["cnt"],
+                "total_transactions": conn.execute(
+                    "SELECT COUNT(*) AS cnt FROM inventory_transactions WHERE club_slug = ?",
+                    (slug,),
+                ).fetchone()["cnt"],
+                "milestones_published": conn.execute(
+                    "SELECT COUNT(*) AS cnt FROM lab_progress_posts WHERE club_slug = ?",
+                    (slug,),
+                ).fetchone()["cnt"],
+                "alumni_sessions": conn.execute(
+                    "SELECT COUNT(*) AS cnt FROM alumni_contributions WHERE club_slug = ? AND status IN ('approved', 'completed')",
+                    (slug,),
+                ).fetchone()["cnt"],
+            }
+        )
+
+    alumni_sessions = [
+        dict(r)
+        for r in conn.execute(
+            """
+            SELECT title, alumni_name, alumni_batch, alumni_org, contribution_type, delivery_mode, proposed_date, status, impact_summary
+            FROM alumni_contributions
+            WHERE status IN ('approved', 'completed')
+            ORDER BY proposed_date DESC
+            """
+        ).fetchall()
+    ]
+
+    return {
+        "generated_at": now_ts(),
+        "institution": "Srinivas Institute of Technology, Mangaluru",
+        "department": "Department of Aeronautical Engineering",
+        "hod": "Dr. Praveen Shenai",
+        "non_monetary_note": "All alumni engagements recorded below are strictly non-monetary (workshops, tech talks, design reviews, and mentorship).",
+        "clubs": clubs_summary,
+        "alumni_sessions": alumni_sessions,
+    }

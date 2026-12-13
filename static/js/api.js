@@ -1,0 +1,68 @@
+/**
+ * Frontend REST API Client for SIT Aero Unified Platform.
+ */
+(function (global) {
+  "use strict";
+
+  async function request(method, url, body) {
+    const opts = {
+      method,
+      headers: { Accept: "application/json" },
+      credentials: "same-origin",
+    };
+    if (body !== undefined) {
+      opts.headers["Content-Type"] = "application/json";
+      opts.body = JSON.stringify(body);
+    }
+    const res = await fetch(url, opts);
+    let data = {};
+    try {
+      data = await res.json();
+    } catch (_) {
+      data = {};
+    }
+    if (!res.ok) {
+      throw new Error(data.error || `Request failed (${res.status})`);
+    }
+    return data;
+  }
+
+  global.SITAeroAPI = {
+    bootstrap: (club) => request("GET", club ? `/api/bootstrap?club=${encodeURIComponent(club)}` : "/api/bootstrap"),
+    hubOverview: () => request("GET", "/api/hub/overview"),
+    clubDetail: (slug) => request("GET", `/api/clubs/${encodeURIComponent(slug)}`),
+    inventoryByTag: (tag) => request("GET", `/api/inventory/by-tag/${encodeURIComponent(tag)}`),
+    alumniOverview: (club) => request("GET", club ? `/api/alumni/overview?club=${encodeURIComponent(club)}` : "/api/alumni/overview"),
+    governanceDashboard: () => request("GET", "/api/governance/dashboard"),
+    noDuesReport: (usn) => request("GET", usn ? `/api/reports/no-dues?usn=${encodeURIComponent(usn)}` : "/api/reports/no-dues"),
+    annualReport: () => request("GET", "/api/reports/annual"),
+
+    login: (payload) => request("POST", "/api/auth/login", payload),
+    demoLogin: (email) => request("POST", "/api/auth/demo-login", { email }),
+    registerAlumni: (payload) => request("POST", "/api/auth/register-alumni", payload),
+    logout: () => request("POST", "/api/auth/logout"),
+
+    createItem: (payload) => request("POST", "/api/inventory/items", payload),
+    issueItem: (payload) => request("POST", "/api/inventory/issue", payload),
+    returnItem: (payload) => request("POST", "/api/inventory/return", payload),
+
+    submitAlumniProposal: (payload) => request("POST", "/api/alumni/contributions", payload),
+    reviewAlumniProposal: (id, payload) => request("POST", `/api/alumni/contributions/${id}/review`, payload),
+    registerWorkshop: (id, payload) => request("POST", `/api/alumni/contributions/${id}/register`, payload),
+    createExpertiseNeed: (payload) => request("POST", "/api/alumni/needs", payload),
+    volunteerForNeed: (id, payload) => request("POST", `/api/alumni/needs/${id}/volunteer`, payload),
+
+    createPost: (payload) => request("POST", "/api/posts", payload),
+    addFleet: (payload) => request("POST", "/api/saosc/fleet", payload),
+    submitSafety: (payload) => request("POST", "/api/lakshya/safety", payload),
+    reviewSafety: (id, payload) => request("POST", `/api/lakshya/safety/${id}/review`, payload),
+    submitPrintJob: (payload) => request("POST", "/api/lakshya/print-jobs", payload),
+    updatePrintJob: (id, status) => request("POST", `/api/lakshya/print-jobs/${id}/status`, { status }),
+    createBooking: (payload) => request("POST", "/api/parallax/bookings", payload),
+
+    submitApplication: (payload) => request("POST", "/api/applications", payload),
+    reviewApplication: (id, payload) => request("POST", `/api/applications/${id}/review`, payload),
+    updateMemberRole: (membershipId, payload) => request("POST", `/api/governance/members/${membershipId}/role`, payload),
+    batchHandover: (payload) => request("POST", "/api/governance/batch-handover", payload),
+  };
+})(window);

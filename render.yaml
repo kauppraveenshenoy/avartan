@@ -1,0 +1,31 @@
+# Render Blueprint — SIT Aero Unified Platform
+# Deploy on Render via: New -> Blueprint -> Connect this GitHub repository
+services:
+  - type: web
+    name: sit-aero-platform
+    runtime: python
+    plan: free
+    region: singapore
+    buildCommand: ""
+    startCommand: python3 server.py
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11
+      - key: HOST
+        value: 0.0.0.0
+      - key: DISABLE_DEMO_LOGIN
+        value: "0"
+      # Optional: When connecting custom domain + subdomains (sitaero.in, saosc.sitaero.in, etc.)
+      # uncomment COOKIE_DOMAIN so logins persist seamlessly across all subdomains:
+      # - key: COOKIE_DOMAIN
+      #   value: .sitaero.in
+      #
+      # Optional (Paid Starter plan with Persistent Disk for permanent SQLite storage):
+      # - key: DB_PATH
+      #   value: /var/data/sit_aero.db
+    # disk:
+    #   name: sit-aero-data
+    #   mountPath: /var/data
+    #   sizeGB: 1

@@ -1,0 +1,336 @@
+"""Comprehensive end-to-end automated tests for the SIT Aero Unified Platform."""
+
+from __future__ import annotations
+
+import http.client
+import json
+import os
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+os.environ["SITAERO_QUIET"] = "1"
+
+from http.server import ThreadingHTTPServer
+
+from backend.db import init_db
+from server import SITAeroHandler
+
+
+class SITAeroPlatformTest(unittest.TestCase):
+    """Tests host-based subdomain routing, RBAC, digital sensor logbook, alumni non-monetary hub, and HOD handover."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._tmpdir = tempfile.TemporaryDirectory()
+        cls.db_path = Path(cls._tmpdir.name) / "test_sit_aero.db"
+        init_db(cls.db_path, seed=True)
+        SITAeroHandler.db_path = cls.db_path
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), SITAeroHandler)
+        cls.port = cls.httpd.server_address[1]
+        cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+        cls._tmpdir.cleanup()
+
+    def _req(
+        self,
+        method: str,
+        path: str,
+        body: dict | None = None,
+        host: str | None = None,
+        cookie: str | None = None,
+    ) -> tuple[int, dict | str, dict]:
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        headers: dict[str, str] = {}
+        if host:
+            headers["Host"] = host
+        if cookie:
+            headers["Cookie"] = cookie
+        raw = None
+        if body is not None:
+            raw = json.dumps(body).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        conn.request(method, path, body=raw, headers=headers)
+        resp = conn.getresponse()
+        data = resp.read().decode("utf-8")
+        resp_headers = {k.lower(): v for k, v in resp.getheaders()}
+        conn.close()
+        if "application/json" in resp_headers.get("content-type", ""):
+            return resp.status, json.loads(data), resp_headers
+        return resp.status, data, resp_headers
+
+    def _login(self, identifier: str, password: str = "sitaero2026") -> str:
+        status, data, headers = self._req("POST", "/api/auth/login", {"identifier": identifier, "password": password})
+        self.assertEqual(status, 200, f"Login failed for {identifier}: {data}")
+        set_cookie = headers.get("set-cookie", "")
+        token_pair = set_cookie.split(";")[0]
+        self.assertTrue(token_pair.startswith("sitaero_session="))
+        return token_pair
+
+    def test_01_subdomain_host_routing(self) -> None:
+        for host, expected in [
+            ("sitaero.in", "hub"),
+            ("saosc.sitaero.in", "saosc"),
+            ("lakshya.sitaero.in", "lakshya"),
+            ("parallax.sitaero.in", "parallax"),
+        ]:
+            status, data, _ = self._req("GET", "/api/bootstrap", host=host)
+            self.assertEqual(status, 200)
+            self.assertEqual(data["host_context"], expected)
+
+            # SPA HTML also injects the detected subdomain theme cleanly
+            html_status, html, _ = self._req("GET", "/", host=host)
+            self.assertEqual(html_status, 200)
+            self.assertIn(f'data-club="{expected}"', html)
+
+    def test_02_rbac_and_saosc_digital_sensor_logbook(self) -> None:
+        # 1. Non-member student MUST be blocked from issuing SAOSC sensors
+        student_cookie = self._login("4SN24AE018")  # Meghana Bhat (Non-Member)
+        status, err, _ = self._req(
+            "POST",
+            "/api/inventory/issue",
+            {
+                "asset_tag": "SAOSC-PIT-03",
+                "borrower_name": "Meghana Bhat",
+                "borrower_usn": "4SN24AE018",
+                "quantity": 1,
+                "due_date": "2027-01-10",
+                "purpose": "Unauthorized test",
+            },
+            cookie=student_cookie,
+        )
+        self.assertEqual(status, 403, f"Expected 403 for non-member issue, got {status}: {err}")
+
+        # 2. SAOSC Custodian (Karthik Nayak) issues sensor via asset tag
+        saosc_cookie = self._login("karthik.saosc@sitmng.ac.in")
+        status, before, _ = self._req("GET", "/api/inventory/by-tag/SAOSC-PIT-03", cookie=saosc_cookie)
+        self.assertEqual(status, 200)
+        initial_avail = before["item"]["available_qty"]
+
+        status, issued, _ = self._req(
+            "POST",
+            "/api/inventory/issue",
+            {
+                "asset_tag": "SAOSC-PIT-03",
+                "borrower_name": "Meghana Bhat",
+                "borrower_usn": "4SN24AE018",
+                "quantity": 1,
+                "due_date": "2027-01-15",
+                "purpose": "Fixed-wing airspeed calibration bench",
+            },
+            cookie=saosc_cookie,
+        )
+        self.assertEqual(status, 201, f"Issue failed: {issued}")
+        tx_id = issued["transaction"]["id"]
+
+        # Stock decremented by 1
+        _, mid, _ = self._req("GET", "/api/inventory/by-tag/SAOSC-PIT-03", cookie=saosc_cookie)
+        self.assertEqual(mid["item"]["available_qty"], initial_avail - 1)
+
+        # 3. SAOSC Custodian logs return in Good condition -> stock restored
+        status, ret, _ = self._req(
+            "POST",
+            "/api/inventory/return",
+            {"transaction_id": tx_id, "return_condition": "Good", "notes": "Pitot tube clean & verified."},
+            cookie=saosc_cookie,
+        )
+        self.assertEqual(status, 200, f"Return failed: {ret}")
+        _, after, _ = self._req("GET", "/api/inventory/by-tag/SAOSC-PIT-03", cookie=saosc_cookie)
+        self.assertEqual(after["item"]["available_qty"], initial_avail)
+
+    def test_03_lakshya_controlled_stock_requires_faculty_signoff(self) -> None:
+        # Student lead cannot unilaterally deduct Faculty-gated controlled propellant stock
+        lakshya_lead_cookie = self._login("ananya.lakshya@sitmng.ac.in")
+        status, err, _ = self._req(
+            "POST",
+            "/api/inventory/issue",
+            {
+                "asset_tag": "LAK-PRG-02",
+                "borrower_name": "Ananya Shetty",
+                "borrower_usn": "4SN23AE007",
+                "quantity": 1,
+                "purpose": "Unsupervised check",
+            },
+            cookie=lakshya_lead_cookie,
+        )
+        self.assertEqual(status, 403)
+        self.assertIn("Faculty Coordinator or HOD", err["error"])
+
+        # Faculty Coordinator CAN sign off and log controlled batch usage
+        faculty_cookie = self._login("raghavendra.aero@sitmng.ac.in")
+        status, ok, _ = self._req(
+            "POST",
+            "/api/inventory/issue",
+            {
+                "asset_tag": "LAK-PRG-02",
+                "borrower_name": "Ananya Shetty",
+                "borrower_usn": "4SN23AE007",
+                "quantity": 1,
+                "purpose": "Supervised Static Fire #05",
+            },
+            cookie=faculty_cookie,
+        )
+        self.assertEqual(status, 201, f"Faculty controlled stock signoff failed: {ok}")
+
+    def test_04_alumni_non_monetary_workshop_flow(self) -> None:
+        alumni_cookie = self._login("deepak.alumni@aerospace.in")
+        hod_cookie = self._login("hod.aero@sitmng.ac.in")
+
+        # Must reject if non_monetary_confirmed is False
+        status, err, _ = self._req(
+            "POST",
+            "/api/alumni/contributions",
+            {
+                "club_slug": "saosc",
+                "alumni_name": "Deepak M. K.",
+                "alumni_email": "deepak.alumni@aerospace.in",
+                "alumni_org": "Lakshya Space",
+                "contribution_type": "Tech Talk / Guest Lecture",
+                "title": "Should Fail Without Pledge",
+                "abstract": "Missing non-monetary confirmation",
+                "delivery_mode": "Live Online",
+                "proposed_date": "2027-02-01",
+                "non_monetary_confirmed": False,
+            },
+            cookie=alumni_cookie,
+        )
+        self.assertEqual(status, 400)
+
+        # Valid non-monetary workshop submission
+        status, created, _ = self._req(
+            "POST",
+            "/api/alumni/contributions",
+            {
+                "club_slug": "saosc",
+                "alumni_name": "Deepak M. K.",
+                "alumni_email": "deepak.alumni@aerospace.in",
+                "alumni_batch": 2019,
+                "alumni_org": "Lakshya Space",
+                "contribution_type": "Hands-On Workshop",
+                "title": "Flight Telemetry & Range Safety for Autonomous UAVs",
+                "abstract": "Practical hands-on session covering MAVLink telemetry fail-safes.",
+                "delivery_mode": "On-Campus at SIT",
+                "proposed_date": "2027-02-10",
+                "duration_hours": "2.5 Hours",
+                "max_seats": 30,
+                "non_monetary_confirmed": True,
+            },
+            cookie=alumni_cookie,
+        )
+        self.assertEqual(status, 201, f"Alumni proposal failed: {created}")
+        prop_id = created["id"]
+
+        # HOD approves & schedules the session
+        status, approved, _ = self._req(
+            "POST",
+            f"/api/alumni/contributions/{prop_id}/review",
+            {"status": "approved", "review_note": "Confirmed for Saturday morning in Lab 104."},
+            cookie=hod_cookie,
+        )
+        self.assertEqual(status, 200, f"HOD approval failed: {approved}")
+
+        # Student RSVPs for a free seat
+        status, rsvp, _ = self._req(
+            "POST",
+            f"/api/alumni/contributions/{prop_id}/register",
+            {"student_name": "Meghana Bhat", "usn": "4SN24AE018", "email": "meghana.student@sitmng.ac.in"},
+        )
+        self.assertEqual(status, 201, f"Student RSVP failed: {rsvp}")
+
+        # Volunteer on open Expertise Need automatically matches & creates pending session
+        _, alumni_data, _ = self._req("GET", "/api/alumni/overview?club=saosc")
+        open_need = next(n for n in alumni_data["expertise_needs"] if n["status"] == "open")
+        status, vol, _ = self._req(
+            "POST",
+            f"/api/alumni/needs/{open_need['id']}/volunteer",
+            {
+                "alumni_name": "Sanjana Pai",
+                "alumni_email": "sanjana.alumni@uavtech.in",
+                "alumni_batch": 2021,
+                "alumni_org": "AeroDynamics India",
+                "delivery_mode": "Live Online",
+                "proposed_date": "2027-02-18",
+                "non_monetary_confirmed": True,
+            },
+            cookie=alumni_cookie,
+        )
+        self.assertEqual(status, 201, f"Volunteer failed: {vol}")
+
+    def test_05_parallax_xr_double_booking_prevented(self) -> None:
+        parallax_cookie = self._login("rohan.parallax@sitmng.ac.in")
+        payload = {
+            "asset_tag": "PAR-VR-02",
+            "booking_date": "2027-03-01",
+            "time_slot": "11:00 - 13:00",
+            "project_purpose": "Testing Aircraft Landing Gear VR Walkthrough",
+        }
+        status1, res1, _ = self._req("POST", "/api/parallax/bookings", payload, cookie=parallax_cookie)
+        self.assertEqual(status1, 201, f"Booking failed: {res1}")
+
+        # Duplicate slot booking should cleanly return 409 Conflict
+        status2, _, _ = self._req("POST", "/api/parallax/bookings", payload, cookie=parallax_cookie)
+        self.assertEqual(status2, 409)
+
+    def test_06_no_dues_and_hod_batch_handover(self) -> None:
+        hod_cookie = self._login("hod.aero@sitmng.ac.in")
+
+        # No-Dues JSON & CSV endpoints
+        status, report, _ = self._req("GET", "/api/reports/no-dues", cookie=hod_cookie)
+        self.assertEqual(status, 200)
+        self.assertTrue(any(r["clearance_status"] == "HOLD — OVERDUE" for r in report["records"]))
+
+        csv_status, csv_text, _ = self._req("GET", "/api/reports/no-dues?format=csv", cookie=hod_cookie)
+        self.assertEqual(csv_status, 200)
+        self.assertIn("USN,Student Name,Batch", csv_text)
+
+        # Batch 2026 (Nikhil Hegde) still holds open SAOSC gear -> clean block without force
+        status, blocked, _ = self._req(
+            "POST",
+            "/api/governance/batch-handover",
+            {"batch_year": 2026, "force": False},
+            cookie=hod_cookie,
+        )
+        self.assertEqual(status, 409)
+        self.assertIn("Nikhil Hegde", blocked["error"])
+
+        # Force handover converts Batch 2026 into Verified Alumni & revokes active student custodian role
+        status, done, _ = self._req(
+            "POST",
+            "/api/governance/batch-handover",
+            {"batch_year": 2026, "force": True},
+            cookie=hod_cookie,
+        )
+        self.assertEqual(status, 200, f"Handover failed: {done}")
+        self.assertEqual(done["transitioned_count"], 1)
+
+    def test_07_render_health_and_https_proxy_cookie(self) -> None:
+        # Verify Render healthCheckPath returns 200 OK
+        status, health, _ = self._req("GET", "/api/health")
+        self.assertEqual(status, 200)
+        self.assertEqual(health["status"], "ok")
+
+        # Verify X-Forwarded-Proto: https adds Secure attribute to session cookie
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        body = json.dumps({"identifier": "hod.aero@sitmng.ac.in", "password": "sitaero2026"}).encode("utf-8")
+        conn.request(
+            "POST",
+            "/api/auth/login",
+            body=body,
+            headers={"Content-Type": "application/json", "X-Forwarded-Proto": "https"},
+        )
+        resp = conn.getresponse()
+        resp.read()
+        set_cookie = resp.getheader("Set-Cookie") or ""
+        conn.close()
+        self.assertEqual(resp.status, 200)
+        self.assertIn("Secure", set_cookie)
+
+
+if __name__ == "__main__":
+    unittest.main()
