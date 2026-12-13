@@ -69,7 +69,7 @@
 
   function roleBadge(role) {
     const map = {
-      hod: ["HOD · Super Admin", "badge-blue"],
+      hod: ["Head of Department", "badge-blue"],
       faculty: ["Faculty", "badge-blue"],
       faculty_coordinator: ["Faculty Coordinator", "badge-blue"],
       club_lead: ["Club Lead", "badge-green"],
@@ -511,7 +511,7 @@
           </div>
           <div class="form-field">
             <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
-              <input type="checkbox" name="allow_non_member_borrow" checked /> Allow non-member Aeronautical students (logged via USN)
+              <input type="checkbox" name="allow_non_member_borrow" checked /> Allow borrowing by department students (logged via USN)
             </label>
           </div>
           <div class="form-field">
@@ -574,7 +574,7 @@
       wide: true,
       bodyHtml: `
         <div class="callout callout-info" style="margin-bottom:14px;">
-          <strong>Strictly Non-Monetary Policy:</strong> Avartan clubs do not solicit or accept financial donations here. Thank you for investing your <em>time, technical workshops, tech talks, and mentorship</em> in our students!
+          <strong>Academic &amp; Mentorship Charter:</strong> Avartan alumni engagement is dedicated purely to knowledge sharing, technical workshops, guest lectures, and student mentorship without financial solicitation.
         </div>
         <form id="alumni-proposal-form" class="form-grid">
           <div class="form-field">
@@ -868,7 +868,7 @@
 
           <details class="minimal-trial-details">
             <summary>
-              <span>Quick trial accounts (password: <code class="mono">avartan2026</code>)</span>
+              <span>Evaluation &amp; Demo Access (password: <code class="mono">avartan2026</code>)</span>
               <span class="mono">+</span>
             </summary>
             <div class="minimal-trial-list">${trialRows}</div>
@@ -1039,7 +1039,7 @@
             <span class="mono">&rarr;</span>
           </button>
           <button type="button" class="account-menu-item" id="acc-btn-switch">
-            <span>Switch Account / Trial Role</span>
+            <span>Switch Account</span>
             <span class="mono">&rarr;</span>
           </button>
           <button type="button" class="account-menu-item danger" id="acc-btn-logout">
@@ -1236,7 +1236,7 @@
       bodyHtml: `
         <div class="callout callout-info">
           <strong>${esc(report.department)}</strong> — ${esc(report.institution)}<br/>
-          HOD &amp; Sole Faculty In-Charge: <strong>${esc(report.hod)}</strong> · Generated: <span class="mono">${esc(report.generated_at)}</span><br/>
+          Head of Department: <strong>${esc(report.hod)}</strong> · Generated: <span class="mono">${esc(report.generated_at)}</span><br/>
           <small>${esc(report.non_monetary_note)}</small>
         </div>
         <h4 style="margin:0 0 8px;">Club Subdomains Operational Summary</h4>
@@ -2023,11 +2023,11 @@
 
   function openRdCollabModal(user, onSuccess) {
     openModal({
-      title: "Connect with Faculty In-Charge (Dr. Praveen Shenoy) — R&D & SIT Collaboration",
+      title: "Propose R&D & Academic Collaboration — SIT Mangaluru",
       wide: true,
       bodyHtml: `
         <div class="callout callout-info">
-          <strong>Direct Institutional R&amp;D Channel:</strong> Proposals submitted here go directly to <strong>Dr. Praveen Shenoy</strong> (Professor, HOD &amp; Sole Faculty In-Charge, Dept. of Aeronautical Engineering, SIT Mangaluru) for academic/technical R&amp;D, joint prototypes, capstones, or MoU discussions—strictly non-monetary.
+          <strong>Departmental R&amp;D Channel:</strong> Proposals submitted here are routed directly to <strong>Dr. Praveen Shenoy</strong> (Professor &amp; Head of Department, Aeronautical Engineering, SIT Mangaluru) for collaborative R&amp;D, joint prototypes, capstones, or MoU discussions.
         </div>
         <form id="rd-collab-form" class="form-grid">
           <div class="form-field">
@@ -2125,7 +2125,7 @@
       </style></head><body>
         <div class="cert"><div class="inner">
           <div class="eyebrow">AVARTAN (आवर्तन) · DEPARTMENT OF AERONAUTICAL ENGINEERING · SRINIVAS INSTITUTE OF TECHNOLOGY, MANGALURU</div>
-          <div style="font-size:15px;letter-spacing:0.08em;text-transform:uppercase;margin-top:12px;color:#b45309;">Citation of Non-Monetary Alumni Honour</div>
+          <div style="font-size:15px;letter-spacing:0.08em;text-transform:uppercase;margin-top:12px;color:#b45309;">Citation of Alumni Distinction</div>
           <div class="tier">${esc(h.tier)}</div>
           <div style="font-size:14px;color:#475569;font-style:italic;">Proudly Conferred Upon</div>
           <h1>${esc(h.name)}</h1>
@@ -2134,7 +2134,7 @@
           </div>
           <p style="font-size:16px;line-height:1.7;max-width:650px;margin:0 auto 18px;color:#1e293b;">${esc(h.citation_note)}</p>
           <div style="font-family:-apple-system,sans-serif;font-size:12px;color:#0f766e;font-weight:700;">
-            Verified Impact: ${h.workshops_count} Workshop(s) · ${h.jobs_count} Career Opening(s) · ${h.rd_count} SIT R&amp;D Collaboration(s) · Zero Financial Solicitation
+            Verified Contribution: ${h.workshops_count} Workshop(s) · ${h.jobs_count} Career Opening(s) · ${h.rd_count} SIT R&amp;D Collaboration(s)
           </div>
           <div class="sig">
             <div><strong>${esc(h.awarded_by)}</strong><br/>Department of Aeronautical Engineering, SIT Mangaluru</div>
@@ -2176,7 +2176,7 @@
           <div style="border-top:1px solid var(--border);padding-top:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;text-align:left;font-size:0.8rem;">
             <div>
               <strong>${esc(h.awarded_by)}</strong><br/>
-              <span style="color:var(--ink-subtle);">Issued: ${esc(h.awarded_at)} · Strictly Non-Monetary Service Honour</span>
+              <span style="color:var(--ink-subtle);">Issued: ${esc(h.awarded_at)} · Departmental Academic &amp; Industry Recognition</span>
             </div>
             <div class="toolbar-group">
               <a class="social-btn linkedin" href="${linkedinShareUrl}" target="_blank" rel="noopener noreferrer">Share Honour on LinkedIn</a>
@@ -2214,7 +2214,7 @@
           <div class="form-field full">
             <label>Distinction / Honour Title *</label>
             <select class="select" name="distinction_title" required>
-              <option value="Kármán Laureate">Kármán Laureate (Highest Sovereign Honour)</option>
+              <option value="Kármán Laureate">Kármán Laureate (Highest Departmental Distinction)</option>
               <option value="Orbital Patron">Orbital Patron</option>
               <option value="Distinguished R&D Partner">Distinguished R&amp;D Partner</option>
               <option value="Stratosphere Fellow">Stratosphere Fellow</option>

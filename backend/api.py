@@ -1622,7 +1622,7 @@ def update_member_role(conn: sqlite3.Connection, user: dict[str, Any] | None, me
 
 def execute_batch_handover(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
     if not auth.is_hod(user):
-        raise APIError(403, "Only the HOD (Super Admin) can execute an Annual Batch Graduation Handover.")
+        raise APIError(403, "Only the Head of Department can execute an Annual Batch Graduation Handover.")
     _require_fields(payload, ["batch_year"])
     batch_year = int(payload["batch_year"])
 
@@ -1829,7 +1829,7 @@ def get_annual_report(conn: sqlite3.Connection) -> dict[str, Any]:
         "institution": "Srinivas Institute of Technology, Mangaluru",
         "department": "Department of Aeronautical Engineering",
         "hod": "Dr. Praveen Shenoy",
-        "non_monetary_note": "All alumni engagements recorded below are strictly non-monetary (workshops, tech talks, career/internship openings, and joint SIT R&D collaborations).",
+        "non_monetary_note": "All alumni engagements recorded below represent voluntary academic and industry mentorship (workshops, technical lectures, career opportunities, and collaborative R&D).",
         "clubs": clubs_summary,
         "alumni_sessions": alumni_sessions,
         "alumni_rd_collaborations": rd_collabs,
@@ -2162,7 +2162,7 @@ def _compute_honour_roll(conn: sqlite3.Connection) -> list[dict[str, Any]]:
                 "highlights": [],
                 "hod_distinction": None,
                 "citation_note": "",
-                "awarded_by": "Dr. Praveen Shenoy, Professor, HOD & Faculty In-Charge",
+                "awarded_by": "Dr. Praveen Shenoy, Professor & Head of Department",
                 "awarded_at": today_str(),
             }
         return profiles[key]
@@ -2228,14 +2228,17 @@ def _compute_honour_roll(conn: sqlite3.Connection) -> list[dict[str, Any]]:
         if not p["citation_note"]:
             parts = []
             if p["workshops_count"]:
-                parts.append(f"{p['workshops_count']} non-monetary technical workshop/talk(s)")
+                n = p["workshops_count"]
+                parts.append(f"{n} technical {'workshop' if n == 1 else 'workshops'}")
             if p["jobs_count"]:
-                parts.append(f"{p['jobs_count']} career/internship opportunity opening(s)")
+                n = p["jobs_count"]
+                parts.append(f"{n} career {'opportunity' if n == 1 else 'opportunities'}")
             if p["rd_count"]:
-                parts.append(f"{p['rd_count']} SIT R&D / academic collaboration(s)")
+                n = p["rd_count"]
+                parts.append(f"{n} collaborative R&D {'initiative' if n == 1 else 'initiatives'}")
             joined = ", ".join(parts) or "mentorship to SIT Aeronautical students"
             p["citation_note"] = (
-                f"Conferred the honour of {tier} in appreciation of voluntary non-monetary service to the "
+                f"Conferred the honour of {tier} in appreciation of voluntary academic and industry mentorship to the "
                 f"Department of Aeronautical Engineering, Srinivas Institute of Technology, Mangaluru — "
                 f"contributing {joined}."
             )
@@ -2319,15 +2322,15 @@ def get_alumni_portal(conn: sqlite3.Connection, user: dict[str, Any] | None) -> 
     return {
         "faculty_incharge": {
             "name": "Dr. Praveen Shenoy",
-            "title": "Professor, Head of Department & Sole Faculty In-Charge",
+            "title": "Professor & Head of Department",
             "email": "hod.aero@sitmng.ac.in",
             "department": "Department of Aeronautical Engineering, Srinivas Institute of Technology, Mangaluru",
         },
         "recognition_tiers": [
-            {"key": "mentor", "name": "Flight Mentor", "rule": "1+ verified contribution (workshop, job opening, or review)", "points": "1–2 pts"},
-            {"key": "fellow", "name": "Stratosphere Fellow", "rule": "3–4 impact points (e.g., active R&D collaboration or multiple workshops)", "points": "3–4 pts"},
-            {"key": "patron", "name": "Orbital Patron", "rule": "5+ impact points across at least 2 pillars (Workshops, Careers, R&D)", "points": "5–6 pts"},
-            {"key": "laureate", "name": "Kármán Laureate", "rule": "7+ impact points or direct HOD Distinction Citation by Dr. Praveen Shenoy", "points": "7+ pts / HOD Seal"},
+            {"key": "mentor", "name": "Flight Mentor", "rule": "1+ verified contribution (workshop, career opening, or design review)", "points": "1–2 pts"},
+            {"key": "fellow", "name": "Stratosphere Fellow", "rule": "3–4 impact points (active R&D collaboration or multiple technical sessions)", "points": "3–4 pts"},
+            {"key": "patron", "name": "Orbital Patron", "rule": "5+ impact points across two or more pillars (Workshops, Careers, R&D)", "points": "5–6 pts"},
+            {"key": "laureate", "name": "Kármán Laureate", "rule": "7+ impact points or direct Departmental Citation by the Head of Department", "points": "7+ pts / HOD Citation"},
         ],
         "jobs": jobs,
         "rd_collaborations": rd_collabs,
@@ -2488,7 +2491,7 @@ def confer_alumni_honor(conn: sqlite3.Connection, user: dict[str, Any] | None, p
     conn.execute(
         """
         INSERT INTO alumni_honors (alumni_email, alumni_name, distinction_title, citation_note, awarded_by, awarded_at)
-        VALUES (?, ?, ?, ?, 'Dr. Praveen Shenoy, Professor, HOD & Faculty In-Charge', ?)
+        VALUES (?, ?, ?, ?, 'Dr. Praveen Shenoy, Professor & Head of Department', ?)
         ON CONFLICT(alumni_email) DO UPDATE SET
             alumni_name = excluded.alumni_name,
             distinction_title = excluded.distinction_title,

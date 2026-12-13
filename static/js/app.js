@@ -40,7 +40,7 @@
     { year: "2023", short: "Lakshya Centre", club: "Srinivas Lakshya", metric: "1U CubeSat & CanSat", title: "Srinivas Lakshya Innovation Centre Established", desc: "Department expands into space systems—building CanSat atmospheric probes, 1U CubeSat buses, and 3D-printed sounding rockets with supervised static-fire testing." },
     { year: "2024", short: "Aero Parallax XR", club: "Aero Parallax", metric: "Interactive 3D & VR", title: "Aero Parallax Spatial AR/VR Studio Opens", desc: "Immersive AR/VR lab brings exploded turbofan engines, airfoil flow visualization, and virtual aircraft maintenance directly into aeronautical coursework." },
     { year: "2025", short: "Serialized Vaults", club: "Dept. Wide", metric: "84+ QR Serial Assets", title: "Digitized Serialized Lab Vaults & Verified Talent", desc: "Every sensor, servo, Pitot tube, and thrust-stand DAQ receives individual serial tracking, QR shelf labels, and HOD-verified student recruiter portfolios." },
-    { year: "2026", short: "Avartan & Honours", club: "Avartan Portal", metric: "Zero-Fee Alumni Circle", title: "Avartan Unified Platform & Orbital Honours Live", desc: "All three subdomains unite under avartan.in alongside an exclusive non-monetary Alumni Portal for Careers, R&D with Dr. Praveen Shenoy, Workshops, and Kármán Laureate Citations." },
+    { year: "2026", short: "Avartan & Honours", club: "Avartan Portal", metric: "Alumni Mentorship Portal", title: "Avartan Unified Platform & Orbital Honours Live", desc: "All three student labs unite under avartan.in alongside a dedicated Alumni Portal for Careers, R&D collaborations with Dr. Praveen Shenoy, Technical Workshops, and Kármán Laureate Citations." },
   ];
 
   function detectInitialContext() {
@@ -782,7 +782,7 @@
     return `
       <div class="section-header">
         <div>
-          <div class="section-kicker">LIVE AERODYNAMIC PHYSICS · ZERO-ASSET SIMULATION</div>
+          <div class="section-kicker">INTERACTIVE AERODYNAMICS LABORATORY</div>
           <h2 class="section-title">Interactive NACA Airfoil Wind Tunnel</h2>
           <p class="section-desc">Adjust Angle of Attack, Airspeed, and Camber in real time—or drag vertically on the canvas—to inspect laminar streamlines, Bernoulli pressure fields, and stall vortex shedding.</p>
         </div>
@@ -940,10 +940,10 @@
             </div>
           </div>
           <div class="hero-meta-panel">
-            <div class="hero-meta-title">DEPARTMENTAL AXIS</div>
+            <div class="hero-meta-title">DEPARTMENT OVERVIEW</div>
             <div class="hero-meta-row"><span>Head of Department</span><strong>${esc(inst.hod)}</strong></div>
             <div class="hero-meta-row"><span>Active Lab Centers</span><strong>${stats.clubs_count} Subdomains</strong></div>
-            <div class="hero-meta-row"><span>Alumni Policy</span><strong>Knowledge Only (₹0)</strong></div>
+            <div class="hero-meta-row"><span>Alumni Charter</span><strong>Knowledge &amp; Mentorship</strong></div>
           </div>
         </div>
       </section>
@@ -979,7 +979,7 @@
           <div class="kpi-card">
             <div class="kpi-label">Alumni Sessions</div>
             <div class="kpi-value">${stats.alumni_sessions}</div>
-            <div class="kpi-sub">100% zero-fee mentorship</div>
+            <div class="kpi-sub">Alumni-led technical workshops</div>
           </div>
         </div>
 
@@ -1075,9 +1075,9 @@
 
         <div class="section-header">
           <div>
-            <div class="section-kicker">RETURNING FULL CIRCLE</div>
-            <h2 class="section-title">Exclusive Main-Domain Alumni Portal</h2>
-            <p class="section-desc">Careers &amp; internships, direct R&amp;D collaborations with Dr. Praveen Shenoy, zero-fee workshops, and Orbital Honours.</p>
+            <div class="section-kicker">ALUMNI NETWORK</div>
+            <h2 class="section-title">Avartan Alumni Portal</h2>
+            <p class="section-desc">Careers &amp; internships, R&amp;D collaborations with Dr. Praveen Shenoy, technical workshops, and Orbital Honours.</p>
           </div>
           <button type="button" class="btn btn-primary btn-sm" data-tab="alumni">Open Alumni Portal &rarr;</button>
         </div>
@@ -1143,10 +1143,10 @@
     return `
       <div class="charter-banner reveal">
         <div class="charter-content">
-          <span class="charter-badge">Zero Financial Solicitation · 100% Knowledge &amp; Mentorship</span>
-          <h3>Return Full Circle: Share Your Expertise with SIT Aeronautical Clubs</h3>
+          <span class="charter-badge">Knowledge &amp; Mentorship Charter · Non-Monetary</span>
+          <h3>Share Industry Expertise with SIT Aeronautical Labs</h3>
           <p>
-            Avartan does <strong>not</strong> seek or accept monetary donations. Alumni elevate SAOSC, Srinivas Lakshya, and Aero Parallax exclusively through hands-on workshops, technical talks, project design reviews, and pre-competition guidance.
+            Avartan's Alumni Circle does not solicit financial contributions. Alumni support SAOSC, Srinivas Lakshya, and Aero Parallax through hands-on workshops, technical lectures, design reviews, career referrals, and collaborative R&amp;D.
           </p>
           <div class="charter-pillars">
             <span class="charter-pillar">Career &amp; Internship Openings</span>
@@ -1158,8 +1158,8 @@
             <button type="button" class="btn btn-hero" data-open-alumni-proposal="${esc(targetClub)}">Propose Workshop / Tech Talk</button>
             ${
               targetClub === "hub"
-                ? `<button type="button" class="btn btn-hero-ghost" data-tab="alumni">Enter Exclusive Alumni Portal &rarr;</button>`
-                : `<button type="button" class="btn btn-hero-ghost" data-switch-hub-tab="alumni">Open Main Alumni Portal (Jobs · R&amp;D · Honours) &rarr;</button>`
+                ? `<button type="button" class="btn btn-hero-ghost" data-tab="alumni">Open Alumni Portal &rarr;</button>`
+                : `<button type="button" class="btn btn-hero-ghost" data-switch-hub-tab="alumni">Visit Alumni Portal &rarr;</button>`
             }
           </div>
         </div>
@@ -1193,9 +1193,9 @@
       pillarHtml = `
         <div class="section-header">
           <div>
-            <div class="section-kicker">PRATYAVARTAN HONOURS · RECOGNITION WITHOUT MONETARY GIFTS</div>
+            <div class="section-kicker">ALUMNI RECOGNITION · AVARTAN HONOURS</div>
             <h2 class="section-title">Avartan Orbital Honour Wall</h2>
-            <p class="section-desc">Alumni who return full circle with workshops, job/internship referrals, or R&amp;D collaborations earn tiered aerospace honours and official HOD-signed digital citations shareable on LinkedIn.</p>
+            <p class="section-desc">Recognizing alumni who strengthen SIT Aeronautical Engineering through technical workshops, career opportunities, and collaborative R&amp;D—honoured with official HOD-signed digital citations.</p>
           </div>
           ${isHod ? `<button type="button" class="btn btn-primary btn-sm" id="btn-confer-honor">+ Confer HOD Distinction Citation</button>` : ""}
         </div>
@@ -1350,8 +1350,8 @@
       pillarHtml = `
         <div class="faculty-desk-card animate-in">
           <div>
-            <span class="charter-badge" style="margin-bottom:8px;">Direct R&amp;D &amp; Academic Collaboration Desk</span>
-            <h3 style="margin:0 0 4px;color:#fff;font-size:1.3rem;">Connect Directly with Faculty In-Charge — ${esc(fac.name)}</h3>
+            <span class="charter-badge" style="margin-bottom:8px;">R&amp;D &amp; Academic Collaboration Desk</span>
+            <h3 style="margin:0 0 4px;color:#fff;font-size:1.3rem;">R&amp;D &amp; Industry Collaboration — ${esc(fac.name)}</h3>
             <p style="margin:0;color:rgba(226,232,240,0.88);font-size:0.88rem;max-width:680px;">
               <strong>${esc(fac.title)}</strong> · ${esc(fac.department)}.<br/>
               Propose joint aerospace prototypes, industry-defined student capstones, wind-tunnel/propulsion testing partnerships, MoUs, or co-authored research papers with SIT Mangaluru.
@@ -1418,21 +1418,21 @@
         ${heroOrbitSVG()}
         <div class="container hero-inner animate-in">
           <div class="hero-copy">
-            <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>Main-Domain Alumni Portal · avartan.in</div>
+            <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>SIT Aeronautical Alumni Portal · avartan.in</div>
             <h1>Avartan <span class="hero-accent-word">Alumni Portal</span> — Careers, R&amp;D &amp; Honours</h1>
             <p>
-              Exclusively on the main domain for SIT Aeronautical alumni to post job openings, collaborate directly with <strong>Dr. Praveen Shenoy</strong> on R&amp;D, lead workshops, and earn official <strong>Avartan Honours</strong>—strictly non-monetary.
+              A dedicated portal for SIT Aeronautical alumni to share job and internship openings, collaborate with <strong>Dr. Praveen Shenoy</strong> on R&amp;D, lead technical workshops, and receive official <strong>Avartan Honours</strong>—focused purely on academic and professional mentorship.
             </p>
             <div class="hero-actions">
               <button type="button" class="btn btn-hero" id="btn-hero-post-job">+ Post Job / Internship</button>
-              <button type="button" class="btn btn-hero-ghost" id="btn-hero-propose-rd">Pitch R&amp;D with SIT</button>
+              <button type="button" class="btn btn-hero-ghost" id="btn-hero-propose-rd">Propose R&amp;D Collaboration</button>
             </div>
           </div>
           <div class="hero-meta-panel">
-            <div class="hero-meta-title">ZERO-FEE CHARTER</div>
+            <div class="hero-meta-title">ALUMNI IMPACT</div>
             <div class="hero-meta-row"><span>Honoured Alumni</span><strong>${honours.length} Fellows</strong></div>
             <div class="hero-meta-row"><span>Open Career Roles</span><strong>${jobs.filter((j) => j.status === "open").length} Active</strong></div>
-            <div class="hero-meta-row"><span>Faculty In-Charge</span><strong>Dr. Praveen Shenoy</strong></div>
+            <div class="hero-meta-row"><span>Head of Department</span><strong>Dr. Praveen Shenoy</strong></div>
           </div>
         </div>
       </section>
@@ -1449,11 +1449,11 @@
           </button>
           <button type="button" class="portal-pillar-btn ${state.alumniSubtab === "rd" ? "active" : ""}" data-alumni-subtab="rd">
             <strong>R&amp;D &amp; SIT Collabs (${rds.length})</strong>
-            <small>Direct Desk to Dr. Praveen Shenoy</small>
+            <small>Research &amp; Academic Desk</small>
           </button>
           <button type="button" class="portal-pillar-btn ${state.alumniSubtab === "workshops" ? "active" : ""}" data-alumni-subtab="workshops">
             <strong>Workshops &amp; Talks (${(data.workshops.upcoming_sessions || []).length})</strong>
-            <small>Zero-Fee Technical Sessions &amp; Needs</small>
+            <small>Technical Workshops &amp; Lab Needs</small>
           </button>
         </div>
 
@@ -1473,7 +1473,7 @@
 
         <div class="section-header">
           <div>
-            <div class="section-kicker">PULL-BASED MENTORSHIP REQUESTS</div>
+            <div class="section-kicker">CURRENT LAB EXPERTISE REQUESTS</div>
             <h2 class="section-title">Lab Expertise Needs Board</h2>
             <p class="section-desc">Concrete non-monetary areas where our student clubs want alumni guidance right now. Volunteer with one click.</p>
           </div>
@@ -1517,7 +1517,7 @@
         <div class="section-header">
           <div>
             <h2 class="section-title">Upcoming Approved Workshops &amp; Tech Talks</h2>
-            <p class="section-desc">Approved by Dr. Praveen Shenoy / Faculty Coordinators and open for free student seat registration.</p>
+            <p class="section-desc">Approved by the Head of Department and open for student registration.</p>
           </div>
           <button type="button" class="btn btn-primary btn-sm" data-open-alumni-proposal="${esc(targetClub)}">+ Propose New Session</button>
         </div>
@@ -1534,7 +1534,7 @@
                       <span class="badge badge-blue">${esc(s.contribution_type)}</span>
                       <span class="badge badge-slate">${esc(s.club_short_name)}</span>
                     </div>
-                    <span class="badge badge-green">Free · Non-Monetary</span>
+                    <span class="badge badge-green">Open Registration</span>
                   </div>
                   <h3 style="margin:4px 0 6px;font-size:1.05rem;">${esc(s.title)}</h3>
                   <p style="margin:0 0 10px;font-size:0.86rem;color:var(--ink-muted);">${esc(s.abstract)}</p>
@@ -1640,7 +1640,7 @@
         ${heroOrbitSVG()}
         <div class="container hero-inner animate-in">
           <div class="hero-copy">
-            <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>Merit-Based Selective Induction · SIT Aero</div>
+            <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>Student Lab Induction · Dept. of Aeronautical Engineering</div>
             <h1>Apply to <span class="hero-accent-word">Avartan Lab Cohorts</span></h1>
             <p>
               Membership in <strong>SAOSC</strong>, <strong>Srinivas Lakshya Innovation Centre</strong>, and <strong>Aero Parallax</strong> is curated to maintain lab safety, serialized hardware stewardship, and competition readiness.
@@ -1726,7 +1726,7 @@
               <span class="apply-step-num">01</span>
               <div>
                 <strong style="display:block;font-size:0.86rem;color:#fff;">Application Screening</strong>
-                <span style="font-size:0.8rem;color:rgba(203,213,225,0.82);">Reviewed by the Club Lead &amp; Sole Faculty Coordinator (Dr. Praveen Shenoy).</span>
+                <span style="font-size:0.8rem;color:rgba(203,213,225,0.82);">Reviewed by the Club Lead and the Head of Department (Dr. Praveen Shenoy).</span>
               </div>
             </div>
             <div class="apply-step-row">
@@ -1844,8 +1844,8 @@
               <strong>${esc(club.location)}</strong> · Srinivas Institute of Technology, Valachil, Mangaluru
             </div>
             <div class="feed-item">
-              <div style="font-size:0.75rem;text-transform:uppercase;color:var(--ink-subtle);font-weight:700;">Faculty Coordinator &amp; Head of Department</div>
-              <strong>${esc(facultyLead ? facultyLead.full_name : "Dr. Praveen Shenoy")}</strong> — Professor, HOD &amp; Sole Faculty Coordinator
+              <div style="font-size:0.75rem;text-transform:uppercase;color:var(--ink-subtle);font-weight:700;">Head of Department &amp; Faculty Coordinator</div>
+              <strong>${esc(facultyLead ? facultyLead.full_name : "Dr. Praveen Shenoy")}</strong> — Professor &amp; Head of Department
             </div>
             <div class="feed-item">
               <div style="font-size:0.75rem;text-transform:uppercase;color:var(--ink-subtle);font-weight:700;">Selective Induction Status</div>
@@ -2126,7 +2126,7 @@
             <div class="viewer-subsystem-pills" id="viewer-subsystem-pills"></div>
             <div class="subsystem-spec-readout" id="viewer-subsystem-spec">
               <span><strong>All Subsystems Active</strong> — Click any component pill above to isolate &amp; inspect specs.</span>
-              <span class="mono" style="font-size:0.72rem;color:#7dd3fc;">PURE CANVAS 3D</span>
+              <span class="mono" style="font-size:0.72rem;color:#7dd3fc;">INTERACTIVE 3D STUDIO</span>
             </div>
           </div>
         </div>
@@ -2245,8 +2245,8 @@
 
         <div class="section-header">
           <div>
-            <div class="section-kicker">UPCOMING ALUMNI-LED SESSIONS (₹0)</div>
-            <h2 class="section-title">Upcoming Non-Monetary Alumni Workshops for ${esc(club.short_name)}</h2>
+            <div class="section-kicker">UPCOMING ALUMNI WORKSHOPS</div>
+            <h2 class="section-title">Upcoming Alumni-Led Workshops for ${esc(club.short_name)}</h2>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" data-tab="alumni">Full Alumni Workshop Portal &rarr;</button>
         </div>
@@ -2297,7 +2297,7 @@
       <div class="container page-body page-transition">
         <div class="section-header">
           <div>
-            <div class="section-kicker">RECRUITER-VERIFIED CONTRIBUTOR ECOSYSTEM</div>
+            <div class="section-kicker">VERIFIED STUDENT PORTFOLIOS</div>
             <h2 class="section-title">Associated Members &amp; Alumni of ${esc(club.short_name)}</h2>
             <p class="section-desc">Highlighting every student engineer, custodian, faculty mentor, and alumnus who contributed to ${esc(club.short_name)}—with LinkedIn, Instagram, and shareable HOD-verified recruiter portfolios.</p>
           </div>
@@ -2338,7 +2338,7 @@
               <span class="charter-badge" style="margin-bottom:12px;">Authorized Member Access Only</span>
               <h2 style="margin:0 0 8px;color:#fff;font-size:1.55rem;">${esc(club.short_name)} Hardware &amp; Sensor Vault</h2>
               <p style="margin:0;color:rgba(226,232,240,0.88);font-size:0.9rem;line-height:1.6;">
-                To protect lab accountability, complete sensor &amp; actuator totals, individual serial numbers, calibration logs, and QR issue/return records are restricted to authenticated <strong>${esc(club.short_name)} Members, Custodians, Faculty Coordinators, and the HOD</strong>.
+                To maintain laboratory accountability, complete sensor &amp; actuator totals, individual serial numbers, calibration logs, and QR issue/return records are restricted to authenticated <strong>${esc(club.short_name)} Members, Lab Custodians, and the Head of Department</strong>.
               </p>
             </div>
             <div class="vault-stat-grid">
@@ -2373,7 +2373,7 @@
               authorizedDemos.length
                 ? `<details class="minimal-trial-details">
                     <summary>
-                      <span>Quick trial accounts for ${esc(club.short_name)} (pw: <code class="mono">avartan2026</code>)</span>
+                      <span>Evaluation &amp; Demo Access for ${esc(club.short_name)} (pw: <code class="mono">avartan2026</code>)</span>
                       <span class="mono">+</span>
                     </summary>
                     <div class="minimal-trial-list">
@@ -2548,7 +2548,7 @@
                       <td>
                         <strong>${esc(tx.borrower_name)}</strong><br/>
                         <span class="mono" style="font-size:0.76rem;">${esc(tx.borrower_usn)}</span>
-                        ${tx.is_club_member ? `<span class="badge badge-green" style="margin-left:4px;">Member</span>` : `<span class="badge badge-amber" style="margin-left:4px;">Non-Member</span>`}
+                        ${tx.is_club_member ? `<span class="badge badge-green" style="margin-left:4px;">Club Member</span>` : `<span class="badge badge-amber" style="margin-left:4px;">Dept. Student</span>`}
                       </td>
                       <td>${tx.quantity} ${esc(tx.unit)}</td>
                       <td>${esc(tx.purpose)}</td>
@@ -2967,10 +2967,10 @@
             <div>
               <h4 class="footer-heading">Recruiters &amp; Alumni</h4>
               <div class="footer-links">
-                <button type="button" class="footer-link-btn" data-switch-hub-tab="contributors">Recruiter Talent &amp; Verified Portfolios</button>
-                <button type="button" class="footer-link-btn" data-open-alumni-proposal="hub">Propose Workshop / Tech Talk (₹0)</button>
-                <button type="button" class="footer-link-btn" data-switch-hub-apply="1">Apply for Selective Club Membership</button>
-                <span style="font-size:0.78rem;color:#6ee7b7;margin-top:4px;">Zero Financial Solicitation · Pure Knowledge Circle</span>
+                <button type="button" class="footer-link-btn" data-switch-hub-tab="contributors">Verified Student Portfolios</button>
+                <button type="button" class="footer-link-btn" data-open-alumni-proposal="hub">Propose Workshop or Tech Talk</button>
+                <button type="button" class="footer-link-btn" data-switch-hub-apply="1">Apply for Club Membership</button>
+                <span style="font-size:0.78rem;color:#6ee7b7;margin-top:4px;">Knowledge &amp; Mentorship Charter · Non-Monetary Alumni Network</span>
               </div>
             </div>
           </div>

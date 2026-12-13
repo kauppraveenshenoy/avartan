@@ -339,7 +339,7 @@ CREATE TABLE IF NOT EXISTS alumni_honors (
     alumni_name TEXT NOT NULL,
     distinction_title TEXT NOT NULL,
     citation_note TEXT NOT NULL,
-    awarded_by TEXT NOT NULL DEFAULT 'Dr. Praveen Shenoy, Professor, HOD & Faculty In-Charge',
+    awarded_by TEXT NOT NULL DEFAULT 'Dr. Praveen Shenoy, Professor & Head of Department',
     awarded_at TEXT NOT NULL
 );
 
@@ -535,10 +535,10 @@ def seed_data(conn: sqlite3.Connection) -> None:
     users = [
         (
             "hod.aero@sitmng.ac.in", "FAC-AERO-01", "Dr. Praveen Shenoy", demo_pw, "hod", None,
-            "Aeronautical Engineering", "Professor, HOD & Faculty Coordinator",
-            "Head of Department & Sole Faculty Coordinator · Aeronautical Engineering, SIT Mangaluru",
+            "Aeronautical Engineering", "Professor & Head of Department",
+            "Professor & Head of Department · Aeronautical Engineering, SIT Mangaluru",
             "Aerodynamics, UAV Systems, Space Propulsion Mentorship, Academic Leadership",
-            "Head of the Department of Aeronautical Engineering and Faculty Coordinator at Srinivas Institute of Technology, Mangaluru—guiding SAOSC, Srinivas Lakshya Innovation Centre, and Aero Parallax.",
+            "Professor and Head of the Department of Aeronautical Engineering at Srinivas Institute of Technology, Mangaluru—mentoring SAOSC, Srinivas Lakshya Innovation Centre, and Aero Parallax.",
             "", "https://linkedin.com/in/dr-praveen-shenoy-sit", "https://instagram.com/sit_aero_mangaluru", "", 1, ts(-180)
         ),
         (
@@ -769,7 +769,7 @@ def seed_data(conn: sqlite3.Connection) -> None:
     # 6. Inventory Issue/Return Transactions
     transactions = [
         (item_id["SAOSC-FC-01"], "saosc", "issue", "SN-PX6C-25-001", "Karthik Nayak", "4SN23AE014", "karthik.saosc@sitmng.ac.in", 1, 1, "Garuda-X4 Autonomous Waypoint Tuning", uid["nikhil.grad@sitmng.ac.in"], ts(-3), dstr(4), "issued", None, None, None, "Issued with GPS mast & power module."),
-        (item_id["SAOSC-IMU-04"], "saosc", "issue", "SN-MPU6-25-001, SN-MPU6-25-002", "Meghana Bhat", "4SN24AE018", "meghana.student@sitmng.ac.in", 0, 2, "5th Sem Aircraft Stability Mini-Project", uid["karthik.saosc@sitmng.ac.in"], ts(-14), dstr(-5), "issued", None, None, None, "Approved non-member departmental project loan."),
+        (item_id["SAOSC-IMU-04"], "saosc", "issue", "SN-MPU6-25-001, SN-MPU6-25-002", "Meghana Bhat", "4SN24AE018", "meghana.student@sitmng.ac.in", 0, 2, "5th Sem Aircraft Stability Mini-Project", uid["karthik.saosc@sitmng.ac.in"], ts(-14), dstr(-5), "issued", None, None, None, "Approved departmental project equipment loan."),
         (item_id["SAOSC-GPS-02"], "saosc", "issue", "SN-HR3C-25-001", "Nikhil Hegde", "4SN22AE021", "nikhil.grad@sitmng.ac.in", 1, 1, "SAE Aero Autonomous Drop Calibration", uid["karthik.saosc@sitmng.ac.in"], ts(-2), dstr(5), "issued", None, None, None, "Verified CAN connector intact."),
         (item_id["SAOSC-LID-01"], "saosc", "issue", "SN-TFMS-25-002", "Karthik Nayak", "4SN23AE014", "karthik.saosc@sitmng.ac.in", 1, 1, "Indoor Hover Altitude Hold Bench Test", uid["nikhil.grad@sitmng.ac.in"], ts(-18), dstr(-12), "returned", ts(-13), uid["nikhil.grad@sitmng.ac.in"], "Good", "Returned clean, optical lens inspected."),
         (item_id["SAOSC-LID-01"], "saosc", "issue", "SN-TFMS-25-001", "Rohan Kulal", "4SN24AE029", "rohan.parallax@sitmng.ac.in", 0, 1, "AR Obstacle Mapping Cross-Club Demo", uid["karthik.saosc@sitmng.ac.in"], ts(-1), dstr(6), "issued", None, None, None, "Cross-club demo with Aero Parallax."),
@@ -866,8 +866,8 @@ def seed_data(conn: sqlite3.Connection) -> None:
         (uid["aditya.lakshya@sitmng.ac.in"], "lakshya", "Project Lead", "1U CubeSat Structural Bus & CF-PETG Rocket Fin Can Fabrication", "Structures & Additive Lead", "Mass < 1.15 kg · 3D-Printed", "Engineered modular aluminum/CF-PETG 1U satellite rails and printed aerodynamic ogive nose cones for Lakshya-SR2.", "Oct 2026", "Dr. Praveen Shenoy, HOD & Faculty Coordinator", ts(-25)),
         (uid["rohan.parallax@sitmng.ac.in"], "parallax", "Project Lead", "Interactive VR High-Bypass Turbofan Engine Disassembly", "Lead XR Developer (Unity / WebXR)", "60+ Students Trained in Lab", "Created a real-time 90Hz Meta Quest 3 and browser-accessible cutaway turbine module integrated into 5th-Sem Propulsion Lab.", "Dec 2026", "Dr. Praveen Shenoy, HOD & Faculty Coordinator", ts(-5)),
         (uid["rohan.parallax@sitmng.ac.in"], "parallax", "Workshop Conducted", "Aero Parallax WebXR & CAD Optimization Bootcamp", "Workshop Lead", "62 Attendees", "Trained aeronautical students on optimizing SolidWorks/Blender aerospace meshes for smooth VR/AR experiences.", "Nov 2026", "Dr. Praveen Shenoy, HOD & Faculty Coordinator", ts(-15)),
-        (uid["deepak.alumni@aerospace.in"], "lakshya", "Alumni Mentorship", "Pre-Launch Flight Readiness Review (FRR) — SIT-CanSat Mark II", "Alumni Chief Mentor (Non-Monetary)", "Successful 650m Apogee Recovery", "Volunteered a 3-hour NASA-style technical design review catching a critical parachute reefing snag before competition.", "Oct 2026", "Dr. Praveen Shenoy, HOD — Aeronautical Engg.", ts(-45)),
-        (uid["sanjana.alumni@uavtech.in"], "saosc", "Alumni Mentorship", "DGCA-Compliant Autonomous UAV Redundancy Tech Talk", "Alumni Guest Speaker (Non-Monetary)", "54 Students Attended", "Shared industrial GNC redundancy practices adopted by 3 undergraduate drone capstone projects.", "Nov 2026", "Dr. Praveen Shenoy, HOD — Aeronautical Engg.", ts(-30)),
+        (uid["deepak.alumni@aerospace.in"], "lakshya", "Alumni Mentorship", "Pre-Launch Flight Readiness Review (FRR) — SIT-CanSat Mark II", "Alumni Technical Mentor", "Successful 650m Apogee Recovery", "Volunteered a 3-hour technical design review catching a critical parachute reefing snag before competition.", "Oct 2026", "Dr. Praveen Shenoy, Professor & Head of Department", ts(-45)),
+        (uid["sanjana.alumni@uavtech.in"], "saosc", "Alumni Mentorship", "DGCA-Compliant Autonomous UAV Redundancy Tech Talk", "Alumni Guest Speaker", "54 Students Attended", "Shared industrial GNC redundancy practices adopted by 3 undergraduate drone capstone projects.", "Nov 2026", "Dr. Praveen Shenoy, Professor & Head of Department", ts(-30)),
     ]
     conn.executemany(
         """
@@ -1006,7 +1006,7 @@ def seed_data(conn: sqlite3.Connection) -> None:
 
     xr_assets = [
         ("High-Bypass Turbofan Cutaway", "turbofan", "Propulsion Visualization", "WebXR + Unity", "Interactive cutaway showing fan intake, multi-stage axial compressor, combustor ring, and exhaust nozzle.", "5th Sem — Aircraft Propulsion", ts(-14)),
-        ("NACA 2412 Cambered Airfoil & Lift Field", "airfoil", "Aerodynamics Lab", "WebGL / Three-Free Canvas", "Visualizes upper/lower surface camber, chord line, and laminar boundary flow streamlines across angle of attack.", "4th Sem — Aerodynamics I", ts(-10)),
+        ("NACA 2412 Cambered Airfoil & Lift Field", "airfoil", "Aerodynamics Lab", "Interactive Browser 3D", "Visualizes upper/lower surface camber, chord line, and laminar boundary flow streamlines across angle of attack.", "4th Sem — Aerodynamics I", ts(-10)),
         ("1U CubeSat Structural Bus & Deployables", "cubesat", "Space Systems VR", "WebXR + Lakshya Collab", "Joint Aero Parallax × Lakshya interactive 1U satellite structure with deployable solar arrays and comms antenna.", "7th Sem — Space Mechanics", ts(-5)),
     ]
     conn.executemany(
@@ -1110,7 +1110,7 @@ def seed_data(conn: sqlite3.Connection) -> None:
             "Deepak M. K.",
             "Kármán Laureate",
             "Conferred in recognition of exemplary non-monetary service to SIT Aeronautical Engineering—mentoring CanSat Flight Readiness Reviews, opening student internships, and spearheading joint sounding-rocket R&D with Srinivas Lakshya Innovation Centre.",
-            "Dr. Praveen Shenoy, Professor, HOD & Faculty In-Charge",
+            "Dr. Praveen Shenoy, Professor & Head of Department",
             dstr(-10)
         ),
     ]
