@@ -825,7 +825,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Minimalist Sign-In, Alumni Sign-Up & Collapsible Trial Access Modal
+  // Sleek Sign-In, Alumni Sign-Up & Collapsible Trial Access Modal
   // ---------------------------------------------------------------------------
   function openAuthModal(demoAccounts, onAuthChange) {
     const trialRows = (demoAccounts || [])
@@ -836,25 +836,25 @@
             <strong>${esc(acc.full_name)}</strong>
             <small>${esc(acc.company_or_title || acc.email)}</small>
           </div>
-          <span class="mono" style="font-size:0.68rem;color:var(--ink-subtle);text-transform:uppercase;">${esc(acc.global_role)}</span>
+          ${roleBadge(acc.global_role)}
         </button>
       `
       )
       .join("");
 
     openModal({
-      title: "Account Sign In",
+      title: "Sign In to Avartan",
       narrow: true,
       bodyHtml: `
         <div class="subtab-bar" id="auth-tabs" style="width:100%;display:grid;grid-template-columns:1fr 1fr;">
           <button type="button" class="subtab-btn active" data-auth-tab="login">Sign In</button>
-          <button type="button" class="subtab-btn" data-auth-tab="alumni">Alumni Registration</button>
+          <button type="button" class="subtab-btn" data-auth-tab="alumni">Alumni Sign Up</button>
         </div>
 
         <div id="auth-panel-login">
           <form id="login-form" class="form-grid">
             <div class="form-field full">
-              <label>College Email or USN</label>
+              <label>College Email or Student USN</label>
               <input class="input" name="identifier" required autocomplete="username" placeholder="hod.aero@sitmng.ac.in or 4SN23AE014" />
             </div>
             <div class="form-field full">
@@ -862,14 +862,14 @@
               <input class="input" type="password" name="password" required autocomplete="current-password" placeholder="••••••••" />
             </div>
             <div class="form-field full" style="margin-top:4px;">
-              <button type="submit" class="btn btn-primary" style="width:100%;">Continue</button>
+              <button type="submit" class="btn btn-primary" style="width:100%;">Sign In</button>
             </div>
           </form>
 
           <details class="minimal-trial-details">
             <summary>
               <span>Quick trial accounts (password: <code class="mono">avartan2026</code>)</span>
-              <span class="mono" style="font-size:0.72rem;">+</span>
+              <span class="mono">+</span>
             </summary>
             <div class="minimal-trial-list">${trialRows}</div>
           </details>
@@ -886,7 +886,7 @@
               <input class="input" type="email" name="email" required placeholder="alumnus@domain.com" />
             </div>
             <div class="form-field">
-              <label>Batch Year *</label>
+              <label>Graduation Batch *</label>
               <input class="input" type="number" name="batch_year" required placeholder="2020" />
             </div>
             <div class="form-field">
@@ -899,12 +899,12 @@
               </select>
             </div>
             <div class="form-field full">
-              <label>Organization &amp; Role *</label>
+              <label>Current Organization &amp; Role *</label>
               <input class="input" name="company_or_title" required placeholder="e.g., Propulsion Engineer, Company" />
             </div>
             <div class="form-field full">
               <label>Create Password *</label>
-              <input class="input" type="password" name="password" required minlength="6" placeholder="Minimum 6 characters" />
+              <input class="input" type="password" name="password" required minlength="6" />
             </div>
             <div class="form-field full">
               <label class="checkbox-card">
@@ -913,7 +913,7 @@
               </label>
             </div>
             <div class="form-field full">
-              <button type="submit" class="btn btn-primary" style="width:100%;">Create Alumni Account</button>
+              <button type="submit" class="btn btn-primary" style="width:100%;">Create Verified Alumni Profile</button>
             </div>
           </form>
         </div>
@@ -953,7 +953,7 @@
               identifier: fd.get("identifier"),
               password: fd.get("password"),
             });
-            showToast(`Signed in as ${res.user.full_name}`, "success");
+            showToast(`Welcome back, ${res.user.full_name}`, "success");
             closeModal();
             if (onAuthChange) onAuthChange();
           } catch (err) {
@@ -974,7 +974,7 @@
               password: fd.get("password"),
               non_monetary_pledge: fd.get("non_monetary_pledge") === "on",
             });
-            showToast(`Welcome to Avartan, ${res.user.full_name}`, "success");
+            showToast(`Welcome to Avartan Alumni Circle, ${res.user.full_name}!`, "success");
             closeModal();
             if (onAuthChange) onAuthChange();
           } catch (err) {
@@ -986,12 +986,12 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Minimalist Signed-In Account Modal
+  // Streamlined Signed-In Account Modal
   // ---------------------------------------------------------------------------
   function openAccountModal(user, { onViewPortfolio, onEditProfile, onSwitchAccount, onSignOut }) {
     const clubs = Object.entries(user.clubs || {});
     openModal({
-      title: "Account",
+      title: "My Account",
       narrow: true,
       bodyHtml: `
         <div class="account-sheet-head">
@@ -1016,8 +1016,8 @@
 
         ${
           clubs.length
-            ? `<div style="margin-bottom:18px;">
-                <div class="mono" style="font-size:0.68rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--ink-subtle);margin-bottom:6px;">Active Affiliations</div>
+            ? `<div style="margin-bottom:16px;">
+                <div class="mono" style="font-size:0.68rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--ink-subtle);margin-bottom:6px;">Active Lab Roles</div>
                 <div class="chip-row" style="margin-top:0;">
                   ${clubs.map(([slug, role]) => `<span class="chip mono">${esc(slug.toUpperCase())} · ${esc(String(role).replace("_", " "))}</span>`).join("")}
                 </div>
@@ -1029,18 +1029,18 @@
           ${
             user.usn || user.id
               ? `<button type="button" class="account-menu-item" id="acc-btn-portfolio">
-                  <span>View Verified Portfolio</span>
-                  <span class="mono" style="color:var(--ink-subtle);">&rarr;</span>
+                  <span>View My Verified Portfolio</span>
+                  <span class="mono">&rarr;</span>
                 </button>`
               : ""
           }
           <button type="button" class="account-menu-item" id="acc-btn-edit">
             <span>Edit Profile &amp; Social Links</span>
-            <span class="mono" style="color:var(--ink-subtle);">&rarr;</span>
+            <span class="mono">&rarr;</span>
           </button>
           <button type="button" class="account-menu-item" id="acc-btn-switch">
-            <span>Switch Account</span>
-            <span class="mono" style="color:var(--ink-subtle);">&rarr;</span>
+            <span>Switch Account / Trial Role</span>
+            <span class="mono">&rarr;</span>
           </button>
           <button type="button" class="account-menu-item danger" id="acc-btn-logout">
             <span>Sign Out</span>
@@ -1420,21 +1420,21 @@
       title: `Verified Recruiter Portfolio — ${dossier.full_name}`,
       wide: true,
       bodyHtml: `
-        <div class="dossier-banner" style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;">
+        <div class="dossier-banner">
           <div style="display:flex;align-items:center;gap:16px;">
             ${avatarHtml(dossier.full_name, dossier.avatar_url, "lg")}
             <div>
-              <div class="mono" style="font-size:0.68rem;color:var(--accent);letter-spacing:0.08em;text-transform:uppercase;font-weight:600;">Department-Verified Engineering Portfolio · SIT Mangaluru</div>
-              <h3 style="margin:4px 0;color:var(--ink);font-size:1.28rem;">${esc(dossier.full_name)}</h3>
-              <div style="font-size:0.86rem;color:var(--ink-muted);">${esc(dossier.recruiter_headline || dossier.company_or_title)}</div>
-              <div class="mono" style="font-size:0.75rem;color:var(--ink-subtle);margin-top:4px;">
+              <div class="mono" style="font-size:0.7rem;color:#7dd3fc;letter-spacing:0.08em;text-transform:uppercase;">Department-Verified Engineering Portfolio · SIT Mangaluru</div>
+              <h3 style="margin:3px 0;color:#fff;font-size:1.3rem;">${esc(dossier.full_name)}</h3>
+              <div style="font-size:0.86rem;color:#e2e8f0;">${esc(dossier.recruiter_headline || dossier.company_or_title)}</div>
+              <div class="mono" style="font-size:0.76rem;color:#94a3b8;margin-top:4px;">
                 ${dossier.usn ? `USN: ${esc(dossier.usn)} · ` : ""}${dossier.batch_year ? `Batch of ${esc(dossier.batch_year)} · ` : ""}${esc(dossier.department)}
               </div>
             </div>
           </div>
           <div style="display:flex;flex-direction:column;gap:8px;align-items:flex-end;">
-            <button type="button" class="btn btn-primary btn-sm" id="btn-copy-recruiter-link">Copy Recruiter Link</button>
-            <button type="button" class="btn btn-secondary btn-xs" id="btn-print-dossier">Print / Save PDF Dossier</button>
+            <button type="button" class="btn btn-hero btn-sm" id="btn-copy-recruiter-link">Copy Recruiter Link</button>
+            <button type="button" class="btn btn-hero-ghost btn-xs" id="btn-print-dossier">Print / Save PDF Dossier</button>
           </div>
         </div>
 
@@ -2154,11 +2154,11 @@
       wide: true,
       bodyHtml: `
         <div class="citation-frame">
-          <div class="mono" style="font-size:0.68rem;letter-spacing:0.12em;text-transform:uppercase;color:var(--accent);font-weight:600;">
+          <div class="mono" style="font-size:0.7rem;letter-spacing:0.12em;text-transform:uppercase;color:#0369a1;font-weight:700;">
             AVARTAN · DEPT. OF AERONAUTICAL ENGINEERING · SRINIVAS INSTITUTE OF TECHNOLOGY, MANGALURU
           </div>
-          <div style="margin:14px 0;">
-            <span class="tier-seal ${esc(h.tier_key)}">${esc(h.tier)}</span>
+          <div style="margin:12px 0;">
+            <span class="tier-seal ${esc(h.tier_key)}">★ ${esc(h.tier)}</span>
           </div>
           <div style="font-size:0.84rem;color:var(--ink-subtle);font-style:italic;">Proudly Conferred Upon</div>
           <h2 style="margin:4px 0 2px;font-size:1.75rem;color:var(--ink);">${esc(h.name)}</h2>
