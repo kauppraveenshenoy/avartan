@@ -276,6 +276,73 @@ CREATE TABLE IF NOT EXISTS expertise_needs (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS alumni_job_openings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    alumni_user_id INTEGER REFERENCES users(id),
+    alumni_name TEXT NOT NULL,
+    alumni_email TEXT NOT NULL,
+    alumni_batch INTEGER,
+    company TEXT NOT NULL,
+    title TEXT NOT NULL,
+    role_type TEXT NOT NULL CHECK(role_type IN ('Full-Time', 'Internship', 'Project Fellowship', 'Direct Alumni Referral')),
+    location_mode TEXT NOT NULL,
+    target_club TEXT NOT NULL DEFAULT 'all',
+    experience_level TEXT NOT NULL DEFAULT 'Final Year / Freshers',
+    skills_required TEXT NOT NULL,
+    application_target TEXT NOT NULL,
+    deadline TEXT NOT NULL,
+    description TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'closed')),
+    hod_verified INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS job_interests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id INTEGER NOT NULL REFERENCES alumni_job_openings(id) ON DELETE CASCADE,
+    student_name TEXT NOT NULL,
+    usn TEXT NOT NULL,
+    email TEXT NOT NULL,
+    note TEXT DEFAULT '',
+    created_at TEXT NOT NULL,
+    UNIQUE(job_id, usn)
+);
+
+CREATE TABLE IF NOT EXISTS alumni_rd_collaborations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    alumni_user_id INTEGER REFERENCES users(id),
+    alumni_name TEXT NOT NULL,
+    alumni_email TEXT NOT NULL,
+    alumni_batch INTEGER,
+    organization TEXT NOT NULL,
+    collab_type TEXT NOT NULL CHECK(collab_type IN (
+        'Joint R&D Prototype',
+        'Industry Capstone / Problem Statement',
+        'Lab & Testing Partnership',
+        'MoU / Curriculum Advisory',
+        'Joint Research Paper / Patent'
+    )),
+    target_lab TEXT NOT NULL DEFAULT 'all',
+    title TEXT NOT NULL,
+    technical_scope TEXT NOT NULL,
+    expected_outcome TEXT NOT NULL,
+    preferred_slot TEXT DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending_review' CHECK(status IN ('pending_review', 'discussion_scheduled', 'active_collab', 'completed', 'declined')),
+    faculty_response TEXT DEFAULT '',
+    reviewed_by INTEGER REFERENCES users(id),
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS alumni_honors (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    alumni_email TEXT UNIQUE NOT NULL,
+    alumni_name TEXT NOT NULL,
+    distinction_title TEXT NOT NULL,
+    citation_note TEXT NOT NULL,
+    awarded_by TEXT NOT NULL DEFAULT 'Dr. Praveen Shenoy, Professor, HOD & Faculty In-Charge',
+    awarded_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS saosc_fleet (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     callsign TEXT UNIQUE NOT NULL,
@@ -945,4 +1012,109 @@ def seed_data(conn: sqlite3.Connection) -> None:
     conn.executemany(
         "INSERT INTO parallax_assets (title, model_key, category, engine, summary, course_tag, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
         xr_assets,
+    )
+
+    # 14. Exclusive Alumni Portal Seed Data: Career Openings, R&D Collaborations & Orbital Honours
+    jobs = [
+        (
+            uid["sanjana.alumni@uavtech.in"], "Sanjana Pai", "sanjana.alumni@uavtech.in", 2021,
+            "AeroDynamics India", "Junior Flight Controls & ArduPilot Integration Engineer",
+            "Full-Time", "Bengaluru (Hybrid)", "saosc", "Final Year / 2026–2027 Freshers",
+            "ArduPilot, PX4, Pixhawk, MAVLink, Flight Testing, Python",
+            "careers@aerodynamics.in (Mention SIT Avartan Referral — Sanjana Pai)", dstr(28),
+            "Seeking hands-on aeronautical graduates who have integrated Pixhawk flight controllers, tuned PID loops, and run outdoor UAV trials. Direct alumni referral to our GNC hiring panel.",
+            "open", 1, ts(-4)
+        ),
+        (
+            uid["deepak.alumni@aerospace.in"], "Deepak M. K.", "deepak.alumni@aerospace.in", 2019,
+            "Lakshya Space", "Summer Propulsion & CubeSat Structures Intern",
+            "Internship", "Bengaluru / Mangaluru Remote-Hybrid", "lakshya", "5th–7th Semester Aero Students",
+            "OpenRocket, SolidWorks, ANSYS, 3D Printing, LoRa Telemetry",
+            "internships@lakshyaspace.in", dstr(21),
+            "8-week intensive internship working alongside SIT alumni founders on small-satellite deployables, composite airframes, and static-fire DAQ validation. Avartan Recruiter Portfolio encouraged!",
+            "open", 1, ts(-6)
+        ),
+        (
+            uid["varun.alumni@xrflight.io"], "Varun Acharya", "varun.alumni@xrflight.io", 2022,
+            "SkySim Labs", "Aerospace XR Visualization & Unity Developer (Referral)",
+            "Direct Alumni Referral", "Hyderabad / Remote", "parallax", "Final Year & Pre-Final Year",
+            "Unity XR, OpenXR, Blender CAD Cleanup, C#, WebGL",
+            "varun.alumni@xrflight.io", dstr(35),
+            "Our flight-simulation team is hiring aeronautical engineers passionate about interactive VR cockpit trainers and jet-engine digital twins. Share your Avartan Recruiter Portfolio link directly.",
+            "open", 1, ts(-2)
+        ),
+    ]
+    conn.executemany(
+        """
+        INSERT INTO alumni_job_openings (
+            alumni_user_id, alumni_name, alumni_email, alumni_batch, company, title,
+            role_type, location_mode, target_club, experience_level, skills_required,
+            application_target, deadline, description, status, hod_verified, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        jobs,
+    )
+
+    first_job = conn.execute("SELECT id FROM alumni_job_openings ORDER BY id LIMIT 1").fetchone()
+    if first_job:
+        conn.execute(
+            "INSERT INTO job_interests (job_id, student_name, usn, email, note, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (first_job["id"], "Karthik Nayak", "4SN23AE014", "karthik.saosc@sitmng.ac.in", "Sharing my HOD-verified Avartan portfolio featuring Garuda-X4 ArduPilot autonomy & LiDAR landing.", ts(-1)),
+        )
+
+    rd_collabs = [
+        (
+            uid["deepak.alumni@aerospace.in"], "Deepak M. K.", "deepak.alumni@aerospace.in", 2019,
+            "Lakshya Space", "Joint R&D Prototype", "lakshya",
+            "Modular 3D-Printed Carbon-Fiber Sounding Rocket Airframe & Telemetry Testbed",
+            "Co-developing a reusable, low-cost sounding rocket fuselage and ground-station protocol jointly between SIT's Srinivas Lakshya Innovation Centre and Lakshya Space engineers (purely academic/technical R&D collaboration).",
+            "Joint IEEE/AeSI student-industry technical paper + validated 1 km test flight dossier for SIT.",
+            "Saturdays, 11:00 AM IST (Campus / Video)",
+            "active_collab", "Approved as official Departmental R&D Collaboration with SIT Aeronautical Engineering. Lab 202 assigned.", uid["hod.aero@sitmng.ac.in"], ts(-14)
+        ),
+        (
+            uid["sanjana.alumni@uavtech.in"], "Sanjana Pai", "sanjana.alumni@uavtech.in", 2021,
+            "AeroDynamics India", "Industry Capstone / Problem Statement", "saosc",
+            "GPS-Denied Coastal Wind-Shear Compensation for Autonomous Fixed-Wing UAVs",
+            "Proposing a real-world final-year capstone problem statement with bi-weekly technical mentorship from AeroDynamics India GNC engineers utilizing SAOSC's Pitot airspeed & Pixhawk fleet.",
+            "Open-source ArduPlane EKF3 benchmark dataset & 2 student capstone theses guided by alumni.",
+            "Weekday evenings 6:00 PM IST (Online)",
+            "discussion_scheduled", "Meeting scheduled with Dr. Praveen Shenoy to align with 7th-semester project batches.", uid["hod.aero@sitmng.ac.in"], ts(-5)
+        ),
+        (
+            uid["varun.alumni@xrflight.io"], "Varun Acharya", "varun.alumni@xrflight.io", 2022,
+            "SkySim Labs", "MoU / Curriculum Advisory", "parallax",
+            "Academic Collaboration on Open-Access VR Aircraft Maintenance Modules for VTU Aero Labs",
+            "Sharing open-source XR scene templates and co-authoring virtual aircraft teardown lab manuals with Aero Parallax students under Dr. Praveen Shenoy's guidance.",
+            "Published department WebXR lab pack accessible across SIT Aeronautical semesters.",
+            "Flexible — next week",
+            "pending_review", "", None, ts(-1)
+        ),
+    ]
+    conn.executemany(
+        """
+        INSERT INTO alumni_rd_collaborations (
+            alumni_user_id, alumni_name, alumni_email, alumni_batch, organization,
+            collab_type, target_lab, title, technical_scope, expected_outcome,
+            preferred_slot, status, faculty_response, reviewed_by, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        rd_collabs,
+    )
+
+    honors = [
+        (
+            "deepak.alumni@aerospace.in",
+            "Deepak M. K.",
+            "Kármán Laureate",
+            "Conferred in recognition of exemplary non-monetary service to SIT Aeronautical Engineering—mentoring CanSat Flight Readiness Reviews, opening student internships, and spearheading joint sounding-rocket R&D with Srinivas Lakshya Innovation Centre.",
+            "Dr. Praveen Shenoy, Professor, HOD & Faculty In-Charge",
+            dstr(-10)
+        ),
+    ]
+    conn.executemany(
+        "INSERT INTO alumni_honors (alumni_email, alumni_name, distinction_title, citation_note, awarded_by, awarded_at) VALUES (?, ?, ?, ?, ?, ?)",
+        honors,
     )

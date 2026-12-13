@@ -267,6 +267,10 @@ class AvartanHandler(BaseHTTPRequestHandler):
             self._send_json(200, api.get_alumni_overview(conn, user, club_slug=slug))
             return
 
+        if path == "/api/alumni/portal":
+            self._send_json(200, api.get_alumni_portal(conn, user))
+            return
+
         if path == "/api/governance/dashboard":
             self._send_json(200, api.get_governance_dashboard(conn, user))
             return
@@ -415,6 +419,33 @@ class AvartanHandler(BaseHTTPRequestHandler):
 
         if path == "/api/media/upload":
             self._send_json(201, api.upload_media_file(user, payload))
+            return
+
+        if path == "/api/alumni/jobs":
+            self._send_json(201, api.create_alumni_job(conn, user, payload))
+            return
+
+        m_job_int = re.fullmatch(r"/api/alumni/jobs/(\d+)/interest", path)
+        if m_job_int:
+            self._send_json(201, api.apply_alumni_job(conn, user, int(m_job_int.group(1)), payload))
+            return
+
+        m_job_st = re.fullmatch(r"/api/alumni/jobs/(\d+)/status", path)
+        if m_job_st:
+            self._send_json(200, api.update_alumni_job_status(conn, user, int(m_job_st.group(1)), payload))
+            return
+
+        if path == "/api/alumni/rd":
+            self._send_json(201, api.submit_rd_collaboration(conn, user, payload))
+            return
+
+        m_rd_rev = re.fullmatch(r"/api/alumni/rd/(\d+)/review", path)
+        if m_rd_rev:
+            self._send_json(200, api.review_rd_collaboration(conn, user, int(m_rd_rev.group(1)), payload))
+            return
+
+        if path == "/api/alumni/honors":
+            self._send_json(201, api.confer_alumni_honor(conn, user, payload))
             return
 
         self._send_json(404, {"error": f"Unknown API route: {path}"})

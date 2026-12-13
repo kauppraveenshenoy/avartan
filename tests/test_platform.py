@@ -427,6 +427,146 @@ class AvartanPlatformTest(unittest.TestCase):
         )
         self.assertEqual(st_ev, 201)
 
+    def test_11_exclusive_alumni_portal_jobs_rd_and_honours(self) -> None:
+        # 1. Public main-domain Alumni Portal loads jobs, active/scheduled R&D, workshops, tiers, and sole Faculty In-Charge
+        status, portal, _ = self._req("GET", "/api/alumni/portal", host="avartan.in")
+        self.assertEqual(status, 200)
+        self.assertEqual(portal["faculty_incharge"]["name"], "Dr. Praveen Shenoy")
+        self.assertEqual(len(portal["recognition_tiers"]), 4)
+        self.assertGreaterEqual(len(portal["jobs"]), 3)
+        self.assertGreaterEqual(len(portal["rd_collaborations"]), 2)
+        self.assertTrue(
+            any(h["name"] == "Deepak M. K." and "Laureate" in h["tier"] for h in portal["honour_roll"]),
+            f"Expected Deepak M. K. as Laureate in honour_roll: {portal['honour_roll']}",
+        )
+
+        # 2. Alumnus posts a new Career Opening & student applies linking Verified Recruiter Portfolio (USN)
+        alumni_cookie = self._login("sanjana.alumni@uavtech.in")
+        st_job, job_res, _ = self._req(
+            "POST",
+            "/api/alumni/jobs",
+            {
+                "alumni_name": "Sanjana Pai",
+                "alumni_email": "sanjana.alumni@uavtech.in",
+                "alumni_batch": 2021,
+                "company": "AeroDynamics India",
+                "title": "Flight Test Instrumentation Intern",
+                "role_type": "Internship",
+                "location_mode": "Bengaluru · Hybrid",
+                "target_club": "saosc",
+                "experience_level": "6th/7th Sem Students",
+                "skills_required": "Pixhawk, Pitot Telemetry, Python",
+                "application_target": "sanjana.alumni@uavtech.in",
+                "deadline": "2027-03-15",
+                "description": "6-month paid internship on UAV flight test instrumentation & telemetry analysis.",
+            },
+            cookie=alumni_cookie,
+        )
+        self.assertEqual(st_job, 201, f"Job creation failed: {job_res}")
+        job_id = job_res["id"]
+
+        student_cookie = self._login("shreya.saosc@sitmng.ac.in")
+        st_apply, apply_res, _ = self._req(
+            "POST",
+            f"/api/alumni/jobs/{job_id}/interest",
+            {
+                "student_name": "Shreya Kulkarni",
+                "usn": "4SN23AE029",
+                "email": "shreya.saosc@sitmng.ac.in",
+                "note": "Built redundant Pixhawk power harness and Pitot bench at SAOSC.",
+            },
+            cookie=student_cookie,
+        )
+        self.assertEqual(st_apply, 201, f"Job interest failed: {apply_res}")
+
+        # Duplicate application for same USN returns 409
+        st_dup, _, _ = self._req(
+            "POST",
+            f"/api/alumni/jobs/{job_id}/interest",
+            {"student_name": "Shreya Kulkarni", "usn": "4SN23AE029", "email": "shreya.saosc@sitmng.ac.in"},
+            cookie=student_cookie,
+        )
+        self.assertEqual(st_dup, 409)
+
+        # Posting alumnus can see Shreya's linked USN applicant entry
+        _, portal_alum, _ = self._req("GET", "/api/alumni/portal", cookie=alumni_cookie)
+        new_job = next(j for j in portal_alum["jobs"] if j["id"] == job_id)
+        self.assertTrue(any(a["usn"] == "4SN23AE029" for a in new_job["applicants"]))
+
+        # 3. Alumnus submits an R&D Collaboration proposal directly to Dr. Praveen Shenoy
+        st_rd, rd_res, _ = self._req(
+            "POST",
+            "/api/alumni/rd",
+            {
+                "alumni_name": "Sanjana Pai",
+                "alumni_email": "sanjana.alumni@uavtech.in",
+                "alumni_batch": 2021,
+                "organization": "AeroDynamics India",
+                "collab_type": "Joint Research Paper / Patent",
+                "target_lab": "saosc",
+                "title": "Low-Cost MEMS Pitot Calibration Under Tropical Gust Profiles",
+                "technical_scope": "Co-authoring an experimental aerodynamic characterization study with SAOSC students.",
+                "expected_outcome": "Joint IEEE/AIAA student conference paper with SIT Mangaluru co-authorship.",
+                "preferred_slot": "Fridays 4 PM IST",
+            },
+            cookie=alumni_cookie,
+        )
+        self.assertEqual(st_rd, 201, f"R&D submit failed: {rd_res}")
+        rd_id = rd_res["id"]
+
+        # Non-HOD cannot review/approve R&D proposals
+        st_forbid_rd, _, _ = self._req(
+            "POST",
+            f"/api/alumni/rd/{rd_id}/review",
+            {"status": "active_collab", "faculty_response": "Unauthorized"},
+            cookie=alumni_cookie,
+        )
+        self.assertEqual(st_forbid_rd, 403)
+
+        # Dr. Praveen Shenoy (HOD & Sole Faculty In-Charge) activates the R&D collaboration
+        hod_cookie = self._login("hod.aero@sitmng.ac.in")
+        st_ok_rd, _, _ = self._req(
+            "POST",
+            f"/api/alumni/rd/{rd_id}/review",
+            {"status": "active_collab", "faculty_response": "Approved — assigning 6th-sem SAOSC avionics team."},
+            cookie=hod_cookie,
+        )
+        self.assertEqual(st_ok_rd, 200)
+
+        # 4. HOD confers official Orbital Patron / Kármán Laureate Citation (non-HOD blocked)
+        st_forbid_hon, _, _ = self._req(
+            "POST",
+            "/api/alumni/honors",
+            {
+                "alumni_email": "sanjana.alumni@uavtech.in",
+                "alumni_name": "Sanjana Pai",
+                "distinction_title": "Orbital Patron",
+                "citation_note": "Unauthorized",
+            },
+            cookie=alumni_cookie,
+        )
+        self.assertEqual(st_forbid_hon, 403)
+
+        st_hon, _, _ = self._req(
+            "POST",
+            "/api/alumni/honors",
+            {
+                "alumni_email": "sanjana.alumni@uavtech.in",
+                "alumni_name": "Sanjana Pai",
+                "distinction_title": "Kármán Laureate",
+                "citation_note": "Conferred for sustained multi-pillar mentorship in UAV internships, R&D, and student workshops.",
+            },
+            cookie=hod_cookie,
+        )
+        self.assertEqual(st_hon, 201)
+
+        _, portal_after, _ = self._req("GET", "/api/alumni/portal")
+        sanjana = next(h for h in portal_after["honour_roll"] if h["email"] == "sanjana.alumni@uavtech.in")
+        self.assertEqual(sanjana["tier"], "Kármán Laureate")
+        self.assertEqual(sanjana["tier_key"], "laureate")
+        self.assertGreaterEqual(sanjana["jobs_count"], 2)
+        self.assertGreaterEqual(sanjana["rd_count"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

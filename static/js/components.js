@@ -1126,13 +1126,24 @@
       )
       .join("");
 
+    const rdRows = (report.alumni_rd_collaborations || [])
+      .map(
+        (r) => `
+      <tr>
+        <td><strong>${esc(r.title)}</strong><br/><small>${esc(r.collab_type)}</small></td>
+        <td>${esc(r.alumni_name)} ${r.alumni_batch ? `(${esc(r.alumni_batch)})` : ""}<br/><small>${esc(r.organization)}</small></td>
+        <td>${statusBadge(r.status)}</td>
+      </tr>`
+      )
+      .join("");
+
     openModal({
       title: "NAAC / NBA Annual Technical Clubs Activity Summary",
       wide: true,
       bodyHtml: `
         <div class="callout callout-info">
           <strong>${esc(report.department)}</strong> — ${esc(report.institution)}<br/>
-          HOD: <strong>${esc(report.hod)}</strong> · Generated: <span class="mono">${esc(report.generated_at)}</span><br/>
+          HOD &amp; Sole Faculty In-Charge: <strong>${esc(report.hod)}</strong> · Generated: <span class="mono">${esc(report.generated_at)}</span><br/>
           <small>${esc(report.non_monetary_note)}</small>
         </div>
         <h4 style="margin:0 0 8px;">Club Subdomains Operational Summary</h4>
@@ -1142,11 +1153,18 @@
             <tbody>${clubRows}</tbody>
           </table>
         </div>
-        <h4 style="margin:0 0 8px;">Verified Non-Monetary Alumni Workshops & Tech Talks</h4>
+        <h4 style="margin:0 0 8px;">Verified Non-Monetary Alumni Workshops &amp; Tech Talks</h4>
+        <div class="table-wrap" style="margin-bottom:18px;">
+          <table>
+            <thead><tr><th>Session</th><th>Alumnus &amp; Organization</th><th>Date</th><th>Status</th></tr></thead>
+            <tbody>${sessionRows}</tbody>
+          </table>
+        </div>
+        <h4 style="margin:0 0 8px;">Industry–Alumni R&amp;D Collaborations (${(report.alumni_rd_collaborations || []).length}) &amp; Career Openings Shared (${esc(report.alumni_jobs_count || 0)})</h4>
         <div class="table-wrap" style="margin-bottom:14px;">
           <table>
-            <thead><tr><th>Session</th><th>Alumnus & Organization</th><th>Date</th><th>Status</th></tr></thead>
-            <tbody>${sessionRows}</tbody>
+            <thead><tr><th>Collaboration Proposal</th><th>Alumnus &amp; Organization</th><th>Status</th></tr></thead>
+            <tbody>${rdRows || `<tr><td colspan="3" class="muted">No active R&amp;D collaborations recorded yet.</td></tr>`}</tbody>
           </table>
         </div>
         <div style="display:flex;justify-content:flex-end;gap:10px;">
@@ -1762,6 +1780,389 @@
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // Exclusive Main-Domain Alumni Portal Modals:
+  // Post Job, Apply with Verified Portfolio, R&D Desk, Official Citation, HOD Award
+  // ---------------------------------------------------------------------------
+  function openPostJobModal(user, onSuccess) {
+    openModal({
+      title: "Post Job, Internship or Referral Opening for SIT Students",
+      wide: true,
+      bodyHtml: `
+        <div class="callout callout-info">
+          <strong>Zero Fees · Direct Opportunity:</strong> Posting verified internships, full-time openings, or referrals connects you directly to students with HOD-verified Avartan Recruiter Portfolios—and earns credit on the <strong>Avartan Orbital Honour Wall</strong>.
+        </div>
+        <form id="post-job-form" class="form-grid">
+          <div class="form-field">
+            <label>Your Name (Alumnus) *</label>
+            <input class="input" name="alumni_name" required value="${esc(user ? user.full_name : "")}" placeholder="e.g., Sanjana Pai" />
+          </div>
+          <div class="form-field">
+            <label>Your Email *</label>
+            <input class="input" type="email" name="alumni_email" required value="${esc(user ? user.email : "")}" placeholder="you@company.com" />
+          </div>
+          <div class="form-field">
+            <label>SIT Batch Year</label>
+            <input class="input" type="number" name="alumni_batch" value="${esc(user && user.batch_year ? user.batch_year : "")}" placeholder="e.g., 2021" />
+          </div>
+          <div class="form-field">
+            <label>Hiring Company / Organization *</label>
+            <input class="input" name="company" required value="${esc(user ? user.company_or_title : "")}" placeholder="e.g., AeroDynamics India / HAL / Startup" />
+          </div>
+          <div class="form-field full">
+            <label>Role / Opening Title *</label>
+            <input class="input" name="title" required placeholder="e.g., Junior UAV Flight Controls Engineer / Summer Propulsion Intern" />
+          </div>
+          <div class="form-field">
+            <label>Opportunity Type *</label>
+            <select class="select" name="role_type" required>
+              <option value="Full-Time">Full-Time</option>
+              <option value="Internship">Internship</option>
+              <option value="Direct Alumni Referral">Direct Alumni Referral</option>
+              <option value="Project Fellowship">Project Fellowship</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label>Location &amp; Mode *</label>
+            <input class="input" name="location_mode" required placeholder="e.g., Bengaluru (Hybrid) / Remote" />
+          </div>
+          <div class="form-field">
+            <label>Best Fit Club Background</label>
+            <select class="select" name="target_club">
+              <option value="all">All Aeronautical Engineering Students</option>
+              <option value="saosc">SAOSC (Drones &amp; RC Planes)</option>
+              <option value="lakshya">Srinivas Lakshya (Rockets &amp; CubeSats)</option>
+              <option value="parallax">Aero Parallax (AR/VR &amp; Digital Twins)</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label>Experience / Eligibility</label>
+            <input class="input" name="experience_level" value="Final Year / Freshers" placeholder="e.g., 5th–7th Sem Intern / 0–2 Yrs" />
+          </div>
+          <div class="form-field full">
+            <label>Key Skills Required (comma-separated) *</label>
+            <input class="input" name="skills_required" required placeholder="ArduPilot, SolidWorks, ANSYS, Python, Unity XR" />
+          </div>
+          <div class="form-field">
+            <label>Application Link or Referral Email *</label>
+            <input class="input" name="application_target" required placeholder="https://careers... or referral@company.com" />
+          </div>
+          <div class="form-field">
+            <label>Application Deadline *</label>
+            <input class="input" type="date" name="deadline" value="${defaultDueDate(21)}" required />
+          </div>
+          <div class="form-field full">
+            <label>Role Description &amp; Advice for SIT Applicants *</label>
+            <textarea class="textarea" name="description" required placeholder="Share what the team builds and what club projects stand out to hiring managers..."></textarea>
+          </div>
+          <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
+            <button type="button" class="btn btn-secondary" id="cancel-job">Cancel</button>
+            <button type="submit" class="btn btn-primary">Publish Career Opening</button>
+          </div>
+        </form>
+      `,
+      onMount(root) {
+        root.querySelector("#cancel-job").addEventListener("click", closeModal);
+        root.querySelector("#post-job-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          try {
+            const res = await global.AvartanAPI.createAlumniJob(Object.fromEntries(fd.entries()));
+            showToast(res.message, "success");
+            closeModal();
+            if (onSuccess) onSuccess();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      },
+    });
+  }
+
+  function openApplyJobModal(job, user, onSuccess) {
+    openModal({
+      title: `Express Interest — ${job.title}`,
+      bodyHtml: `
+        <div class="callout callout-info">
+          <strong>${esc(job.company)}</strong> · ${esc(job.role_type)} · ${esc(job.location_mode)}<br/>
+          Posted by SIT Alumnus <strong>${esc(job.alumni_name)}</strong>. Submitting your USN automatically attaches your <strong>HOD-Verified Avartan Recruiter Portfolio</strong>!
+        </div>
+        <form id="apply-job-form" class="form-grid">
+          <div class="form-field">
+            <label>Your Full Name *</label>
+            <input class="input" name="student_name" required value="${esc(user ? user.full_name : "")}" />
+          </div>
+          <div class="form-field">
+            <label>USN (Links Your Verified Portfolio) *</label>
+            <input class="input mono" name="usn" required value="${esc(user && user.usn ? user.usn : "")}" placeholder="e.g., 4SN23AE014" />
+          </div>
+          <div class="form-field full">
+            <label>Email *</label>
+            <input class="input" type="email" name="email" required value="${esc(user ? user.email : "")}" />
+          </div>
+          <div class="form-field full">
+            <label>Brief Pitch &amp; Relevant Club Projects</label>
+            <textarea class="textarea" name="note" placeholder="Highlight your SAOSC / Lakshya / Parallax builds, competitions, or sensors worked on..."></textarea>
+          </div>
+          <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
+            <button type="button" class="btn btn-secondary" id="cancel-japp">Cancel</button>
+            <button type="submit" class="btn btn-primary">Submit with Verified Portfolio</button>
+          </div>
+        </form>
+      `,
+      onMount(root) {
+        root.querySelector("#cancel-japp").addEventListener("click", closeModal);
+        root.querySelector("#apply-job-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          try {
+            const res = await global.AvartanAPI.applyAlumniJob(job.id, Object.fromEntries(fd.entries()));
+            showToast(res.message, "success");
+            closeModal();
+            if (onSuccess) onSuccess();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      },
+    });
+  }
+
+  function openRdCollabModal(user, onSuccess) {
+    openModal({
+      title: "Connect with Faculty In-Charge (Dr. Praveen Shenoy) — R&D & SIT Collaboration",
+      wide: true,
+      bodyHtml: `
+        <div class="callout callout-info">
+          <strong>Direct Institutional R&amp;D Channel:</strong> Proposals submitted here go directly to <strong>Dr. Praveen Shenoy</strong> (Professor, HOD &amp; Sole Faculty In-Charge, Dept. of Aeronautical Engineering, SIT Mangaluru) for academic/technical R&amp;D, joint prototypes, capstones, or MoU discussions—strictly non-monetary.
+        </div>
+        <form id="rd-collab-form" class="form-grid">
+          <div class="form-field">
+            <label>Your Name (Alumnus) *</label>
+            <input class="input" name="alumni_name" required value="${esc(user ? user.full_name : "")}" />
+          </div>
+          <div class="form-field">
+            <label>Email *</label>
+            <input class="input" type="email" name="alumni_email" required value="${esc(user ? user.email : "")}" />
+          </div>
+          <div class="form-field">
+            <label>SIT Batch Year</label>
+            <input class="input" type="number" name="alumni_batch" value="${esc(user && user.batch_year ? user.batch_year : "")}" placeholder="e.g., 2019" />
+          </div>
+          <div class="form-field">
+            <label>Company / Research Organization *</label>
+            <input class="input" name="organization" required value="${esc(user ? user.company_or_title : "")}" placeholder="e.g., Lakshya Space / NAL / Industry Lab" />
+          </div>
+          <div class="form-field">
+            <label>Collaboration Track *</label>
+            <select class="select" name="collab_type" required>
+              <option value="Joint R&D Prototype">Joint R&amp;D Prototype</option>
+              <option value="Industry Capstone / Problem Statement">Industry Capstone / Problem Statement</option>
+              <option value="Lab & Testing Partnership">Lab &amp; Testing Partnership</option>
+              <option value="MoU / Curriculum Advisory">MoU / Curriculum Advisory</option>
+              <option value="Joint Research Paper / Patent">Joint Research Paper / Patent</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label>Target SIT Lab</label>
+            <select class="select" name="target_lab">
+              <option value="all">Department-Wide (SIT Aero)</option>
+              <option value="saosc">SAOSC (Drones &amp; RC Planes)</option>
+              <option value="lakshya">Srinivas Lakshya (Rockets &amp; CubeSats)</option>
+              <option value="parallax">Aero Parallax (AR/VR Studio)</option>
+            </select>
+          </div>
+          <div class="form-field full">
+            <label>Collaboration Title *</label>
+            <input class="input" name="title" required placeholder="e.g., Joint Autonomous VTOL Wind-Shear Control Research with SAOSC" />
+          </div>
+          <div class="form-field full">
+            <label>Technical Scope &amp; Proposed Role of SIT Students / Labs *</label>
+            <textarea class="textarea" name="technical_scope" required placeholder="Describe the technical challenge, hardware/software scope, and how your team would collaborate with Dr. Praveen Shenoy and SIT students..."></textarea>
+          </div>
+          <div class="form-field full">
+            <label>Expected Academic / Research Outcome *</label>
+            <input class="input" name="expected_outcome" required placeholder="e.g., Joint IEEE/AeSI paper, validated prototype, or 2 mentored final-year projects" />
+          </div>
+          <div class="form-field full">
+            <label>Preferred Discussion Slot with Dr. Praveen Shenoy</label>
+            <input class="input" name="preferred_slot" placeholder="e.g., Saturdays 11 AM IST (Campus or Video Call)" />
+          </div>
+          <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
+            <button type="button" class="btn btn-secondary" id="cancel-rd">Cancel</button>
+            <button type="submit" class="btn btn-primary">Send Proposal to Dr. Praveen Shenoy</button>
+          </div>
+        </form>
+      `,
+      onMount(root) {
+        root.querySelector("#cancel-rd").addEventListener("click", closeModal);
+        root.querySelector("#rd-collab-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          try {
+            const res = await global.AvartanAPI.submitRdCollab(Object.fromEntries(fd.entries()));
+            showToast(res.message, "success");
+            closeModal();
+            if (onSuccess) onSuccess();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      },
+    });
+  }
+
+  function openPrintableCitation(h) {
+    const win = window.open("", "_blank", "width=980,height=720");
+    if (!win) {
+      showToast("Popup blocked — allow popups to print Official Citation.", "error");
+      return;
+    }
+    win.document.write(`<!DOCTYPE html>
+      <html><head><title>Avartan Citation of Honour — ${esc(h.name)}</title>
+      <style>
+        body { font-family: Georgia, "Times New Roman", serif; background:#f8fafc; margin:24px; color:#0a162c; }
+        .cert { max-width:860px; margin:0 auto; background:#fffdf8; border:6px double #b45309; padding:42px 48px; text-align:center; position:relative; }
+        .inner { border:1px solid rgba(180,83,9,0.35); padding:28px; }
+        .eyebrow { font-family: -apple-system, sans-serif; font-size:11px; font-weight:800; letter-spacing:0.16em; text-transform:uppercase; color:#0369a1; }
+        .tier { display:inline-block; margin:16px 0; padding:7px 20px; border-radius:999px; background:#07132c; color:#fde68a; font-family: -apple-system, sans-serif; font-weight:800; font-size:13px; letter-spacing:0.1em; text-transform:uppercase; }
+        h1 { font-size:34px; margin:10px 0 4px; color:#07132c; }
+        .sig { margin-top:34px; display:flex; justify-content:space-between; align-items:flex-end; font-family:-apple-system, sans-serif; font-size:12px; border-top:1px solid #cbd5e1; padding-top:14px; text-align:left; }
+        @media print { .no-print { display:none; } body { margin:0; background:#fff; } }
+      </style></head><body>
+        <div class="cert"><div class="inner">
+          <div class="eyebrow">AVARTAN (आवर्तन) · DEPARTMENT OF AERONAUTICAL ENGINEERING · SRINIVAS INSTITUTE OF TECHNOLOGY, MANGALURU</div>
+          <div style="font-size:15px;letter-spacing:0.08em;text-transform:uppercase;margin-top:12px;color:#b45309;">Citation of Non-Monetary Alumni Honour</div>
+          <div class="tier">${esc(h.tier)}</div>
+          <div style="font-size:14px;color:#475569;font-style:italic;">Proudly Conferred Upon</div>
+          <h1>${esc(h.name)}</h1>
+          <div style="font-family:-apple-system,sans-serif;font-size:13px;color:#334155;margin-bottom:18px;">
+            ${h.batch_year ? `SIT Aeronautical Batch of ${esc(h.batch_year)} · ` : ""}${esc(h.organization)}
+          </div>
+          <p style="font-size:16px;line-height:1.7;max-width:650px;margin:0 auto 18px;color:#1e293b;">${esc(h.citation_note)}</p>
+          <div style="font-family:-apple-system,sans-serif;font-size:12px;color:#0f766e;font-weight:700;">
+            Verified Impact: ${h.workshops_count} Workshop(s) · ${h.jobs_count} Career Opening(s) · ${h.rd_count} SIT R&amp;D Collaboration(s) · Zero Financial Solicitation
+          </div>
+          <div class="sig">
+            <div><strong>${esc(h.awarded_by)}</strong><br/>Department of Aeronautical Engineering, SIT Mangaluru</div>
+            <div style="text-align:right;">Date: <strong>${esc(h.awarded_at)}</strong><br/><button class="no-print" onclick="window.print()" style="margin-top:6px;padding:7px 14px;font-weight:700;cursor:pointer;">Print / Save Citation PDF</button></div>
+          </div>
+        </div></div>
+      </body></html>`);
+    win.document.close();
+  }
+
+  function openOfficialCitationModal(h) {
+    const shareText = `Honoured to receive the "${h.tier}" Citation from Avartan — Department of Aeronautical Engineering, Srinivas Institute of Technology, Mangaluru (signed by Dr. Praveen Shenoy) for non-monetary alumni mentorship, student career referrals & R&D collaboration!`;
+    const linkedinShareUrl = `https://www.linkedin.com/feed/?shareActive=true&mini=true&text=${encodeURIComponent(shareText)}`;
+
+    openModal({
+      title: `Avartan Citation of Honour — ${h.name}`,
+      wide: true,
+      bodyHtml: `
+        <div class="citation-frame">
+          <div class="mono" style="font-size:0.7rem;letter-spacing:0.12em;text-transform:uppercase;color:#0369a1;font-weight:700;">
+            AVARTAN · DEPT. OF AERONAUTICAL ENGINEERING · SRINIVAS INSTITUTE OF TECHNOLOGY, MANGALURU
+          </div>
+          <div style="margin:12px 0;">
+            <span class="tier-seal ${esc(h.tier_key)}">★ ${esc(h.tier)}</span>
+          </div>
+          <div style="font-size:0.84rem;color:var(--ink-subtle);font-style:italic;">Proudly Conferred Upon</div>
+          <h2 style="margin:4px 0 2px;font-size:1.75rem;color:var(--ink);">${esc(h.name)}</h2>
+          <div style="font-size:0.86rem;color:var(--ink-muted);margin-bottom:14px;">
+            ${h.batch_year ? `SIT Batch of ${esc(h.batch_year)} · ` : ""}${esc(h.organization)}
+          </div>
+          <p style="margin:0 auto 16px;max-width:620px;font-size:0.94rem;color:var(--ink);line-height:1.68;">
+            ${esc(h.citation_note)}
+          </p>
+          <div class="chip-row" style="justify-content:center;margin-bottom:18px;">
+            <span class="badge badge-blue">${h.workshops_count} Workshop(s) / Tech Talk(s)</span>
+            <span class="badge badge-green">${h.jobs_count} Career Opening(s)</span>
+            <span class="badge badge-amber">${h.rd_count} SIT R&amp;D Collaboration(s)</span>
+          </div>
+          <div style="border-top:1px solid var(--border);padding-top:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;text-align:left;font-size:0.8rem;">
+            <div>
+              <strong>${esc(h.awarded_by)}</strong><br/>
+              <span style="color:var(--ink-subtle);">Issued: ${esc(h.awarded_at)} · Strictly Non-Monetary Service Honour</span>
+            </div>
+            <div class="toolbar-group">
+              <a class="social-btn linkedin" href="${linkedinShareUrl}" target="_blank" rel="noopener noreferrer">Share Honour on LinkedIn</a>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-print-citation-pdf">Print / Save Citation PDF</button>
+            </div>
+          </div>
+        </div>
+      `,
+      onMount(root) {
+        root.querySelector("#btn-print-citation-pdf").addEventListener("click", () => openPrintableCitation(h));
+      },
+    });
+  }
+
+  function openConferHonorModal(honorees, onSuccess) {
+    openModal({
+      title: "Confer Official Avartan Honour & HOD Citation (Dr. Praveen Shenoy)",
+      bodyHtml: `
+        <form id="confer-honor-form" class="form-grid">
+          <div class="form-field full">
+            <label>Select or Enter Alumnus *</label>
+            <select class="select" id="honor-pick-select">
+              <option value="">Choose an active alumnus (or type below)…</option>
+              ${(honorees || []).map((h) => `<option value="${esc(h.email)}" data-name="${esc(h.name)}">${esc(h.name)} (${esc(h.organization)})</option>`).join("")}
+            </select>
+          </div>
+          <div class="form-field">
+            <label>Alumnus Full Name *</label>
+            <input class="input" name="alumni_name" id="honor-name-in" required placeholder="e.g., Sanjana Pai" />
+          </div>
+          <div class="form-field">
+            <label>Alumnus Email *</label>
+            <input class="input" type="email" name="alumni_email" id="honor-email-in" required placeholder="alumnus@company.com" />
+          </div>
+          <div class="form-field full">
+            <label>Distinction / Honour Title *</label>
+            <select class="select" name="distinction_title" required>
+              <option value="Kármán Laureate">Kármán Laureate (Highest Sovereign Honour)</option>
+              <option value="Orbital Patron">Orbital Patron</option>
+              <option value="Distinguished R&D Partner">Distinguished R&amp;D Partner</option>
+              <option value="Stratosphere Fellow">Stratosphere Fellow</option>
+            </select>
+          </div>
+          <div class="form-field full">
+            <label>Personal HOD Citation Message *</label>
+            <textarea class="textarea" name="citation_note" required placeholder="Conferred in gratitude for opening engineering careers, guiding student labs, and strengthening R&D ties with SIT Mangaluru..."></textarea>
+          </div>
+          <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
+            <button type="button" class="btn btn-secondary" id="cancel-honor">Cancel</button>
+            <button type="submit" class="btn btn-primary">Confer Official Citation</button>
+          </div>
+        </form>
+      `,
+      onMount(root) {
+        root.querySelector("#cancel-honor").addEventListener("click", closeModal);
+        const sel = root.querySelector("#honor-pick-select");
+        sel.addEventListener("change", () => {
+          const opt = sel.options[sel.selectedIndex];
+          if (opt && opt.value) {
+            root.querySelector("#honor-email-in").value = opt.value;
+            root.querySelector("#honor-name-in").value = opt.getAttribute("data-name") || "";
+          }
+        });
+        root.querySelector("#confer-honor-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          try {
+            const res = await global.AvartanAPI.conferHonor(Object.fromEntries(fd.entries()));
+            showToast(res.message, "success");
+            closeModal();
+            if (onSuccess) onSuccess();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      },
+    });
+  }
+
   global.AvartanUI = {
     esc,
     showToast,
@@ -1791,5 +2192,10 @@
     openAddEventMediaModal,
     openPhotoLightboxModal,
     openUploadPhotoModal,
+    openPostJobModal,
+    openApplyJobModal,
+    openRdCollabModal,
+    openOfficialCitationModal,
+    openConferHonorModal,
   };
 })(window);

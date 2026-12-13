@@ -113,6 +113,12 @@ def get_bootstrap(conn: sqlite3.Connection, user: dict[str, Any] | None, host_cl
         "open_alumni_needs": conn.execute(
             "SELECT COUNT(*) AS cnt FROM expertise_needs WHERE status = 'open'"
         ).fetchone()["cnt"],
+        "alumni_jobs_open": conn.execute(
+            "SELECT COUNT(*) AS cnt FROM alumni_job_openings WHERE status = 'open'"
+        ).fetchone()["cnt"],
+        "rd_collaborations_active": conn.execute(
+            "SELECT COUNT(*) AS cnt FROM alumni_rd_collaborations WHERE status IN ('discussion_scheduled', 'active_collab', 'completed')"
+        ).fetchone()["cnt"],
     }
 
     demo_accounts = []
@@ -1485,6 +1491,15 @@ def get_governance_dashboard(conn: sqlite3.Connection, user: dict[str, Any] | No
             ).fetchall()
         ]
 
+    pending_rd = []
+    if auth.can_approve_alumni(user):
+        pending_rd = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM alumni_rd_collaborations WHERE status IN ('pending_review', 'discussion_scheduled') ORDER BY created_at DESC"
+            ).fetchall()
+        ]
+
     roster = [
         dict(r)
         for r in conn.execute(
@@ -1522,6 +1537,7 @@ def get_governance_dashboard(conn: sqlite3.Connection, user: dict[str, Any] | No
         "escalations": escalations,
         "pending_alumni": pending_alumni,
         "pending_safety": pending_safety,
+        "pending_rd": pending_rd,
         "roster": roster,
         "graduating_batches": graduating_batches,
         "is_hod": auth.is_hod(user),
@@ -1795,14 +1811,29 @@ def get_annual_report(conn: sqlite3.Connection) -> dict[str, Any]:
         ).fetchall()
     ]
 
+    rd_collabs = [
+        dict(r)
+        for r in conn.execute(
+            """
+            SELECT title, alumni_name, alumni_batch, organization, collab_type, status
+            FROM alumni_rd_collaborations
+            WHERE status IN ('discussion_scheduled', 'active_collab', 'completed')
+            ORDER BY created_at DESC
+            """
+        ).fetchall()
+    ]
+    alumni_jobs_count = conn.execute("SELECT COUNT(*) AS cnt FROM alumni_job_openings").fetchone()["cnt"]
+
     return {
         "generated_at": now_ts(),
         "institution": "Srinivas Institute of Technology, Mangaluru",
         "department": "Department of Aeronautical Engineering",
         "hod": "Dr. Praveen Shenoy",
-        "non_monetary_note": "All alumni engagements recorded below are strictly non-monetary (workshops, tech talks, design reviews, and mentorship).",
+        "non_monetary_note": "All alumni engagements recorded below are strictly non-monetary (workshops, tech talks, career/internship openings, and joint SIT R&D collaborations).",
         "clubs": clubs_summary,
         "alumni_sessions": alumni_sessions,
+        "alumni_rd_collaborations": rd_collabs,
+        "alumni_jobs_count": alumni_jobs_count,
     }
 
 
@@ -2102,3 +2133,375 @@ def upload_media_file(user: dict[str, Any] | None, payload: dict[str, Any]) -> d
     UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
     (UPLOADS_DIR / out_name).write_bytes(data)
     return {"url": f"/static/uploads/{out_name}", "filename": out_name}
+
+
+# ---------------------------------------------------------------------------
+# Exclusive Main-Domain Alumni Portal: Jobs, R&D Desk & Avartan Orbital Honours
+# ---------------------------------------------------------------------------
+
+def _compute_honour_roll(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    """Aggregate every alumnus's non-monetary impact across Workshops, Careers & R&D into 4 aerospace tiers."""
+    profiles: dict[str, dict[str, Any]] = {}
+
+    def ensure_entry(email: str, name: str, batch: int | None, org: str) -> dict[str, Any]:
+        key = email.strip().lower()
+        if key not in profiles:
+            u_row = conn.execute("SELECT * FROM users WHERE LOWER(email) = ?", (key,)).fetchone()
+            profiles[key] = {
+                "email": key,
+                "name": u_row["full_name"] if u_row else name,
+                "batch_year": (u_row["batch_year"] if u_row and u_row["batch_year"] else batch),
+                "organization": (u_row["company_or_title"] if u_row and u_row["company_or_title"] else org),
+                "usn": u_row["usn"] if u_row else "",
+                "avatar_url": (u_row["avatar_url"] if u_row else "") or "",
+                "linkedin_url": (u_row["linkedin_url"] if u_row else "") or "",
+                "instagram_url": (u_row["instagram_url"] if u_row else "") or "",
+                "workshops_count": 0,
+                "jobs_count": 0,
+                "rd_count": 0,
+                "highlights": [],
+                "hod_distinction": None,
+                "citation_note": "",
+                "awarded_by": "Dr. Praveen Shenoy, Professor, HOD & Faculty In-Charge",
+                "awarded_at": today_str(),
+            }
+        return profiles[key]
+
+    # Seed all registered alumni users so active contributors show up cleanly
+    for u in conn.execute("SELECT * FROM users WHERE global_role = 'alumni' AND is_active = 1").fetchall():
+        ensure_entry(u["email"], u["full_name"], u["batch_year"], u["company_or_title"])
+
+    # 1. Approved / Completed Workshops & Tech Talks (+2 pts each)
+    for w in conn.execute(
+        "SELECT * FROM alumni_contributions WHERE status IN ('approved', 'completed')"
+    ).fetchall():
+        p = ensure_entry(w["alumni_email"], w["alumni_name"], w["alumni_batch"], w["alumni_org"])
+        p["workshops_count"] += 1
+        p["highlights"].append(f"{w['contribution_type']}: {w['title']}")
+
+    # 2. Career / Internship Openings (+1 pt each)
+    for j in conn.execute("SELECT * FROM alumni_job_openings").fetchall():
+        p = ensure_entry(j["alumni_email"], j["alumni_name"], j["alumni_batch"], j["company"])
+        p["jobs_count"] += 1
+        p["highlights"].append(f"Career Opening ({j['role_type']}): {j['title']} at {j['company']}")
+
+    # 3. R&D & SIT Collaborations (+3 pts each for active/completed/scheduled, +1 for pending)
+    for r in conn.execute(
+        "SELECT * FROM alumni_rd_collaborations WHERE status != 'declined'"
+    ).fetchall():
+        p = ensure_entry(r["alumni_email"], r["alumni_name"], r["alumni_batch"], r["organization"])
+        if r["status"] in ("discussion_scheduled", "active_collab", "completed"):
+            p["rd_count"] += 1
+            p["highlights"].append(f"SIT R&D ({r['collab_type']}): {r['title']}")
+
+    # 4. Special HOD Distinctions / Citations
+    for h in conn.execute("SELECT * FROM alumni_honors").fetchall():
+        p = ensure_entry(h["alumni_email"], h["alumni_name"], None, "")
+        p["hod_distinction"] = h["distinction_title"]
+        p["citation_note"] = h["citation_note"]
+        p["awarded_by"] = h["awarded_by"]
+        p["awarded_at"] = h["awarded_at"]
+
+    roll = []
+    for p in profiles.values():
+        score = p["workshops_count"] * 2 + p["jobs_count"] * 1 + p["rd_count"] * 3
+        pillars = sum(1 for x in (p["workshops_count"], p["jobs_count"], p["rd_count"]) if x > 0)
+        if score == 0 and not p["hod_distinction"]:
+            continue
+
+        if p["hod_distinction"]:
+            tier = p["hod_distinction"]
+            tier_key = "laureate" if "laureate" in tier.lower() or "karman" in tier.lower() or "kármán" in tier.lower() else "patron"
+        elif score >= 7:
+            tier = "Kármán Laureate"
+            tier_key = "laureate"
+        elif score >= 5 and pillars >= 2:
+            tier = "Orbital Patron"
+            tier_key = "patron"
+        elif score >= 3:
+            tier = "Stratosphere Fellow"
+            tier_key = "fellow"
+        else:
+            tier = "Flight Mentor"
+            tier_key = "mentor"
+
+        if not p["citation_note"]:
+            parts = []
+            if p["workshops_count"]:
+                parts.append(f"{p['workshops_count']} non-monetary technical workshop/talk(s)")
+            if p["jobs_count"]:
+                parts.append(f"{p['jobs_count']} career/internship opportunity opening(s)")
+            if p["rd_count"]:
+                parts.append(f"{p['rd_count']} SIT R&D / academic collaboration(s)")
+            joined = ", ".join(parts) or "mentorship to SIT Aeronautical students"
+            p["citation_note"] = (
+                f"Conferred the honour of {tier} in appreciation of voluntary non-monetary service to the "
+                f"Department of Aeronautical Engineering, Srinivas Institute of Technology, Mangaluru — "
+                f"contributing {joined}."
+            )
+
+        p["impact_score"] = score
+        p["pillars_active"] = pillars
+        p["tier"] = tier
+        p["tier_key"] = tier_key
+        roll.append(p)
+
+    tier_rank = {"laureate": 1, "patron": 2, "fellow": 3, "mentor": 4}
+    roll.sort(key=lambda x: (tier_rank.get(x["tier_key"], 9), -x["impact_score"], x["name"]))
+    return roll
+
+
+def get_alumni_portal(conn: sqlite3.Connection, user: dict[str, Any] | None) -> dict[str, Any]:
+    # 1. Career & Internship Openings
+    user_usn = (user.get("usn") or "").upper() if user else ""
+    applied_job_ids: set[int] = set()
+    if user_usn:
+        applied_job_ids = {
+            r["job_id"]
+            for r in conn.execute("SELECT job_id FROM job_interests WHERE UPPER(usn) = ?", (user_usn,)).fetchall()
+        }
+
+    jobs = []
+    for r in conn.execute(
+        """
+        SELECT j.*, COALESCE(c.short_name, 'All Aero Clubs') AS target_club_label,
+               (SELECT COUNT(*) FROM job_interests ji WHERE ji.job_id = j.id) AS interest_count
+        FROM alumni_job_openings j
+        LEFT JOIN clubs c ON c.slug = j.target_club
+        ORDER BY CASE j.status WHEN 'open' THEN 1 ELSE 2 END, j.created_at DESC
+        """
+    ).fetchall():
+        jd = dict(r)
+        jd["skills_list"] = [s.strip() for s in (jd.get("skills_required") or "").split(",") if s.strip()]
+        jd["has_applied"] = jd["id"] in applied_job_ids
+        # Show student applicants (with USN links to Recruiter Portfolio!) to HOD or the posting alumnus
+        if auth.is_faculty_or_hod(user) or (user and user.get("email", "").lower() == jd["alumni_email"].lower()):
+            jd["applicants"] = [
+                dict(a)
+                for a in conn.execute(
+                    "SELECT * FROM job_interests WHERE job_id = ? ORDER BY created_at DESC",
+                    (jd["id"],),
+                ).fetchall()
+            ]
+        else:
+            jd["applicants"] = []
+        jobs.append(jd)
+
+    # 2. R&D & SIT Collaborations (Direct line to Dr. Praveen Shenoy)
+    rd_rows = conn.execute(
+        """
+        SELECT r.*, COALESCE(c.short_name, 'Department-Wide (SIT Aero)') AS target_lab_label
+        FROM alumni_rd_collaborations r
+        LEFT JOIN clubs c ON c.slug = r.target_lab
+        ORDER BY CASE r.status
+            WHEN 'active_collab' THEN 1
+            WHEN 'discussion_scheduled' THEN 2
+            WHEN 'pending_review' THEN 3
+            WHEN 'completed' THEN 4
+            ELSE 5 END, r.created_at DESC
+        """
+    ).fetchall()
+    rd_collabs = []
+    for r in rd_rows:
+        rd = dict(r)
+        # Publicly showcase active/scheduled/completed collaborations; show pending to HOD or submitting alumnus
+        if rd["status"] in ("active_collab", "discussion_scheduled", "completed") or auth.is_faculty_or_hod(user) or (
+            user and user.get("email", "").lower() == rd["alumni_email"].lower()
+        ):
+            rd_collabs.append(rd)
+
+    # 3. Workshops & Lab Needs (reusing existing non-monetary overview)
+    workshops = get_alumni_overview(conn, user, club_slug=None)
+
+    # 4. Avartan Orbital Honour Roll
+    honour_roll = _compute_honour_roll(conn)
+
+    return {
+        "faculty_incharge": {
+            "name": "Dr. Praveen Shenoy",
+            "title": "Professor, Head of Department & Sole Faculty In-Charge",
+            "email": "hod.aero@sitmng.ac.in",
+            "department": "Department of Aeronautical Engineering, Srinivas Institute of Technology, Mangaluru",
+        },
+        "recognition_tiers": [
+            {"key": "mentor", "name": "Flight Mentor", "rule": "1+ verified contribution (workshop, job opening, or review)", "points": "1–2 pts"},
+            {"key": "fellow", "name": "Stratosphere Fellow", "rule": "3–4 impact points (e.g., active R&D collaboration or multiple workshops)", "points": "3–4 pts"},
+            {"key": "patron", "name": "Orbital Patron", "rule": "5+ impact points across at least 2 pillars (Workshops, Careers, R&D)", "points": "5–6 pts"},
+            {"key": "laureate", "name": "Kármán Laureate", "rule": "7+ impact points or direct HOD Distinction Citation by Dr. Praveen Shenoy", "points": "7+ pts / HOD Seal"},
+        ],
+        "jobs": jobs,
+        "rd_collaborations": rd_collabs,
+        "workshops": workshops,
+        "honour_roll": honour_roll,
+    }
+
+
+def create_alumni_job(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    _require_fields(payload, ["alumni_name", "alumni_email", "company", "title", "role_type", "location_mode", "skills_required", "application_target", "deadline", "description"])
+    role_type = str(payload["role_type"]).strip()
+    if role_type not in ("Full-Time", "Internship", "Project Fellowship", "Direct Alumni Referral"):
+        raise APIError(400, "Invalid role_type.")
+    target_club = str(payload.get("target_club", "all")).strip().lower()
+    if target_club not in (*VALID_CLUBS, "all"):
+        target_club = "all"
+
+    batch = payload.get("alumni_batch")
+    batch_int = int(batch) if batch not in (None, "") else (user.get("batch_year") if user else None)
+
+    cur = conn.execute(
+        """
+        INSERT INTO alumni_job_openings (
+            alumni_user_id, alumni_name, alumni_email, alumni_batch, company, title,
+            role_type, location_mode, target_club, experience_level, skills_required,
+            application_target, deadline, description, status, hod_verified, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', 1, ?)
+        """,
+        (
+            user["id"] if user else None,
+            str(payload["alumni_name"]).strip(),
+            str(payload["alumni_email"]).strip().lower(),
+            batch_int,
+            str(payload["company"]).strip(),
+            str(payload["title"]).strip(),
+            role_type,
+            str(payload["location_mode"]).strip(),
+            target_club,
+            str(payload.get("experience_level", "Final Year / Freshers")).strip() or "Final Year / Freshers",
+            str(payload["skills_required"]).strip(),
+            str(payload["application_target"]).strip(),
+            str(payload["deadline"]).strip(),
+            str(payload["description"]).strip(),
+            now_ts(),
+        ),
+    )
+    conn.commit()
+    return {"id": cur.lastrowid, "message": f"Career opening '{payload['title']}' at {payload['company']} published—and credited to your Avartan Orbital Honour profile!"}
+
+
+def apply_alumni_job(conn: sqlite3.Connection, user: dict[str, Any] | None, job_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    job = conn.execute("SELECT * FROM alumni_job_openings WHERE id = ? AND status = 'open'", (job_id,)).fetchone()
+    if not job:
+        raise APIError(404, "Open career listing not found.")
+    student_name = str(payload.get("student_name") or (user["full_name"] if user else "")).strip()
+    usn = str(payload.get("usn") or (user.get("usn") if user else "")).strip().upper()
+    email = str(payload.get("email") or (user["email"] if user else "")).strip().lower()
+    if not student_name or not usn or not email:
+        raise APIError(400, "Student name, USN, and email are required.")
+
+    try:
+        conn.execute(
+            "INSERT INTO job_interests (job_id, student_name, usn, email, note, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (job_id, student_name, usn, email, str(payload.get("note", "")).strip(), now_ts()),
+        )
+        conn.commit()
+    except sqlite3.IntegrityError:
+        raise APIError(409, f"USN {usn} has already submitted interest for this opening.")
+
+    return {"message": f"Interest submitted for '{job['title']}' with your Avartan Verified Portfolio ({usn}) linked for {job['alumni_name']}!"}
+
+
+def update_alumni_job_status(conn: sqlite3.Connection, user: dict[str, Any] | None, job_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    job = conn.execute("SELECT * FROM alumni_job_openings WHERE id = ?", (job_id,)).fetchone()
+    if not job:
+        raise APIError(404, "Job opening not found.")
+    if not (auth.is_faculty_or_hod(user) or (user and user.get("email", "").lower() == job["alumni_email"].lower())):
+        raise APIError(403, "Only the HOD or the posting alumnus can update job status.")
+    new_status = str(payload.get("status", "")).strip().lower()
+    if new_status not in ("open", "closed"):
+        raise APIError(400, "Status must be open or closed.")
+    conn.execute("UPDATE alumni_job_openings SET status = ? WHERE id = ?", (new_status, job_id))
+    conn.commit()
+    return {"message": f"Career opening marked as {new_status}."}
+
+
+def submit_rd_collaboration(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    _require_fields(payload, ["alumni_name", "alumni_email", "organization", "collab_type", "title", "technical_scope", "expected_outcome"])
+    ctype = str(payload["collab_type"]).strip()
+    valid_types = (
+        "Joint R&D Prototype",
+        "Industry Capstone / Problem Statement",
+        "Lab & Testing Partnership",
+        "MoU / Curriculum Advisory",
+        "Joint Research Paper / Patent",
+    )
+    if ctype not in valid_types:
+        raise APIError(400, f"Invalid collab_type. Choose from: {', '.join(valid_types)}")
+
+    target_lab = str(payload.get("target_lab", "all")).strip().lower()
+    if target_lab not in (*VALID_CLUBS, "all"):
+        target_lab = "all"
+
+    batch = payload.get("alumni_batch")
+    batch_int = int(batch) if batch not in (None, "") else (user.get("batch_year") if user else None)
+
+    cur = conn.execute(
+        """
+        INSERT INTO alumni_rd_collaborations (
+            alumni_user_id, alumni_name, alumni_email, alumni_batch, organization,
+            collab_type, target_lab, title, technical_scope, expected_outcome,
+            preferred_slot, status, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_review', ?)
+        """,
+        (
+            user["id"] if user else None,
+            str(payload["alumni_name"]).strip(),
+            str(payload["alumni_email"]).strip().lower(),
+            batch_int,
+            str(payload["organization"]).strip(),
+            ctype,
+            target_lab,
+            str(payload["title"]).strip(),
+            str(payload["technical_scope"]).strip(),
+            str(payload["expected_outcome"]).strip(),
+            str(payload.get("preferred_slot", "")).strip(),
+            now_ts(),
+        ),
+    )
+    conn.commit()
+    return {"id": cur.lastrowid, "message": "R&D collaboration proposal sent directly to Dr. Praveen Shenoy (HOD & Faculty In-Charge)."}
+
+
+def review_rd_collaboration(conn: sqlite3.Connection, user: dict[str, Any] | None, rd_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    if not auth.is_faculty_or_hod(user):
+        raise APIError(403, "Only Dr. Praveen Shenoy (HOD & Faculty In-Charge) can review R&D collaboration proposals.")
+    status = str(payload.get("status", "")).strip().lower()
+    if status not in ("discussion_scheduled", "active_collab", "completed", "declined"):
+        raise APIError(400, "Invalid R&D status.")
+    row = conn.execute("SELECT id FROM alumni_rd_collaborations WHERE id = ?", (rd_id,)).fetchone()
+    if not row:
+        raise APIError(404, "R&D collaboration proposal not found.")
+    conn.execute(
+        "UPDATE alumni_rd_collaborations SET status = ?, faculty_response = ?, reviewed_by = ? WHERE id = ?",
+        (status, str(payload.get("faculty_response", "")).strip(), user["id"], rd_id),
+    )
+    conn.commit()
+    return {"message": f"R&D collaboration updated to {status.replace('_', ' ')}."}
+
+
+def confer_alumni_honor(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    if not auth.is_hod(user):
+        raise APIError(403, "Only the HOD (Dr. Praveen Shenoy) can confer official Avartan Honours & Citations.")
+    _require_fields(payload, ["alumni_email", "alumni_name", "distinction_title", "citation_note"])
+    email = str(payload["alumni_email"]).strip().lower()
+    conn.execute(
+        """
+        INSERT INTO alumni_honors (alumni_email, alumni_name, distinction_title, citation_note, awarded_by, awarded_at)
+        VALUES (?, ?, ?, ?, 'Dr. Praveen Shenoy, Professor, HOD & Faculty In-Charge', ?)
+        ON CONFLICT(alumni_email) DO UPDATE SET
+            alumni_name = excluded.alumni_name,
+            distinction_title = excluded.distinction_title,
+            citation_note = excluded.citation_note,
+            awarded_at = excluded.awarded_at
+        """,
+        (
+            email,
+            str(payload["alumni_name"]).strip(),
+            str(payload["distinction_title"]).strip(),
+            str(payload["citation_note"]).strip(),
+            today_str(),
+        ),
+    )
+    conn.commit()
+    return {"message": f"Official '{payload['distinction_title']}' Citation conferred upon {payload['alumni_name']}!"}

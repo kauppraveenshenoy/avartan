@@ -36,10 +36,13 @@
     galleryFilter: "All",
     eventFilter: "All",
     memberSearch: "",
+    alumniSubtab: "honours", // 'honours' | 'jobs' | 'rd' | 'workshops'
+    jobFilter: "All",
     noDuesQuery: "",
     bootstrap: null,
     hubData: null,
     hubContributors: null,
+    alumniPortalData: null,
     clubData: null,
     govData: null,
     noDuesData: null,
@@ -83,9 +86,16 @@
           }
         });
       },
-      { threshold: 0.06, rootMargin: "0px 0px -24px 0px" }
+      { threshold: 0.01, rootMargin: "120px 0px 180px 0px" }
     );
-    els.forEach((el) => state.revealObserver.observe(el));
+    els.forEach((el) => {
+      const rect = el.getBoundingClientRect();
+      if (rect.top < window.innerHeight + 140) {
+        el.classList.add("is-visible");
+      } else {
+        state.revealObserver.observe(el);
+      }
+    });
   }
 
   function applyTheme(ctx) {
@@ -133,6 +143,12 @@
       } catch (err) {
         UI.showToast(err.message, "error");
       }
+    } else if (state.context === "hub" && newTab === "alumni") {
+      try {
+        state.alumniPortalData = await API.alumniPortal();
+      } catch (err) {
+        UI.showToast(err.message, "error");
+      }
     }
     render();
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -163,6 +179,8 @@
         state.clubData = null;
         if (state.tab === "contributors") {
           state.hubContributors = (await API.contributors()).contributors || [];
+        } else if (state.tab === "alumni") {
+          state.alumniPortalData = await API.alumniPortal();
         }
       } else {
         state.clubData = await API.clubDetail(state.context);
@@ -262,8 +280,8 @@
     if (isHub) {
       navItems = [
         { id: "overview", label: "Department Hub" },
+        { id: "alumni", label: "Alumni Portal" },
         { id: "contributors", label: "Contributors & Talent" },
-        { id: "alumni", label: "Alumni Workshops (₹0)" },
         { id: "apply", label: "Apply to Clubs" },
       ];
     } else {
@@ -474,8 +492,8 @@
               Unified departmental ecosystem for <strong>${esc(inst.department)}</strong> connecting <strong>SAOSC</strong>, <strong>Srinivas Lakshya Innovation Centre</strong>, and <strong>Aero Parallax</strong>—showcasing verified student engineering work to recruiters, securing serialized hardware vaults, and inviting alumni full circle with workshops and tech talks.
             </p>
             <div class="hero-actions">
-              <button type="button" class="btn btn-hero" data-tab="contributors">Recruiter Talent &amp; Portfolios</button>
-              <button type="button" class="btn btn-hero-ghost" data-tab="alumni">Alumni Workshops (₹0)</button>
+              <button type="button" class="btn btn-hero" data-tab="alumni">Exclusive Alumni Portal (Jobs · R&amp;D · Honours)</button>
+              <button type="button" class="btn btn-hero-ghost" data-tab="contributors">Recruiter Talent &amp; Portfolios</button>
               <button type="button" class="btn btn-hero-ghost" data-switch-ctx="saosc" data-open-tab="inventory">SAOSC Lab Vault</button>
             </div>
           </div>
@@ -747,14 +765,18 @@
             Avartan does <strong>not</strong> seek or accept monetary donations. Alumni elevate SAOSC, Srinivas Lakshya, and Aero Parallax exclusively through hands-on workshops, technical talks, project design reviews, and pre-competition guidance.
           </p>
           <div class="charter-pillars">
-            <span class="charter-pillar">Hands-On Workshops</span>
-            <span class="charter-pillar">Tech Talks</span>
-            <span class="charter-pillar">Design Reviews</span>
-            <span class="charter-pillar">Mock Jury</span>
-            <span class="charter-pillar">Industry Challenges</span>
+            <span class="charter-pillar">Career &amp; Internship Openings</span>
+            <span class="charter-pillar">R&amp;D with Dr. Praveen Shenoy</span>
+            <span class="charter-pillar">Workshops &amp; Tech Talks</span>
+            <span class="charter-pillar">Avartan Orbital Honours</span>
           </div>
-          <div style="margin-top:8px;">
-            <button type="button" class="btn btn-hero" data-open-alumni-proposal="${esc(targetClub)}">Propose a Workshop or Tech Talk &rarr;</button>
+          <div class="toolbar-group" style="margin-top:8px;">
+            <button type="button" class="btn btn-hero" data-open-alumni-proposal="${esc(targetClub)}">Propose Workshop / Tech Talk</button>
+            ${
+              targetClub === "hub"
+                ? `<button type="button" class="btn btn-hero-ghost" data-tab="alumni">Enter Exclusive Alumni Portal &rarr;</button>`
+                : `<button type="button" class="btn btn-hero-ghost" data-switch-hub-tab="alumni">Open Main Alumni Portal (Jobs · R&amp;D · Honours) &rarr;</button>`
+            }
           </div>
         </div>
         <div class="charter-media">
@@ -764,15 +786,308 @@
     `;
   }
 
-  function renderAlumniView(alumniData, targetClub, canPostNeed, canApprove) {
+  // ---------------------------------------------------------------------------
+  // EXCLUSIVE MAIN-DOMAIN ALUMNI PORTAL (avartan.in ONLY!)
+  // Pillars: 1) Orbital Honour Wall  2) Career & Internship Board
+  //          3) Direct R&D Desk (Dr. Praveen Shenoy)  4) Workshops (₹0)
+  // ---------------------------------------------------------------------------
+  function renderMainDomainAlumniPortal() {
+    const data = state.alumniPortalData;
+    if (!data) {
+      return `<div class="container page-body"><div class="card empty-state">Loading Avartan Alumni Portal…</div></div>`;
+    }
+    const user = state.bootstrap.user;
+    const isHod = user && (user.global_role === "hod" || user.global_role === "faculty");
+    const jobs = data.jobs || [];
+    const rds = data.rd_collaborations || [];
+    const honours = data.honour_roll || [];
+    const tiers = data.recognition_tiers || [];
+    const fac = data.faculty_incharge;
+
+    let pillarHtml = "";
+    if (state.alumniSubtab === "honours") {
+      pillarHtml = `
+        <div class="section-header">
+          <div>
+            <div class="section-kicker">PRATYAVARTAN HONOURS · RECOGNITION WITHOUT MONETARY GIFTS</div>
+            <h2 class="section-title">Avartan Orbital Honour Wall</h2>
+            <p class="section-desc">Alumni who return full circle with workshops, job/internship referrals, or R&amp;D collaborations earn tiered aerospace honours and official HOD-signed digital citations shareable on LinkedIn.</p>
+          </div>
+          ${isHod ? `<button type="button" class="btn btn-primary btn-sm" id="btn-confer-honor">+ Confer HOD Distinction Citation</button>` : ""}
+        </div>
+
+        <div class="grid-4 kpi-grid" style="margin-bottom:24px;">
+          ${tiers
+            .map(
+              (t) => `
+            <div class="kpi-card">
+              <div style="margin-bottom:6px;"><span class="tier-seal ${esc(t.key)}">${esc(t.name)}</span></div>
+              <div class="mono" style="font-size:0.76rem;color:var(--accent-dark);font-weight:700;margin-bottom:4px;">${esc(t.points)}</div>
+              <div class="kpi-sub">${esc(t.rule)}</div>
+            </div>`
+            )
+            .join("")}
+        </div>
+
+        <div class="grid-3">
+          ${
+            honours.length
+              ? honours
+                  .map((h, idx) => {
+                    const isDark = h.tier_key === "laureate";
+                    return `
+                  <div class="honour-card tier-${esc(h.tier_key)} reveal" style="--delay:${idx * 65}ms">
+                    <div>
+                      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;">
+                        <span class="tier-seal ${esc(h.tier_key)}">★ ${esc(h.tier)}</span>
+                        <span class="mono" style="font-size:0.74rem;opacity:0.8;">${h.impact_score} Impact Pts</span>
+                      </div>
+                      <div class="member-head" style="margin-bottom:10px;">
+                        ${UI.avatarHtml(h.name, h.avatar_url)}
+                        <div>
+                          <strong style="display:block;font-size:1.06rem;${isDark ? "color:#fff;" : ""}">${esc(h.name)}</strong>
+                          <div style="font-size:0.8rem;${isDark ? "color:#bae6fd;" : "color:var(--ink-muted);"}">${esc(h.organization)}</div>
+                          ${h.batch_year ? `<div class="mono" style="font-size:0.72rem;opacity:0.78;">SIT Batch of ${esc(h.batch_year)}</div>` : ""}
+                        </div>
+                      </div>
+                      <div class="chip-row" style="margin-bottom:10px;">
+                        <span class="badge badge-blue">${h.workshops_count} Workshops</span>
+                        <span class="badge badge-green">${h.jobs_count} Career Openings</span>
+                        <span class="badge badge-amber">${h.rd_count} R&amp;D Collabs</span>
+                      </div>
+                      <p style="margin:0;font-size:0.83rem;line-height:1.55;${isDark ? "color:rgba(241,245,249,0.88);" : "color:var(--ink-muted);"}">${esc(h.citation_note)}</p>
+                    </div>
+                    <div style="display:flex;flex-direction:column;gap:10px;padding-top:12px;border-top:1px solid ${isDark ? "rgba(255,255,255,0.14)" : "var(--border)"};">
+                      ${UI.socialLinksHtml(h)}
+                      <button type="button" class="btn ${isDark ? "btn-hero" : "btn-primary"} btn-sm" style="width:100%;" data-open-citation="${esc(h.email)}">View Official Citation &amp; LinkedIn Badge</button>
+                    </div>
+                  </div>`;
+                  })
+                  .join("")
+              : `<div class="card empty-state" style="grid-column:1/-1;">Alumni contributing workshops, career openings, or R&amp;D collaborations are automatically honoured here.</div>`
+          }
+        </div>
+      `;
+    } else if (state.alumniSubtab === "jobs") {
+      const types = ["All", "Full-Time", "Internship", "Direct Alumni Referral", "Project Fellowship"];
+      const filteredJobs = jobs.filter((j) => state.jobFilter === "All" || j.role_type === state.jobFilter);
+      pillarHtml = `
+        <div class="section-header">
+          <div>
+            <div class="section-kicker">CAREERS, INTERNSHIPS &amp; ALUMNI REFERRALS</div>
+            <h2 class="section-title">Alumni Job &amp; Internship Board</h2>
+            <p class="section-desc">SIT alumni share open roles and direct referrals; students apply directly with their HOD-verified Avartan Recruiter Portfolio linked via USN.</p>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-post-alumni-job">+ Post Job / Internship Opening</button>
+        </div>
+
+        <div class="toolbar-group" style="margin-bottom:18px;">
+          ${types
+            .map(
+              (t) => `<button type="button" class="btn btn-xs ${state.jobFilter === t ? "btn-primary" : "btn-secondary"}" data-job-filter="${esc(t)}">${esc(t)}</button>`
+            )
+            .join("")}
+        </div>
+
+        <div class="grid-2">
+          ${
+            filteredJobs.length
+              ? filteredJobs
+                  .map(
+                    (j, idx) => `
+                <div class="card card-hover reveal" style="--delay:${idx * 55}ms;display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
+                  <div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                        <span class="badge badge-blue">${esc(j.role_type)}</span>
+                        <span class="badge badge-slate">${esc(j.target_club_label)}</span>
+                      </div>
+                      ${j.status === "open" ? `<span class="badge badge-green">Open · Apply by ${esc(j.deadline)}</span>` : `<span class="badge badge-slate">Closed</span>`}
+                    </div>
+                    <h3 style="margin:4px 0 2px;font-size:1.1rem;">${esc(j.title)}</h3>
+                    <div style="font-size:0.86rem;font-weight:700;color:var(--accent-dark);margin-bottom:8px;">${esc(j.company)} · ${esc(j.location_mode)}</div>
+                    <p style="margin:0 0 10px;font-size:0.85rem;color:var(--ink-muted);">${esc(j.description)}</p>
+                    <div class="chip-row" style="margin-bottom:10px;">
+                      <span class="chip">${esc(j.experience_level)}</span>
+                      ${(j.skills_list || []).slice(0, 5).map((s) => `<span class="chip">${esc(s)}</span>`).join("")}
+                    </div>
+                    <div style="font-size:0.8rem;color:var(--ink-subtle);">
+                      Shared by <strong>${esc(j.alumni_name)}</strong> ${j.alumni_batch ? `(Batch ${j.alumni_batch})` : ""} · Apply via: <span class="mono">${esc(j.application_target)}</span>
+                    </div>
+                    ${
+                      (j.applicants || []).length
+                        ? `<div style="margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--surface-alt);border:1px solid var(--border);">
+                            <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;color:var(--ink-subtle);margin-bottom:6px;">Interested SIT Students (${j.applicants.length}) — Click USN for Verified Portfolio</div>
+                            ${j.applicants
+                              .map(
+                                (a) => `
+                              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;font-size:0.8rem;">
+                                <span><strong>${esc(a.student_name)}</strong> (<span class="mono">${esc(a.usn)}</span>)</span>
+                                <button type="button" class="btn btn-secondary btn-xs" data-open-dossier="${esc(a.usn)}">Verified Portfolio &rarr;</button>
+                              </div>`
+                              )
+                              .join("")}
+                          </div>`
+                        : ""
+                    }
+                  </div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--border);padding-top:10px;">
+                    <span style="font-size:0.78rem;color:var(--ink-subtle);"><strong>${j.interest_count}</strong> student(s) expressed interest</span>
+                    <div class="toolbar-group">
+                      ${
+                        j.status === "open"
+                          ? j.has_applied
+                            ? `<span class="badge badge-green">Portfolio Shared</span>`
+                            : `<button type="button" class="btn btn-primary btn-xs" data-apply-job="${j.id}">Apply with Verified Portfolio</button>`
+                          : ""
+                      }
+                      ${
+                        isHod || (user && user.email.toLowerCase() === j.alumni_email.toLowerCase())
+                          ? `<button type="button" class="btn btn-secondary btn-xs" data-toggle-job="${j.id}" data-next="${j.status === "open" ? "closed" : "open"}">${j.status === "open" ? "Close" : "Reopen"}</button>`
+                          : ""
+                      }
+                    </div>
+                  </div>
+                </div>`
+                  )
+                  .join("")
+              : `<div class="card empty-state" style="grid-column:1/-1;">No openings match this filter yet. Alumni can post a role above!</div>`
+          }
+        </div>
+      `;
+    } else if (state.alumniSubtab === "rd") {
+      const rdStatusLabel = {
+        pending_review: "Pending Faculty Review",
+        discussion_scheduled: "Discussion Scheduled",
+        active_collab: "Active SIT Collaboration",
+        completed: "Completed",
+        declined: "Declined",
+      };
+      pillarHtml = `
+        <div class="faculty-desk-card animate-in">
+          <div>
+            <span class="charter-badge" style="margin-bottom:8px;">Direct R&amp;D &amp; Academic Collaboration Desk</span>
+            <h3 style="margin:0 0 4px;color:#fff;font-size:1.3rem;">Connect Directly with Faculty In-Charge — ${esc(fac.name)}</h3>
+            <p style="margin:0;color:rgba(226,232,240,0.88);font-size:0.88rem;max-width:680px;">
+              <strong>${esc(fac.title)}</strong> · ${esc(fac.department)}.<br/>
+              Propose joint aerospace prototypes, industry-defined student capstones, wind-tunnel/propulsion testing partnerships, MoUs, or co-authored research papers with SIT Mangaluru.
+            </p>
+            <div class="mono" style="font-size:0.78rem;color:#7dd3fc;margin-top:8px;">Direct Desk Email: ${esc(fac.email)}</div>
+          </div>
+          <div>
+            <button type="button" class="btn btn-hero" id="btn-propose-rd">+ Propose R&amp;D / SIT Collaboration</button>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          ${
+            rds.length
+              ? rds
+                  .map(
+                    (r, idx) => `
+                <div class="card reveal" style="--delay:${idx * 60}ms;border-left:4px solid ${r.status === "active_collab" ? "var(--emerald)" : r.status === "discussion_scheduled" ? "var(--accent)" : "var(--amber)"};">
+                  <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                      <span class="badge badge-blue">${esc(r.collab_type)}</span>
+                      <span class="badge badge-slate">${esc(r.target_lab_label)}</span>
+                    </div>
+                    ${UI.statusBadge(rdStatusLabel[r.status] || r.status)}
+                  </div>
+                  <h3 style="margin:4px 0 4px;font-size:1.06rem;">${esc(r.title)}</h3>
+                  <div style="font-size:0.82rem;color:var(--accent-dark);font-weight:600;margin-bottom:8px;">
+                    ${esc(r.alumni_name)} ${r.alumni_batch ? `(Batch ${r.alumni_batch})` : ""} · ${esc(r.organization)}
+                  </div>
+                  <p style="margin:0 0 8px;font-size:0.85rem;color:var(--ink-muted);">${esc(r.technical_scope)}</p>
+                  <div style="font-size:0.82rem;background:var(--surface-alt);padding:9px 11px;border-radius:8px;border:1px solid var(--border);margin-bottom:10px;">
+                    <strong>Expected Outcome:</strong> ${esc(r.expected_outcome)}
+                    ${r.preferred_slot ? `<div style="margin-top:3px;color:var(--ink-subtle);">Preferred Slot: ${esc(r.preferred_slot)}</div>` : ""}
+                  </div>
+                  ${
+                    r.faculty_response
+                      ? `<div style="font-size:0.82rem;background:var(--emerald-soft);color:#065f46;padding:8px 10px;border-radius:8px;margin-bottom:10px;">
+                          <strong>Dr. Praveen Shenoy (Faculty In-Charge):</strong> ${esc(r.faculty_response)}
+                        </div>`
+                      : ""
+                  }
+                  ${
+                    isHod && r.status !== "completed" && r.status !== "declined"
+                      ? `<div class="toolbar-group" style="padding-top:8px;border-top:1px solid var(--border);">
+                          ${r.status === "pending_review" ? `<button type="button" class="btn btn-secondary btn-xs" data-review-rd="${r.id}" data-decision="discussion_scheduled">Schedule Call</button>` : ""}
+                          ${r.status !== "active_collab" ? `<button type="button" class="btn btn-success btn-xs" data-review-rd="${r.id}" data-decision="active_collab">Activate Collaboration</button>` : `<button type="button" class="btn btn-primary btn-xs" data-review-rd="${r.id}" data-decision="completed">Mark Completed</button>`}
+                        </div>`
+                      : ""
+                  }
+                </div>`
+                  )
+                  .join("")
+              : `<div class="card empty-state" style="grid-column:1/-1;">No R&amp;D collaboration proposals yet. Click above to connect directly with Dr. Praveen Shenoy.</div>`
+          }
+        </div>
+      `;
+    } else {
+      pillarHtml = renderAlumniView(data.workshops, "hub", false, isHod, true);
+    }
+
+    return `
+      <section class="hero" style="padding:40px 0 44px;">
+        <img class="hero-bg-img" src="/static/images/alumni-circle.jpg" alt="" />
+        ${heroOrbitSVG()}
+        <div class="container hero-inner animate-in">
+          <div class="hero-copy">
+            <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>Exclusive Main-Domain Portal · avartan.in</div>
+            <h1>Avartan <span class="hero-accent-word">Alumni Portal</span> — Careers, R&amp;D &amp; Orbital Honours</h1>
+            <p>
+              Built exclusively inside the main departmental domain for SIT Aeronautical alumni to share job &amp; internship openings, connect directly with <strong>Dr. Praveen Shenoy</strong> for R&amp;D collaborations, conduct workshops, and receive official <strong>Avartan Honours</strong>—strictly without monetary solicitation.
+            </p>
+            <div class="hero-actions">
+              <button type="button" class="btn btn-hero" id="btn-hero-post-job">+ Post Job / Internship</button>
+              <button type="button" class="btn btn-hero-ghost" id="btn-hero-propose-rd">Pitch R&amp;D with SIT</button>
+              <button type="button" class="btn btn-hero-ghost" data-open-alumni-proposal="hub">Propose Workshop (₹0)</button>
+            </div>
+          </div>
+          <div class="hero-meta-panel">
+            <div class="hero-meta-title">ALUMNI IMPACT // ZERO-FEE CHARTER</div>
+            <div class="hero-meta-row"><span>Honoured Alumni</span><strong>${honours.length} Fellows</strong></div>
+            <div class="hero-meta-row"><span>Open Career Roles</span><strong>${jobs.filter((j) => j.status === "open").length} Active</strong></div>
+            <div class="hero-meta-row"><span>SIT R&amp;D Collabs</span><strong>${rds.length} Active / Proposed</strong></div>
+            <div class="hero-meta-row"><span>Faculty In-Charge</span><strong>Dr. Praveen Shenoy</strong></div>
+          </div>
+        </div>
+      </section>
+
+      <div class="container page-body page-transition">
+        <div class="portal-pillar-tabs">
+          <button type="button" class="portal-pillar-btn ${state.alumniSubtab === "honours" ? "active" : ""}" data-alumni-subtab="honours">
+            <strong>★ Orbital Honour Wall (${honours.length})</strong>
+            <small>4 Aerospace Tiers &amp; LinkedIn Citations</small>
+          </button>
+          <button type="button" class="portal-pillar-btn ${state.alumniSubtab === "jobs" ? "active" : ""}" data-alumni-subtab="jobs">
+            <strong>Career &amp; Internships (${jobs.filter((j) => j.status === "open").length})</strong>
+            <small>Alumni Openings &amp; Direct Referrals</small>
+          </button>
+          <button type="button" class="portal-pillar-btn ${state.alumniSubtab === "rd" ? "active" : ""}" data-alumni-subtab="rd">
+            <strong>R&amp;D &amp; SIT Collabs (${rds.length})</strong>
+            <small>Direct Desk to Dr. Praveen Shenoy</small>
+          </button>
+          <button type="button" class="portal-pillar-btn ${state.alumniSubtab === "workshops" ? "active" : ""}" data-alumni-subtab="workshops">
+            <strong>Workshops &amp; Talks (${(data.workshops.upcoming_sessions || []).length})</strong>
+            <small>Zero-Fee Technical Sessions &amp; Needs</small>
+          </button>
+        </div>
+
+        ${pillarHtml}
+      </div>
+    `;
+  }
+
+  function renderAlumniView(alumniData, targetClub, canPostNeed, canApprove, embedded = false) {
     const needs = alumniData.expertise_needs || [];
     const upcoming = alumniData.upcoming_sessions || [];
     const pending = alumniData.pending_proposals || [];
     const impact = alumniData.impact_wall || [];
 
-    return `
-      <div class="container page-body page-transition">
-        ${renderNonMonetaryBanner(targetClub)}
+    const inner = `
+        ${embedded ? "" : renderNonMonetaryBanner(targetClub)}
 
         <div class="section-header">
           <div>
@@ -930,9 +1245,8 @@
                   .join("")
               : `<div class="card empty-state">Completed alumni sessions will be celebrated here.</div>`
           }
-        </div>
-      </div>
-    `;
+        </div>`;
+    return embedded ? inner : `<div class="container page-body page-transition">${inner}</div>`;
   }
 
   function renderApplyView() {
@@ -1996,6 +2310,29 @@
         </div>
 
         ${
+          (g.pending_rd || []).length
+            ? `<div class="card" style="margin-bottom:22px;border-left:4px solid var(--accent);">
+                <h3 style="margin:0 0 10px;">Alumni R&amp;D &amp; SIT Collaboration Proposals (Direct to Dr. Praveen Shenoy)</h3>
+                ${g.pending_rd
+                  .map(
+                    (r) => `
+                  <div class="feed-item" style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;">
+                    <div>
+                      <strong>${esc(r.title)}</strong> (${esc(r.collab_type)} · ${esc(r.organization)})<br/>
+                      <small style="color:var(--ink-muted)">By ${esc(r.alumni_name)} · Outcome: ${esc(r.expected_outcome)}</small>
+                    </div>
+                    <div class="toolbar-group">
+                      <button type="button" class="btn btn-secondary btn-xs" data-review-rd="${r.id}" data-decision="discussion_scheduled">Schedule Discussion</button>
+                      <button type="button" class="btn btn-success btn-xs" data-review-rd="${r.id}" data-decision="active_collab">Activate Collaboration</button>
+                    </div>
+                  </div>`
+                  )
+                  .join("")}
+              </div>`
+            : ""
+        }
+
+        ${
           g.pending_safety.length
             ? `<div class="card" style="margin-bottom:22px;border-left:4px solid var(--crimson);">
                 <h3 style="margin:0 0 10px;">Pending Lakshya Propellant / Static-Fire Safety Clearances</h3>
@@ -2215,7 +2552,7 @@
       bodyHtml = renderGovernanceView();
     } else if (state.context === "hub") {
       if (state.tab === "alumni") {
-        bodyHtml = renderAlumniView(state.hubData.alumni, "hub", false, user && (user.global_role === "hod" || user.global_role === "faculty"));
+        bodyHtml = renderMainDomainAlumniPortal();
       } else if (state.tab === "contributors") {
         bodyHtml = renderHubContributorsView();
       } else if (state.tab === "apply") {
@@ -2402,6 +2739,89 @@
     const uploadPhotoBtn = document.getElementById("btn-upload-photo");
     if (uploadPhotoBtn) {
       uploadPhotoBtn.addEventListener("click", () => UI.openUploadPhotoModal(state.context, () => loadAllAndRender()));
+    }
+
+    // Exclusive Main-Domain Alumni Portal bindings (Subtabs, Jobs, R&D, Citations & HOD Honors)
+    document.querySelectorAll("[data-alumni-subtab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.alumniSubtab = btn.getAttribute("data-alumni-subtab");
+        render();
+      });
+    });
+
+    document.querySelectorAll("[data-job-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.jobFilter = btn.getAttribute("data-job-filter");
+        render();
+      });
+    });
+
+    [document.getElementById("btn-post-alumni-job"), document.getElementById("btn-hero-post-job")].filter(Boolean).forEach((btn) => {
+      btn.addEventListener("click", () => {
+        UI.openPostJobModal(user, async () => {
+          state.alumniSubtab = "jobs";
+          await loadAllAndRender();
+        });
+      });
+    });
+
+    document.querySelectorAll("[data-apply-job]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = Number(btn.getAttribute("data-apply-job"));
+        const job = state.alumniPortalData && (state.alumniPortalData.jobs || []).find((j) => j.id === id);
+        if (job) UI.openApplyJobModal(job, user, () => loadAllAndRender());
+      });
+    });
+
+    document.querySelectorAll("[data-toggle-job]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          const res = await API.updateJobStatus(Number(btn.getAttribute("data-toggle-job")), btn.getAttribute("data-next"));
+          UI.showToast(res.message, "success");
+          await loadAllAndRender();
+        } catch (err) {
+          UI.showToast(err.message, "error");
+        }
+      });
+    });
+
+    [document.getElementById("btn-propose-rd"), document.getElementById("btn-hero-propose-rd")].filter(Boolean).forEach((btn) => {
+      btn.addEventListener("click", () => {
+        UI.openRdCollabModal(user, async () => {
+          state.alumniSubtab = "rd";
+          await loadAllAndRender();
+        });
+      });
+    });
+
+    document.querySelectorAll("[data-review-rd]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const decision = btn.getAttribute("data-decision");
+        const note = window.prompt("Optional Faculty In-Charge response from Dr. Praveen Shenoy:", decision === "active_collab" ? "Approved as official SIT Aeronautical R&D collaboration." : "Let us connect this Saturday at 11:00 AM IST to align scope.");
+        if (note === null) return;
+        try {
+          const res = await API.reviewRdCollab(Number(btn.getAttribute("data-review-rd")), { status: decision, faculty_response: note });
+          UI.showToast(res.message, "success");
+          await loadAllAndRender();
+        } catch (err) {
+          UI.showToast(err.message, "error");
+        }
+      });
+    });
+
+    document.querySelectorAll("[data-open-citation]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const email = btn.getAttribute("data-open-citation");
+        const h = state.alumniPortalData && (state.alumniPortalData.honour_roll || []).find((x) => x.email === email);
+        if (h) UI.openOfficialCitationModal(h);
+      });
+    });
+
+    const conferHonorBtn = document.getElementById("btn-confer-honor");
+    if (conferHonorBtn && state.alumniPortalData) {
+      conferHonorBtn.addEventListener("click", () => {
+        UI.openConferHonorModal(state.alumniPortalData.honour_roll, () => loadAllAndRender());
+      });
     }
 
     // Alumni proposal modals
