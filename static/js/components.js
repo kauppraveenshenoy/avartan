@@ -28,11 +28,12 @@
     }, 4200);
   }
 
-  function openModal({ title, bodyHtml, wide = false, onMount }) {
+  function openModal({ title, bodyHtml, wide = false, narrow = false, onMount }) {
     const root = document.getElementById("modal-root");
     if (!root) return;
+    const sizeCls = wide ? "wide" : narrow ? "narrow" : "";
     root.innerHTML = `
-      <div class="modal-panel ${wide ? "wide" : ""}" role="dialog" aria-modal="true">
+      <div class="modal-panel ${sizeCls}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
         <div class="modal-head">
           <h3>${esc(title)}</h3>
           <button class="modal-close" type="button" id="modal-close-btn" aria-label="Close">&times;</button>
@@ -50,6 +51,13 @@
     };
     if (typeof onMount === "function") onMount(root);
   }
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      const root = document.getElementById("modal-root");
+      if (root && !root.classList.contains("hidden")) closeModal();
+    }
+  });
 
   function closeModal() {
     const root = document.getElementById("modal-root");
@@ -817,96 +825,95 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Sign-In, Alumni Sign-Up & 1-Click Role Preview Modal
+  // Minimalist Sign-In, Alumni Sign-Up & Collapsible Trial Access Modal
   // ---------------------------------------------------------------------------
   function openAuthModal(demoAccounts, onAuthChange) {
-    const demoHtml = (demoAccounts || [])
+    const trialRows = (demoAccounts || [])
       .map(
         (acc) => `
-        <button type="button" class="demo-card" data-demo-email="${esc(acc.email)}">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px;">
+        <button type="button" class="minimal-trial-row" data-demo-email="${esc(acc.email)}">
+          <div>
             <strong>${esc(acc.full_name)}</strong>
-            ${roleBadge(acc.global_role)}
+            <small>${esc(acc.company_or_title || acc.email)}</small>
           </div>
-          <small>${esc(acc.company_or_title || acc.email)}</small>
-          ${acc.club_roles ? `<small class="mono" style="color:var(--accent);margin-top:2px;">${esc(acc.club_roles)}</small>` : ""}
+          <span class="mono" style="font-size:0.68rem;color:var(--ink-subtle);text-transform:uppercase;">${esc(acc.global_role)}</span>
         </button>
       `
       )
       .join("");
 
     openModal({
-      title: "Sign In to Avartan — SIT Aeronautical Platform",
-      wide: true,
+      title: "Account Sign In",
+      narrow: true,
       bodyHtml: `
-        <div class="subtab-bar" id="auth-tabs">
-          <button type="button" class="subtab-btn active" data-auth-tab="demo">1-Click Role Preview</button>
-          <button type="button" class="subtab-btn" data-auth-tab="login">Email / USN Sign In</button>
-          <button type="button" class="subtab-btn" data-auth-tab="alumni">Register as SIT Alumnus</button>
+        <div class="subtab-bar" id="auth-tabs" style="width:100%;display:grid;grid-template-columns:1fr 1fr;">
+          <button type="button" class="subtab-btn active" data-auth-tab="login">Sign In</button>
+          <button type="button" class="subtab-btn" data-auth-tab="alumni">Alumni Registration</button>
         </div>
 
-        <div id="auth-panel-demo">
-          <p style="margin:0 0 8px;color:var(--ink-muted);font-size:0.86rem;">
-            Switch instantly between HOD, Faculty Coordinator, Selected Club Custodians, Non-Member Student, and Verified Alumni roles to test every permission level (default demo password: <code class="mono">avartan2026</code>).
-          </p>
-          <div class="demo-grid">${demoHtml}</div>
-        </div>
-
-        <div id="auth-panel-login" class="hidden">
+        <div id="auth-panel-login">
           <form id="login-form" class="form-grid">
             <div class="form-field full">
-              <label>College Email or Student USN *</label>
-              <input class="input" name="identifier" required placeholder="hod.aero@sitmng.ac.in or 4SN23AE014" />
+              <label>College Email or USN</label>
+              <input class="input" name="identifier" required autocomplete="username" placeholder="hod.aero@sitmng.ac.in or 4SN23AE014" />
             </div>
             <div class="form-field full">
-              <label>Password *</label>
-              <input class="input" type="password" name="password" required placeholder="••••••••" />
+              <label>Password</label>
+              <input class="input" type="password" name="password" required autocomplete="current-password" placeholder="••••••••" />
             </div>
-            <div class="form-field full" style="flex-direction:row;justify-content:flex-end;">
-              <button type="submit" class="btn btn-primary">Sign In</button>
+            <div class="form-field full" style="margin-top:4px;">
+              <button type="submit" class="btn btn-primary" style="width:100%;">Continue</button>
             </div>
           </form>
+
+          <details class="minimal-trial-details">
+            <summary>
+              <span>Quick trial accounts (password: <code class="mono">avartan2026</code>)</span>
+              <span class="mono" style="font-size:0.72rem;">+</span>
+            </summary>
+            <div class="minimal-trial-list">${trialRows}</div>
+          </details>
         </div>
 
         <div id="auth-panel-alumni" class="hidden">
           <form id="alumni-reg-form" class="form-grid">
-            <div class="form-field">
+            <div class="form-field full">
               <label>Full Name *</label>
               <input class="input" name="full_name" required placeholder="Your full name" />
             </div>
-            <div class="form-field">
+            <div class="form-field full">
               <label>Email *</label>
               <input class="input" type="email" name="email" required placeholder="alumnus@domain.com" />
             </div>
             <div class="form-field">
-              <label>Graduation Batch Year *</label>
-              <input class="input" type="number" name="batch_year" required placeholder="e.g., 2020" />
+              <label>Batch Year *</label>
+              <input class="input" type="number" name="batch_year" required placeholder="2020" />
             </div>
             <div class="form-field">
-              <label>Current Organization & Role *</label>
-              <input class="input" name="company_or_title" required placeholder="e.g., Flight Test Engineer, Company" />
-            </div>
-            <div class="form-field">
-              <label>Former Club (Optional)</label>
+              <label>Former Club</label>
               <select class="select" name="former_club">
                 <option value="">Department General</option>
                 <option value="saosc">SAOSC</option>
-                <option value="lakshya">Srinivas Lakshya Innovation Centre</option>
+                <option value="lakshya">Srinivas Lakshya</option>
                 <option value="parallax">Aero Parallax</option>
               </select>
             </div>
-            <div class="form-field">
+            <div class="form-field full">
+              <label>Organization &amp; Role *</label>
+              <input class="input" name="company_or_title" required placeholder="e.g., Propulsion Engineer, Company" />
+            </div>
+            <div class="form-field full">
               <label>Create Password *</label>
-              <input class="input" type="password" name="password" required minlength="6" />
+              <input class="input" type="password" name="password" required minlength="6" placeholder="Minimum 6 characters" />
             </div>
             <div class="form-field full">
               <label class="checkbox-card">
                 <input type="checkbox" name="non_monetary_pledge" checked required />
-                <span>I understand Avartan's Alumni Circle is strictly <strong>non-monetary</strong>—focused exclusively on workshops, tech talks, design reviews, and student mentorship.</span>
+                <span>I confirm participation is strictly <strong>non-monetary</strong> (workshops, career referrals, and R&amp;D mentorship only).</span>
               </label>
             </div>
-            <div class="form-field full" style="flex-direction:row;justify-content:flex-end;">
-              <button type="submit" class="btn btn-primary">Create Verified Alumni Profile</button>
+            <div class="form-field full">
+              <button type="submit" class="btn btn-primary" style="width:100%;">Create Alumni Account</button>
             </div>
           </form>
         </div>
@@ -914,7 +921,6 @@
       onMount(root) {
         const tabs = root.querySelectorAll("[data-auth-tab]");
         const panels = {
-          demo: root.querySelector("#auth-panel-demo"),
           login: root.querySelector("#auth-panel-login"),
           alumni: root.querySelector("#auth-panel-alumni"),
         };
@@ -947,7 +953,7 @@
               identifier: fd.get("identifier"),
               password: fd.get("password"),
             });
-            showToast(`Welcome back, ${res.user.full_name}`, "success");
+            showToast(`Signed in as ${res.user.full_name}`, "success");
             closeModal();
             if (onAuthChange) onAuthChange();
           } catch (err) {
@@ -968,12 +974,99 @@
               password: fd.get("password"),
               non_monetary_pledge: fd.get("non_monetary_pledge") === "on",
             });
-            showToast(`Welcome to Avartan Alumni Circle, ${res.user.full_name}!`, "success");
+            showToast(`Welcome to Avartan, ${res.user.full_name}`, "success");
             closeModal();
             if (onAuthChange) onAuthChange();
           } catch (err) {
             showToast(err.message, "error");
           }
+        });
+      },
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Minimalist Signed-In Account Modal
+  // ---------------------------------------------------------------------------
+  function openAccountModal(user, { onViewPortfolio, onEditProfile, onSwitchAccount, onSignOut }) {
+    const clubs = Object.entries(user.clubs || {});
+    openModal({
+      title: "Account",
+      narrow: true,
+      bodyHtml: `
+        <div class="account-sheet-head">
+          ${avatarHtml(user.full_name, user.avatar_url, "lg")}
+          <div style="min-width:0;">
+            <strong style="display:block;font-size:1.05rem;line-height:1.25;">${esc(user.full_name)}</strong>
+            <div style="font-size:0.82rem;color:var(--ink-muted);margin-top:2px;">${esc(user.company_or_title || user.department)}</div>
+            <div class="mono" style="font-size:0.74rem;color:var(--ink-subtle);margin-top:3px;">${esc(user.email)}</div>
+          </div>
+        </div>
+
+        <div class="account-meta-grid">
+          <div class="account-meta-box">
+            <span>Role</span>
+            <strong style="text-transform:capitalize;">${esc((user.global_role || "member").replace("_", " "))}</strong>
+          </div>
+          <div class="account-meta-box">
+            <span>${user.usn ? "USN / ID" : "Batch"}</span>
+            <strong class="mono">${esc(user.usn || (user.batch_year ? `Batch ${user.batch_year}` : "SIT Aero"))}</strong>
+          </div>
+        </div>
+
+        ${
+          clubs.length
+            ? `<div style="margin-bottom:18px;">
+                <div class="mono" style="font-size:0.68rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--ink-subtle);margin-bottom:6px;">Active Affiliations</div>
+                <div class="chip-row" style="margin-top:0;">
+                  ${clubs.map(([slug, role]) => `<span class="chip mono">${esc(slug.toUpperCase())} · ${esc(String(role).replace("_", " "))}</span>`).join("")}
+                </div>
+              </div>`
+            : ""
+        }
+
+        <div class="account-menu-list">
+          ${
+            user.usn || user.id
+              ? `<button type="button" class="account-menu-item" id="acc-btn-portfolio">
+                  <span>View Verified Portfolio</span>
+                  <span class="mono" style="color:var(--ink-subtle);">&rarr;</span>
+                </button>`
+              : ""
+          }
+          <button type="button" class="account-menu-item" id="acc-btn-edit">
+            <span>Edit Profile &amp; Social Links</span>
+            <span class="mono" style="color:var(--ink-subtle);">&rarr;</span>
+          </button>
+          <button type="button" class="account-menu-item" id="acc-btn-switch">
+            <span>Switch Account</span>
+            <span class="mono" style="color:var(--ink-subtle);">&rarr;</span>
+          </button>
+          <button type="button" class="account-menu-item danger" id="acc-btn-logout">
+            <span>Sign Out</span>
+            <span class="mono">&times;</span>
+          </button>
+        </div>
+      `,
+      onMount(root) {
+        const portBtn = root.querySelector("#acc-btn-portfolio");
+        if (portBtn && onViewPortfolio) {
+          portBtn.addEventListener("click", () => {
+            closeModal();
+            onViewPortfolio();
+          });
+        }
+        root.querySelector("#acc-btn-edit").addEventListener("click", () => {
+          closeModal();
+          if (onEditProfile) onEditProfile();
+        });
+        root.querySelector("#acc-btn-switch").addEventListener("click", () => {
+          closeModal();
+          if (onSwitchAccount) onSwitchAccount();
+        });
+        root.querySelector("#acc-btn-logout").addEventListener("click", () => {
+          closeModal();
+          if (onSignOut) onSignOut();
         });
       },
     });
@@ -1327,21 +1420,21 @@
       title: `Verified Recruiter Portfolio — ${dossier.full_name}`,
       wide: true,
       bodyHtml: `
-        <div class="dossier-banner">
+        <div class="dossier-banner" style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;">
           <div style="display:flex;align-items:center;gap:16px;">
             ${avatarHtml(dossier.full_name, dossier.avatar_url, "lg")}
             <div>
-              <div class="mono" style="font-size:0.7rem;color:#7dd3fc;letter-spacing:0.08em;text-transform:uppercase;">Department-Verified Engineering Portfolio · SIT Mangaluru</div>
-              <h3 style="margin:3px 0;color:#fff;font-size:1.3rem;">${esc(dossier.full_name)}</h3>
-              <div style="font-size:0.86rem;color:#e2e8f0;">${esc(dossier.recruiter_headline || dossier.company_or_title)}</div>
-              <div class="mono" style="font-size:0.76rem;color:#94a3b8;margin-top:4px;">
+              <div class="mono" style="font-size:0.68rem;color:var(--accent);letter-spacing:0.08em;text-transform:uppercase;font-weight:600;">Department-Verified Engineering Portfolio · SIT Mangaluru</div>
+              <h3 style="margin:4px 0;color:var(--ink);font-size:1.28rem;">${esc(dossier.full_name)}</h3>
+              <div style="font-size:0.86rem;color:var(--ink-muted);">${esc(dossier.recruiter_headline || dossier.company_or_title)}</div>
+              <div class="mono" style="font-size:0.75rem;color:var(--ink-subtle);margin-top:4px;">
                 ${dossier.usn ? `USN: ${esc(dossier.usn)} · ` : ""}${dossier.batch_year ? `Batch of ${esc(dossier.batch_year)} · ` : ""}${esc(dossier.department)}
               </div>
             </div>
           </div>
           <div style="display:flex;flex-direction:column;gap:8px;align-items:flex-end;">
-            <button type="button" class="btn btn-hero btn-sm" id="btn-copy-recruiter-link">Copy Recruiter Link</button>
-            <button type="button" class="btn btn-hero-ghost btn-xs" id="btn-print-dossier">Print / Save PDF Dossier</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-copy-recruiter-link">Copy Recruiter Link</button>
+            <button type="button" class="btn btn-secondary btn-xs" id="btn-print-dossier">Print / Save PDF Dossier</button>
           </div>
         </div>
 
@@ -2061,11 +2154,11 @@
       wide: true,
       bodyHtml: `
         <div class="citation-frame">
-          <div class="mono" style="font-size:0.7rem;letter-spacing:0.12em;text-transform:uppercase;color:#0369a1;font-weight:700;">
+          <div class="mono" style="font-size:0.68rem;letter-spacing:0.12em;text-transform:uppercase;color:var(--accent);font-weight:600;">
             AVARTAN · DEPT. OF AERONAUTICAL ENGINEERING · SRINIVAS INSTITUTE OF TECHNOLOGY, MANGALURU
           </div>
-          <div style="margin:12px 0;">
-            <span class="tier-seal ${esc(h.tier_key)}">★ ${esc(h.tier)}</span>
+          <div style="margin:14px 0;">
+            <span class="tier-seal ${esc(h.tier_key)}">${esc(h.tier)}</span>
           </div>
           <div style="font-size:0.84rem;color:var(--ink-subtle);font-style:italic;">Proudly Conferred Upon</div>
           <h2 style="margin:4px 0 2px;font-size:1.75rem;color:var(--ink);">${esc(h.name)}</h2>
@@ -2182,6 +2275,7 @@
     openVolunteerNeedModal,
     openWorkshopRSVPModal,
     openAuthModal,
+    openAccountModal,
     openPostProgressModal,
     openPostNeedModal,
     openAnnualReportModal,

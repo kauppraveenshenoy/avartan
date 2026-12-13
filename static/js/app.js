@@ -221,23 +221,41 @@
       </svg>`;
   }
 
+  function userMonogram(name) {
+    return (name || "U")
+      .split(/\s+/)
+      .filter((w) => w && !/^(dr\.|prof\.|mr\.|ms\.)$/i.test(w))
+      .map((w) => w[0])
+      .join("")
+      .slice(0, 2)
+      .toUpperCase();
+  }
+
+  function svgAwardIcon() {
+    return `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/></svg>`;
+  }
+
+  function svgLockIcon() {
+    return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
+  }
+
   // ---------------------------------------------------------------------------
-  // Top Subdomain Bar & Header
+  // Top Subdomain Bar & Minimalist Account Header
   // ---------------------------------------------------------------------------
   function renderTopBar() {
     const user = state.bootstrap.user;
     const subdomains = [
-      { key: "hub", label: "avartan.in", dot: "#38BDF8" },
-      { key: "saosc", label: "saosc.avartan.in", dot: "#14B8A6" },
-      { key: "lakshya", label: "lakshya.avartan.in", dot: "#F97316" },
-      { key: "parallax", label: "parallax.avartan.in", dot: "#A78BFA" },
+      { key: "hub", label: "avartan.in", dot: "#1E3A5F" },
+      { key: "saosc", label: "saosc.avartan.in", dot: "#0F766E" },
+      { key: "lakshya", label: "lakshya.avartan.in", dot: "#B45309" },
+      { key: "parallax", label: "parallax.avartan.in", dot: "#4338CA" },
     ];
 
     return `
       <div class="subdomain-bar">
         <div class="container subdomain-bar-inner">
           <div class="subdomain-tabs">
-            <span class="subdomain-label">Subdomains</span>
+            <span class="subdomain-label">Domains</span>
             ${subdomains
               .map(
                 (s) => `
@@ -251,14 +269,12 @@
           <div class="user-bar-actions">
             ${
               user
-                ? `<span class="user-chip">
+                ? `<button type="button" class="account-trigger" id="btn-open-account" aria-label="Account menu">
+                    <span class="account-monogram">${esc(userMonogram(user.full_name))}</span>
                     <span>${esc(user.full_name)}</span>
-                    <span class="role-tag">${esc(user.global_role)}</span>
-                  </span>
-                  <button type="button" class="sub-pill" id="btn-edit-my-profile">My Profile</button>
-                  <button type="button" class="sub-pill" id="btn-open-auth">Switch Role</button>
-                  <button type="button" class="sub-pill" id="btn-logout">Sign Out</button>`
-                : `<button type="button" class="sub-pill active" id="btn-open-auth">Sign In / Role Preview</button>`
+                    <span class="account-role-dot">${esc(user.global_role)}</span>
+                  </button>`
+                : `<button type="button" class="account-signin-link" id="btn-open-auth">Sign in</button>`
             }
           </div>
         </div>
@@ -310,11 +326,10 @@
         <div class="container header-inner">
           <div class="brand-lockup" data-switch-ctx="${isHub ? "hub" : state.context}">
             <div class="brand-crest" aria-hidden="true">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
                 <ellipse cx="12" cy="12" rx="9.5" ry="4.4" transform="rotate(-28 12 12)"/>
-                <ellipse cx="12" cy="12" rx="9.5" ry="4.4" transform="rotate(28 12 12)" opacity="0.65"/>
-                <circle cx="12" cy="12" r="2.2" fill="currentColor"/>
-                <circle cx="19.2" cy="8.2" r="1.4" fill="#38BDF8" stroke="none"/>
+                <ellipse cx="12" cy="12" rx="9.5" ry="4.4" transform="rotate(28 12 12)" opacity="0.5"/>
+                <circle cx="12" cy="12" r="2" fill="currentColor"/>
               </svg>
             </div>
             <div>
@@ -482,27 +497,30 @@
     const stats = state.bootstrap.stats;
     return `
       <section class="hero">
-        <img class="hero-bg-img" src="/static/images/hero-avartan.jpg" alt="" />
-        ${heroOrbitSVG()}
         <div class="container hero-inner animate-in">
           <div class="hero-copy">
             <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>Avartan · ${esc(inst.college)}</div>
             <h1>Orbital Cycle of <span class="hero-accent-word">Aeronautical Discovery</span> &amp; Mentorship</h1>
             <p>
-              Unified departmental ecosystem for <strong>${esc(inst.department)}</strong> connecting <strong>SAOSC</strong>, <strong>Srinivas Lakshya Innovation Centre</strong>, and <strong>Aero Parallax</strong>—showcasing verified student engineering work to recruiters, securing serialized hardware vaults, and inviting alumni full circle with workshops and tech talks.
+              Unified departmental platform for <strong>${esc(inst.department)}</strong> uniting <strong>SAOSC</strong>, <strong>Srinivas Lakshya Innovation Centre</strong>, and <strong>Aero Parallax</strong>—verified student portfolios, serialized hardware vaults, and non-monetary alumni mentorship.
             </p>
             <div class="hero-actions">
-              <button type="button" class="btn btn-hero" data-tab="alumni">Exclusive Alumni Portal (Jobs · R&amp;D · Honours)</button>
-              <button type="button" class="btn btn-hero-ghost" data-tab="contributors">Recruiter Talent &amp; Portfolios</button>
-              <button type="button" class="btn btn-hero-ghost" data-switch-ctx="saosc" data-open-tab="inventory">SAOSC Lab Vault</button>
+              <button type="button" class="btn btn-hero" data-tab="alumni">Alumni Portal</button>
+              <button type="button" class="btn btn-hero-ghost" data-tab="contributors">Recruiter Portfolios</button>
+              <button type="button" class="btn btn-hero-ghost" data-switch-ctx="saosc" data-open-tab="inventory">SAOSC Vault</button>
             </div>
           </div>
-          <div class="hero-meta-panel">
-            <div class="hero-meta-title">TELEMETRY // DEPARTMENTAL AXIS</div>
-            <div class="hero-meta-row"><span>Head of Department</span><strong>${esc(inst.hod)}</strong></div>
-            <div class="hero-meta-row"><span>Active Subdomain Labs</span><strong>${stats.clubs_count} Centers</strong></div>
-            <div class="hero-meta-row"><span>Alumni Charter</span><strong>Knowledge Only (₹0)</strong></div>
-            <div class="hero-meta-row"><span>Open Expertise Needs</span><strong>${stats.open_alumni_needs} Active</strong></div>
+          <div class="hero-visual">
+            <div class="hero-photo-frame">
+              <img src="/static/images/hero-avartan.jpg" alt="Avartan Aerospace Engineering Labs, SIT Mangaluru" />
+            </div>
+            <div class="hero-meta-panel">
+              <div class="hero-meta-title">Departmental Overview</div>
+              <div class="hero-meta-row"><span>Head of Department</span><strong>${esc(inst.hod)}</strong></div>
+              <div class="hero-meta-row"><span>Subdomain Centers</span><strong>${stats.clubs_count} Specialized Labs</strong></div>
+              <div class="hero-meta-row"><span>Alumni Policy</span><strong>Non-Monetary (₹0)</strong></div>
+              <div class="hero-meta-row"><span>Open Lab Needs</span><strong>${stats.open_alumni_needs} Active</strong></div>
+            </div>
           </div>
         </div>
       </section>
@@ -558,7 +576,7 @@
               (c, idx) => `
             <div class="card card-hover club-card reveal" style="--delay:${idx * 70}ms">
               <div class="club-card-media">
-                <img src="${CLUB_IMAGES[c.slug] || "/static/images/hero-avartan.jpg"}" alt="${esc(c.name)}" loading="lazy" />
+                <img src="${CLUB_IMAGES[c.slug] || "/static/images/hero-avartan.jpg"}" alt="${esc(c.name)}" />
                 <span class="club-media-badge">${esc(c.subdomain)}</span>
                 <span class="club-media-loc">${esc(c.location)}</span>
               </div>
@@ -578,7 +596,7 @@
                     <div><strong>${c.open_needs}</strong><span>Alumni Needs</span></div>
                   </div>
                   <div style="margin-top:12px;">
-                    <button type="button" class="btn btn-primary btn-sm" style="width:100%;background:${esc(c.accent_color)};box-shadow:none;" data-switch-ctx="${esc(c.slug)}">Explore ${esc(c.short_name)} Subdomain &rarr;</button>
+                    <button type="button" class="btn btn-secondary btn-sm" style="width:100%;" data-switch-ctx="${esc(c.slug)}">Open ${esc(c.short_name)} &rarr;</button>
                   </div>
                 </div>
               </div>
@@ -834,32 +852,31 @@
             honours.length
               ? honours
                   .map((h, idx) => {
-                    const isDark = h.tier_key === "laureate";
                     return `
-                  <div class="honour-card tier-${esc(h.tier_key)} reveal" style="--delay:${idx * 65}ms">
+                  <div class="honour-card tier-${esc(h.tier_key)} reveal" style="--delay:${idx * 50}ms">
                     <div>
-                      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;">
-                        <span class="tier-seal ${esc(h.tier_key)}">★ ${esc(h.tier)}</span>
-                        <span class="mono" style="font-size:0.74rem;opacity:0.8;">${h.impact_score} Impact Pts</span>
+                      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:14px;">
+                        <span class="tier-seal ${esc(h.tier_key)}">${svgAwardIcon()} ${esc(h.tier)}</span>
+                        <span class="mono" style="font-size:0.73rem;color:var(--ink-subtle);">${h.impact_score} pts</span>
                       </div>
-                      <div class="member-head" style="margin-bottom:10px;">
+                      <div class="member-head" style="margin-bottom:12px;">
                         ${UI.avatarHtml(h.name, h.avatar_url)}
                         <div>
-                          <strong style="display:block;font-size:1.06rem;${isDark ? "color:#fff;" : ""}">${esc(h.name)}</strong>
-                          <div style="font-size:0.8rem;${isDark ? "color:#bae6fd;" : "color:var(--ink-muted);"}">${esc(h.organization)}</div>
-                          ${h.batch_year ? `<div class="mono" style="font-size:0.72rem;opacity:0.78;">SIT Batch of ${esc(h.batch_year)}</div>` : ""}
+                          <strong style="display:block;font-size:1.02rem;color:var(--ink);">${esc(h.name)}</strong>
+                          <div style="font-size:0.8rem;color:var(--ink-muted);">${esc(h.organization)}</div>
+                          ${h.batch_year ? `<div class="mono" style="font-size:0.71rem;color:var(--ink-subtle);">Batch of ${esc(h.batch_year)}</div>` : ""}
                         </div>
                       </div>
-                      <div class="chip-row" style="margin-bottom:10px;">
-                        <span class="badge badge-blue">${h.workshops_count} Workshops</span>
-                        <span class="badge badge-green">${h.jobs_count} Career Openings</span>
-                        <span class="badge badge-amber">${h.rd_count} R&amp;D Collabs</span>
+                      <div class="chip-row" style="margin-bottom:12px;">
+                        <span class="chip mono">${h.workshops_count} Workshops</span>
+                        <span class="chip mono">${h.jobs_count} Careers</span>
+                        <span class="chip mono">${h.rd_count} R&amp;D</span>
                       </div>
-                      <p style="margin:0;font-size:0.83rem;line-height:1.55;${isDark ? "color:rgba(241,245,249,0.88);" : "color:var(--ink-muted);"}">${esc(h.citation_note)}</p>
+                      <p style="margin:0;font-size:0.83rem;line-height:1.58;color:var(--ink-muted);">${esc(h.citation_note)}</p>
                     </div>
-                    <div style="display:flex;flex-direction:column;gap:10px;padding-top:12px;border-top:1px solid ${isDark ? "rgba(255,255,255,0.14)" : "var(--border)"};">
+                    <div style="display:flex;flex-direction:column;gap:10px;padding-top:14px;border-top:1px solid var(--border);">
                       ${UI.socialLinksHtml(h)}
-                      <button type="button" class="btn ${isDark ? "btn-hero" : "btn-primary"} btn-sm" style="width:100%;" data-open-citation="${esc(h.email)}">View Official Citation &amp; LinkedIn Badge</button>
+                      <button type="button" class="btn btn-secondary btn-sm" style="width:100%;" data-open-citation="${esc(h.email)}">Official Citation &amp; LinkedIn Badge</button>
                     </div>
                   </div>`;
                   })
@@ -966,16 +983,16 @@
       pillarHtml = `
         <div class="faculty-desk-card animate-in">
           <div>
-            <span class="charter-badge" style="margin-bottom:8px;">Direct R&amp;D &amp; Academic Collaboration Desk</span>
-            <h3 style="margin:0 0 4px;color:#fff;font-size:1.3rem;">Connect Directly with Faculty In-Charge — ${esc(fac.name)}</h3>
-            <p style="margin:0;color:rgba(226,232,240,0.88);font-size:0.88rem;max-width:680px;">
-              <strong>${esc(fac.title)}</strong> · ${esc(fac.department)}.<br/>
-              Propose joint aerospace prototypes, industry-defined student capstones, wind-tunnel/propulsion testing partnerships, MoUs, or co-authored research papers with SIT Mangaluru.
+            <div class="section-kicker" style="margin-bottom:6px;">Direct R&amp;D &amp; Academic Collaboration Desk</div>
+            <h3 style="margin:0 0 6px;color:var(--ink);font-size:1.25rem;">Faculty In-Charge — ${esc(fac.name)}</h3>
+            <p style="margin:0;color:var(--ink-muted);font-size:0.88rem;max-width:660px;line-height:1.58;">
+              <strong style="color:var(--ink);">${esc(fac.title)}</strong> · ${esc(fac.department)}.<br/>
+              Propose joint aerospace prototypes, industry capstones, testing partnerships, MoUs, or co-authored papers with SIT Mangaluru.
             </p>
-            <div class="mono" style="font-size:0.78rem;color:#7dd3fc;margin-top:8px;">Direct Desk Email: ${esc(fac.email)}</div>
+            <div class="mono" style="font-size:0.76rem;color:var(--accent);margin-top:10px;">Direct Desk: ${esc(fac.email)}</div>
           </div>
           <div>
-            <button type="button" class="btn btn-hero" id="btn-propose-rd">+ Propose R&amp;D / SIT Collaboration</button>
+            <button type="button" class="btn btn-primary" id="btn-propose-rd">+ Propose R&amp;D Collaboration</button>
           </div>
         </div>
 
@@ -1029,28 +1046,31 @@
     }
 
     return `
-      <section class="hero" style="padding:40px 0 44px;">
-        <img class="hero-bg-img" src="/static/images/alumni-circle.jpg" alt="" />
-        ${heroOrbitSVG()}
+      <section class="hero">
         <div class="container hero-inner animate-in">
           <div class="hero-copy">
-            <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>Exclusive Main-Domain Portal · avartan.in</div>
-            <h1>Avartan <span class="hero-accent-word">Alumni Portal</span> — Careers, R&amp;D &amp; Orbital Honours</h1>
+            <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>Main-Domain Alumni Portal · avartan.in</div>
+            <h1>Avartan <span class="hero-accent-word">Alumni Portal</span> — Careers, R&amp;D &amp; Honours</h1>
             <p>
-              Built exclusively inside the main departmental domain for SIT Aeronautical alumni to share job &amp; internship openings, connect directly with <strong>Dr. Praveen Shenoy</strong> for R&amp;D collaborations, conduct workshops, and receive official <strong>Avartan Honours</strong>—strictly without monetary solicitation.
+              Exclusively on the main departmental domain for SIT Aeronautical alumni to share job &amp; internship roles, collaborate directly with <strong>Dr. Praveen Shenoy</strong> on R&amp;D, conduct workshops, and receive official <strong>Avartan Honours</strong>—strictly without monetary solicitation.
             </p>
             <div class="hero-actions">
-              <button type="button" class="btn btn-hero" id="btn-hero-post-job">+ Post Job / Internship</button>
-              <button type="button" class="btn btn-hero-ghost" id="btn-hero-propose-rd">Pitch R&amp;D with SIT</button>
+              <button type="button" class="btn btn-hero" id="btn-hero-post-job">+ Post Opening</button>
+              <button type="button" class="btn btn-hero-ghost" id="btn-hero-propose-rd">Propose R&amp;D</button>
               <button type="button" class="btn btn-hero-ghost" data-open-alumni-proposal="hub">Propose Workshop (₹0)</button>
             </div>
           </div>
-          <div class="hero-meta-panel">
-            <div class="hero-meta-title">ALUMNI IMPACT // ZERO-FEE CHARTER</div>
-            <div class="hero-meta-row"><span>Honoured Alumni</span><strong>${honours.length} Fellows</strong></div>
-            <div class="hero-meta-row"><span>Open Career Roles</span><strong>${jobs.filter((j) => j.status === "open").length} Active</strong></div>
-            <div class="hero-meta-row"><span>SIT R&amp;D Collabs</span><strong>${rds.length} Active / Proposed</strong></div>
-            <div class="hero-meta-row"><span>Faculty In-Charge</span><strong>Dr. Praveen Shenoy</strong></div>
+          <div class="hero-visual">
+            <div class="hero-photo-frame">
+              <img src="/static/images/alumni-circle.jpg" alt="SIT Aeronautical Alumni Mentorship & R&D Circle" />
+            </div>
+            <div class="hero-meta-panel">
+              <div class="hero-meta-title">Zero-Fee Alumni Charter</div>
+              <div class="hero-meta-row"><span>Honoured Alumni</span><strong>${honours.length} Fellows</strong></div>
+              <div class="hero-meta-row"><span>Open Career Roles</span><strong>${jobs.filter((j) => j.status === "open").length} Active</strong></div>
+              <div class="hero-meta-row"><span>SIT R&amp;D Collabs</span><strong>${rds.length} Active / Proposed</strong></div>
+              <div class="hero-meta-row"><span>Faculty In-Charge</span><strong>Dr. Praveen Shenoy</strong></div>
+            </div>
           </div>
         </div>
       </section>
@@ -1058,20 +1078,20 @@
       <div class="container page-body page-transition">
         <div class="portal-pillar-tabs">
           <button type="button" class="portal-pillar-btn ${state.alumniSubtab === "honours" ? "active" : ""}" data-alumni-subtab="honours">
-            <strong>★ Orbital Honour Wall (${honours.length})</strong>
-            <small>4 Aerospace Tiers &amp; LinkedIn Citations</small>
+            <strong>${svgAwardIcon()} Orbital Honour Wall (${honours.length})</strong>
+            <span>4 Aerospace Tiers &amp; LinkedIn Citations</span>
           </button>
           <button type="button" class="portal-pillar-btn ${state.alumniSubtab === "jobs" ? "active" : ""}" data-alumni-subtab="jobs">
             <strong>Career &amp; Internships (${jobs.filter((j) => j.status === "open").length})</strong>
-            <small>Alumni Openings &amp; Direct Referrals</small>
+            <span>Alumni Openings &amp; Direct Referrals</span>
           </button>
           <button type="button" class="portal-pillar-btn ${state.alumniSubtab === "rd" ? "active" : ""}" data-alumni-subtab="rd">
             <strong>R&amp;D &amp; SIT Collabs (${rds.length})</strong>
-            <small>Direct Desk to Dr. Praveen Shenoy</small>
+            <span>Direct Desk to Dr. Praveen Shenoy</span>
           </button>
           <button type="button" class="portal-pillar-btn ${state.alumniSubtab === "workshops" ? "active" : ""}" data-alumni-subtab="workshops">
             <strong>Workshops &amp; Talks (${(data.workshops.upcoming_sessions || []).length})</strong>
-            <small>Zero-Fee Technical Sessions &amp; Needs</small>
+            <span>Zero-Fee Technical Sessions &amp; Needs</span>
           </button>
         </div>
 
@@ -1335,8 +1355,6 @@
     const invSummary = inventory.summary || {};
     return `
       <section class="hero">
-        <img class="hero-bg-img" src="${bgImg}" alt="" />
-        ${heroOrbitSVG()}
         <div class="container hero-inner animate-in">
           <div class="hero-copy">
             <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>${esc(club.subdomain)} · Est. ${esc(club.founded_year)} · ${esc(club.location)}</div>
@@ -1344,18 +1362,23 @@
             <p>${esc(club.description)}</p>
             <div class="hero-actions">
               <button type="button" class="btn btn-hero" data-tab="inventory">
-                ${club.requires_vault_login ? (inventory.locked ? "Lab Vault Login (Sensors & Serials)" : "Open Unlocked Hardware Vault") : "XR Inventory & QR"}
+                ${club.requires_vault_login ? (inventory.locked ? "Lab Vault Sign In" : "Open Hardware Vault") : "XR Inventory & QR"}
               </button>
-              <button type="button" class="btn btn-hero-ghost" data-tab="workshops">Flyers, Workshops &amp; Competitions (${(events_media || []).length})</button>
-              <button type="button" class="btn btn-hero-ghost" data-tab="members">Associated Members (${(associated_members || []).length})</button>
+              <button type="button" class="btn btn-hero-ghost" data-tab="workshops">Workshops &amp; Flyers (${(events_media || []).length})</button>
+              <button type="button" class="btn btn-hero-ghost" data-tab="members">Members (${(associated_members || []).length})</button>
             </div>
           </div>
-          <div class="hero-meta-panel">
-            <div class="hero-meta-title">LAB STATUS // ${esc(club.short_name.toUpperCase())}</div>
-            <div class="hero-meta-row"><span>Associated Members</span><strong>${(associated_members || []).length} Contributors</strong></div>
-            <div class="hero-meta-row"><span>Serialized Hardware</span><strong>${invSummary.total_serials || invSummary.total_units || 0} Units</strong></div>
-            <div class="hero-meta-row"><span>Vault Access</span><strong>${inventory.locked ? "Login Required" : permissions.can_manage_inventory ? "Custodian / Admin" : "Authorized Member"}</strong></div>
-            <div class="hero-meta-row"><span>Follow Lab</span><strong>${club.instagram_url || club.linkedin_url ? "Instagram · LinkedIn" : "SIT Aero"}</strong></div>
+          <div class="hero-visual">
+            <div class="hero-photo-frame">
+              <img src="${bgImg}" alt="${esc(club.name)}" />
+            </div>
+            <div class="hero-meta-panel">
+              <div class="hero-meta-title">${esc(club.short_name)} Specifications</div>
+              <div class="hero-meta-row"><span>Associated Members</span><strong>${(associated_members || []).length} Contributors</strong></div>
+              <div class="hero-meta-row"><span>Serialized Hardware</span><strong>${invSummary.total_serials || invSummary.total_units || 0} Units</strong></div>
+              <div class="hero-meta-row"><span>Vault Access</span><strong>${inventory.locked ? "Authentication Required" : permissions.can_manage_inventory ? "Custodian / HOD" : "Authorized Member"}</strong></div>
+              <div class="hero-meta-row"><span>Channels</span><strong>${club.instagram_url || club.linkedin_url ? "Instagram · LinkedIn" : "SIT Aero"}</strong></div>
+            </div>
           </div>
         </div>
       </section>
@@ -1895,59 +1918,60 @@
         <div class="vault-login-shell animate-in">
           <div class="vault-login-info">
             <div>
-              <span class="charter-badge" style="margin-bottom:12px;">Authorized Member Access Only</span>
-              <h2 style="margin:0 0 8px;color:#fff;font-size:1.55rem;">${esc(club.short_name)} Hardware &amp; Sensor Vault</h2>
-              <p style="margin:0;color:rgba(226,232,240,0.88);font-size:0.9rem;line-height:1.6;">
-                To protect lab accountability, complete sensor &amp; actuator totals, individual serial numbers, calibration logs, and QR issue/return records are restricted to authenticated <strong>${esc(club.short_name)} Members, Custodians, Faculty Coordinators, and the HOD</strong>.
+              <div class="hero-eyebrow" style="margin-bottom:10px;">${svgLockIcon()} Authorized Member Access</div>
+              <h2 style="margin:0 0 10px;color:var(--ink);font-size:1.45rem;">${esc(club.short_name)} Hardware &amp; Sensor Vault</h2>
+              <p style="margin:0;color:var(--ink-muted);font-size:0.88rem;line-height:1.6;">
+                Complete sensor &amp; actuator counts, individual serial numbers, calibration logs, and QR issue/return records are restricted to authenticated <strong style="color:var(--ink);">${esc(club.short_name)} Members, Custodians, and the HOD</strong>.
               </p>
             </div>
             <div class="vault-stat-grid">
-              <div class="vault-stat-box"><strong>${sum.total_units || 0}</strong><span>Total Tracked Units</span></div>
-              <div class="vault-stat-box"><strong>${sum.total_serials || 0}</strong><span>Logged Serial Numbers</span></div>
+              <div class="vault-stat-box"><strong>${sum.total_units || 0}</strong><span>Tracked Units</span></div>
+              <div class="vault-stat-box"><strong>${sum.total_serials || 0}</strong><span>Logged Serials</span></div>
               <div class="vault-stat-box"><strong>${sum.sensor_units || 0}</strong><span>Sensors &amp; Avionics</span></div>
               <div class="vault-stat-box"><strong>${sum.actuator_units || 0}</strong><span>Actuators &amp; Servos</span></div>
             </div>
-            <div style="font-size:0.78rem;color:#94a3b8;">
+            <div style="font-size:0.77rem;color:var(--ink-subtle);">
               Not a selected member yet? Apply during the open selection window via the Department Hub.
             </div>
           </div>
 
           <div class="vault-login-form-pane">
-            <h3 style="margin:0 0 4px;font-size:1.2rem;">Sign In to Unlock ${esc(club.short_name)} Vault</h3>
-            <p style="margin:0 0 16px;font-size:0.84rem;color:var(--ink-muted);">Enter your SIT College Email or Student USN and password.</p>
+            <h3 style="margin:0 0 4px;font-size:1.12rem;color:var(--ink);">Sign in to unlock vault</h3>
+            <p style="margin:0 0 18px;font-size:0.83rem;color:var(--ink-muted);">Enter your SIT College Email or Student USN and password.</p>
             <form id="vault-login-form" class="form-grid">
               <div class="form-field full">
-                <label>College Email or Student USN *</label>
+                <label>College Email or USN</label>
                 <input class="input" name="identifier" required placeholder="${club.slug === "saosc" ? "karthik.saosc@sitmng.ac.in or 4SN23AE014" : "ananya.lakshya@sitmng.ac.in or 4SN23AE007"}" />
               </div>
               <div class="form-field full">
-                <label>Password *</label>
+                <label>Password</label>
                 <input class="input" type="password" name="password" required placeholder="••••••••" />
               </div>
-              <div class="form-field full">
-                <button type="submit" class="btn btn-primary" style="width:100%;">Unlock Serialized Hardware Vault &rarr;</button>
+              <div class="form-field full" style="margin-top:4px;">
+                <button type="submit" class="btn btn-primary" style="width:100%;">Unlock ${esc(club.short_name)} Vault &rarr;</button>
               </div>
             </form>
 
             ${
               authorizedDemos.length
-                ? `<div style="margin-top:20px;padding-top:16px;border-top:1px dashed var(--border-strong);">
-                    <div style="font-size:0.74rem;font-weight:700;text-transform:uppercase;color:var(--ink-subtle);margin-bottom:8px;">
-                      Quick Demo Login (Authorized for ${esc(club.short_name)} · pw: <code class="mono">avartan2026</code>)
-                    </div>
-                    <div style="display:flex;flex-direction:column;gap:7px;">
+                ? `<details class="minimal-trial-details">
+                    <summary>
+                      <span>Authorized trial accounts (pw: <code class="mono">avartan2026</code>)</span>
+                      <span class="mono" style="font-size:0.72rem;">+</span>
+                    </summary>
+                    <div class="minimal-trial-list">
                       ${authorizedDemos
                         .slice(0, 4)
                         .map(
                           (acc) => `
-                        <button type="button" class="demo-card" data-vault-demo="${esc(acc.email)}" style="display:flex;justify-content:space-between;align-items:center;">
+                        <button type="button" class="minimal-trial-row" data-vault-demo="${esc(acc.email)}">
                           <div><strong>${esc(acc.full_name)}</strong><small>${esc(acc.company_or_title)}</small></div>
-                          ${UI.roleBadge(acc.global_role)}
+                          <span class="mono" style="font-size:0.68rem;color:var(--ink-subtle);text-transform:uppercase;">${esc(acc.global_role)}</span>
                         </button>`
                         )
                         .join("")}
                     </div>
-                  </div>`
+                  </details>`
                 : ""
             }
           </div>
@@ -2502,15 +2526,15 @@
         <div class="container">
           <div class="footer-grid">
             <div>
-              <div class="footer-brand">Avartan <span style="color:#7dd3fc;font-weight:500;font-size:0.9rem;">आवर्तन</span></div>
+              <div class="footer-brand">Avartan <span style="color:var(--ink-subtle);font-weight:400;font-size:0.86rem;">आवर्तन</span></div>
               <p style="margin:0 0 8px;line-height:1.6;">
-                <em>Orbital revolution &amp; returning cycle of aeronautical wisdom.</em><br/>
+                Orbital revolution &amp; returning cycle of aeronautical wisdom.<br/>
                 Department of Aeronautical Engineering, Srinivas Institute of Technology, Valachil, Mangaluru.
               </p>
-              <div style="font-size:0.78rem;color:#cbd5e1;">Head of Department: <strong>Dr. Praveen Shenoy</strong></div>
+              <div style="font-size:0.78rem;color:var(--ink-muted);">Head of Department &amp; Sole Faculty In-Charge: <strong style="color:var(--ink);">Dr. Praveen Shenoy</strong></div>
             </div>
             <div>
-              <h4 class="footer-heading">Club Subdomains</h4>
+              <h4 class="footer-heading">Subdomains</h4>
               <div class="footer-links">
                 <button type="button" class="footer-link-btn" data-switch-ctx="hub">avartan.in — Departmental Hub</button>
                 <button type="button" class="footer-link-btn" data-switch-ctx="saosc">saosc.avartan.in — Drones &amp; RC Planes</button>
@@ -2521,10 +2545,10 @@
             <div>
               <h4 class="footer-heading">Recruiters &amp; Alumni</h4>
               <div class="footer-links">
+                <button type="button" class="footer-link-btn" data-switch-hub-tab="alumni">Exclusive Main-Domain Alumni Portal</button>
                 <button type="button" class="footer-link-btn" data-switch-hub-tab="contributors">Recruiter Talent &amp; Verified Portfolios</button>
-                <button type="button" class="footer-link-btn" data-open-alumni-proposal="hub">Propose Workshop / Tech Talk (₹0)</button>
                 <button type="button" class="footer-link-btn" data-switch-hub-apply="1">Apply for Selective Club Membership</button>
-                <span style="font-size:0.78rem;color:#6ee7b7;margin-top:4px;">Zero Financial Solicitation · Pure Knowledge Circle</span>
+                <span style="font-size:0.76rem;color:var(--emerald);margin-top:4px;font-weight:500;">Zero Financial Solicitation · Pure Knowledge Circle</span>
               </div>
             </div>
           </div>
@@ -2615,6 +2639,31 @@
     const authBtn = document.getElementById("btn-open-auth");
     if (authBtn) {
       authBtn.addEventListener("click", () => UI.openAuthModal(state.bootstrap.demo_accounts, () => loadAllAndRender()));
+    }
+
+    const accountBtn = document.getElementById("btn-open-account");
+    if (accountBtn && user) {
+      accountBtn.addEventListener("click", () =>
+        UI.openAccountModal(user, {
+          onViewPortfolio: async () => {
+            try {
+              const key = user.usn || user.id;
+              const data = await API.contributorDossier(key);
+              UI.openRecruiterDossierModal(data.dossier);
+            } catch (err) {
+              UI.showToast(err.message, "error");
+            }
+          },
+          onEditProfile: () => UI.openEditProfileModal(user, () => loadAllAndRender()),
+          onSwitchAccount: () => UI.openAuthModal(state.bootstrap.demo_accounts, () => loadAllAndRender()),
+          onSignOut: async () => {
+            await API.logout();
+            UI.showToast("Signed out cleanly.", "info");
+            if (state.tab === "governance") state.tab = "overview";
+            await loadAllAndRender();
+          },
+        })
+      );
     }
 
     const editProfBtns = [document.getElementById("btn-edit-my-profile"), document.getElementById("btn-edit-profile-inline")].filter(Boolean);
