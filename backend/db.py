@@ -1,4 +1,4 @@
-"""SQLite database layer, schema definition, and realistic SIT Aero seed data."""
+"""SQLite database layer, schema definition, and realistic Avartan (SIT Aeronautical) seed data."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from typing import Any
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
-DEFAULT_DB_PATH = Path(os.environ.get("DB_PATH", str(DATA_DIR / "sit_aero.db")))
+DEFAULT_DB_PATH = Path(os.environ.get("DB_PATH", str(DATA_DIR / "avartan.db")))
 
 
 def hash_password(password: str, salt: str | None = None) -> str:
@@ -293,7 +293,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 
 
 def init_db(db_path: str | Path | None = None, seed: bool = True) -> Path:
-    """Initialize schema and seed initial SIT Aero data if database is empty."""
+    """Initialize schema and seed initial Avartan data if database is empty."""
     path = Path(db_path) if db_path else DEFAULT_DB_PATH
     conn = get_connection(path)
     try:
@@ -325,7 +325,7 @@ def seed_data(conn: sqlite3.Connection) -> None:
             "saosc",
             "Srinivas Aero Open Source Community",
             "SAOSC",
-            "saosc.sitaero.in",
+            "saosc.avartan.in",
             "Open-Source Drones, RC Aircraft & Autonomous Avionics",
             "Campus-based open-source UAV & RC flight lab training selected students on ArduPilot, PX4, Betaflight, aerodynamic airframe fabrication, and inter-college drone competitions.",
             "Drones,RC Planes,ArduPilot/PX4,Sensors & Actuators,Workshops,Competitions",
@@ -338,7 +338,7 @@ def seed_data(conn: sqlite3.Connection) -> None:
             "lakshya",
             "Srinivas Lakshya Innovation Centre",
             "Lakshya",
-            "lakshya.sitaero.in",
+            "lakshya.avartan.in",
             "CubeSats, CanSats, 3D-Printed Sounding Rockets & Propulsion",
             "Student propulsion and space-systems innovation centre focused on CubeSat structures, CanSat telemetry, 3D-printed sounding rockets, and supervised solid & liquid propellant research.",
             "CubeSats,CanSats,3D-Printed Rockets,Solid Propellants,Liquid Propellants,Static Fire",
@@ -351,7 +351,7 @@ def seed_data(conn: sqlite3.Connection) -> None:
             "parallax",
             "Aero Parallax",
             "Aero Parallax",
-            "parallax.sitaero.in",
+            "parallax.avartan.in",
             "AR & VR Technologies for Aeronautical Engineering",
             "Immersive spatial computing lab bringing augmented and virtual reality to aircraft maintenance, jet engine teardowns, cockpit familiarization, and aerodynamic flow visualization.",
             "Virtual Reality,Augmented Reality,WebXR,3D Jet Engines,Cockpit Simulators,Digital Twins",
@@ -369,10 +369,10 @@ def seed_data(conn: sqlite3.Connection) -> None:
         clubs,
     )
 
-    # 2. Users (default demo password: "sitaero2026" for all seeded demo accounts)
-    demo_pw = hash_password("sitaero2026")
+    # 2. Users (default demo password: "avartan2026" for all seeded demo accounts)
+    demo_pw = hash_password("avartan2026")
     users = [
-        ("hod.aero@sitmng.ac.in", "FAC-AERO-01", "Dr. Praveen Shenai", demo_pw, "hod", None, "Aeronautical Engineering", "Professor & Head of Department", "Head of the Department of Aeronautical Engineering, Srinivas Institute of Technology, Mangaluru.", 1, ts(-180)),
+        ("hod.aero@sitmng.ac.in", "FAC-AERO-01", "Dr. Praveen Shenoy", demo_pw, "hod", None, "Aeronautical Engineering", "Professor & Head of Department", "Head of the Department of Aeronautical Engineering, Srinivas Institute of Technology, Mangaluru.", 1, ts(-180)),
         ("raghavendra.aero@sitmng.ac.in", "FAC-AERO-04", "Prof. Raghavendra Rao", demo_pw, "faculty", None, "Aeronautical Engineering", "Faculty Coordinator — Lakshya", "Assistant Professor specializing in Aerospace Propulsion and Experimental Rocketry.", 1, ts(-170)),
         ("shruthi.aero@sitmng.ac.in", "FAC-AERO-07", "Prof. Shruthi Kulkarni", demo_pw, "faculty", None, "Aeronautical Engineering", "Faculty Coordinator — SAOSC & Parallax", "Faculty mentor for Autonomous UAVs and Aeronautical Visualization.", 1, ts(-160)),
         ("karthik.saosc@sitmng.ac.in", "4SN23AE014", "Karthik Nayak", demo_pw, "student", 2027, "Aeronautical Engineering", "SAOSC Lab Lead & Inventory Custodian", "7th Sem Aero; Pixhawk flight-stack integrator and fixed-wing RC pilot.", 1, ts(-120)),
@@ -382,7 +382,7 @@ def seed_data(conn: sqlite3.Connection) -> None:
         ("meghana.student@sitmng.ac.in", "4SN24AE018", "Meghana Bhat", demo_pw, "student", 2028, "Aeronautical Engineering", "5th Semester Aero Student", "Aeronautical engineering student interested in drone instrumentation.", 1, ts(-60)),
         ("deepak.alumni@aerospace.in", "4SN15AE011", "Deepak M. K.", demo_pw, "alumni", 2019, "Aeronautical Engineering", "Founder & Systems Engineer, Lakshya Space", "SIT Aeronautical Alumnus actively mentoring CubeSat and propulsion student teams.", 1, ts(-200)),
         ("sanjana.alumni@uavtech.in", "4SN17AE033", "Sanjana Pai", demo_pw, "alumni", 2021, "Aeronautical Engineering", "Lead GNC Engineer, AeroDynamics India", "Former SAOSC pioneer specializing in PX4 autonomy and sensor fusion.", 1, ts(-190)),
-        ("varun.alumni@xrflight.io", "4SN18AE042", "Varun Acharya", demo_pw, "alumni", 2022, "Aeronautical Engineering", "XR Simulation Architect, SkySim Labs", "SIT Aero Alumnus building VR cockpit training environments.", 1, ts(-150)),
+        ("varun.alumni@xrflight.io", "4SN18AE042", "Varun Acharya", demo_pw, "alumni", 2022, "Aeronautical Engineering", "XR Simulation Architect, SkySim Labs", "SIT Aeronautical Alumnus building VR cockpit training environments.", 1, ts(-150)),
     ]
     conn.executemany(
         """
@@ -522,7 +522,7 @@ def seed_data(conn: sqlite3.Connection) -> None:
         ("lakshya", uid["deepak.alumni@aerospace.in"], "Deepak M. K.", "deepak.alumni@aerospace.in", 2019, "Lakshya Space", "Tech Talk / Guest Lecture", "From Student CanSats to Orbital CubeSat Systems Engineering", "Interactive technical lecture sharing mission budgeting, thermal/structural margins, and real startup lessons from SIT's own aerospace alumni.", "On-Campus at SIT", dstr(18), "2 Hours", "Open to all Aeronautical Engineering students and Lakshya members.", 80, "approved", uid["hod.aero@sitmng.ac.in"], "Scheduled in Seminar Hall 2.", "", 1, ts(-7)),
         ("parallax", uid["varun.alumni@xrflight.io"], "Varun Acharya", "varun.alumni@xrflight.io", 2022, "SkySim Labs", "Project Design Review", "Critique & Optimization of SIT VR Jet Engine & Cockpit Modules", "Live design review walking through draw-call budgeting, comfortable 90Hz VR frame pacing, and tactile cockpit interactions for aeronautical trainees.", "Live Online", dstr(22), "2 Hours", "Aero Parallax selected members with Unity scenes ready.", 20, "pending", None, "", "", 1, ts(-2)),
         ("lakshya", uid["deepak.alumni@aerospace.in"], "Deepak M. K.", "deepak.alumni@aerospace.in", 2019, "Lakshya Space", "Competition Mock Jury", "Pre-Launch Readiness Review for SIT-CanSat Mark II", "Conducted a rigorous 3-hour NASA-style Flight Readiness Review (FRR), catching a parachute reefing snag before inter-college launch.", "On-Campus at SIT", dstr(-45), "3 Hours", "Lakshya CanSat sub-team", 25, "completed", uid["hod.aero@sitmng.ac.in"], "Outstanding alumni mentorship session.", "Helped team achieve clean dual-stage parachute recovery at 650m apogee.", 1, ts(-60)),
-        ("saosc", uid["sanjana.alumni@uavtech.in"], "Sanjana Pai", "sanjana.alumni@uavtech.in", 2021, "AeroDynamics India", "Tech Talk / Guest Lecture", "Transitioning from RC Hobby Drones to DGCA-Compliant Autonomous UAVs", "Covered real-world avionics redundancy, fail-safe geofencing, and career pathways in Indian UAV engineering.", "Live Online", dstr(-30), "1.5 Hours", "Open to SIT Aero students", 60, "completed", uid["hod.aero@sitmng.ac.in"], "Recorded for SAOSC wiki.", "54 students attended; 3 mini-projects adopted redundant power architecture.", 1, ts(-40)),
+        ("saosc", uid["sanjana.alumni@uavtech.in"], "Sanjana Pai", "sanjana.alumni@uavtech.in", 2021, "AeroDynamics India", "Tech Talk / Guest Lecture", "Transitioning from RC Hobby Drones to DGCA-Compliant Autonomous UAVs", "Covered real-world avionics redundancy, fail-safe geofencing, and career pathways in Indian UAV engineering.", "Live Online", dstr(-30), "1.5 Hours", "Open to SIT Aeronautical students", 60, "completed", uid["hod.aero@sitmng.ac.in"], "Recorded for SAOSC wiki.", "54 students attended; 3 mini-projects adopted redundant power architecture.", 1, ts(-40)),
     ]
     conn.executemany(
         """

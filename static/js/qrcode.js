@@ -324,7 +324,7 @@
   }
 
   function generateMatrix(text) {
-    const cleanText = String(text || "SITAERO");
+    const cleanText = String(text || "AVARTAN");
     const bytes = encodeUTF8(cleanText);
     const spec = VERSIONS_M.find((v) => bytes.length + 2 <= v.dataBytes);
     const chosen = spec || VERSIONS_M[VERSIONS_M.length - 1];
@@ -352,7 +352,7 @@
     </svg>`;
   }
 
-  global.SITAeroQR = {
+  global.AvartanQR = {
     generateMatrix,
     renderQRCodeSVG,
   };

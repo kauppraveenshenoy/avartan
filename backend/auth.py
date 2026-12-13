@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 SESSION_TTL_DAYS = 7
-SESSION_COOKIE_NAME = "sitaero_session"
+SESSION_COOKIE_NAME = "avartan_session"
 
 
 def create_session(conn: sqlite3.Connection, user_id: int) -> str:

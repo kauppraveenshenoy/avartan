@@ -1,7 +1,9 @@
-# SIT Aero — Unified Web Platform for Department of Aeronautical Engineering
+# Avartan — Orbital Cycle of Aeronautical Discovery & Mentorship
 
-**Srinivas Institute of Technology (SIT), Mangaluru**  
-*Departmental umbrella portal uniting **SAOSC**, **Srinivas Lakshya Innovation Centre**, and **Aero Parallax** under a single multi-subdomain codebase.*
+**Department of Aeronautical Engineering, Srinivas Institute of Technology (SIT), Mangaluru**  
+*Unified multi-subdomain platform uniting **SAOSC**, **Srinivas Lakshya Innovation Centre**, and **Aero Parallax** under a single institutional roof.*
+
+> **Why Avartan (आवर्तन)?** In orbital mechanics, *Avartan* denotes a complete orbital revolution; in Indian classical tradition, it is the returning cycle where every journey comes back faithfully to elevate its origin—mirroring graduating lab members returning full circle as non-monetary alumni mentors.
 
 ---
 
@@ -11,19 +13,19 @@ One zero-dependency Python 3 + SQLite application dynamically serves the departm
 
 | Domain / Subdomain | Local Dev URL | Purpose |
 | :--- | :--- | :--- |
-| **`sitaero.in`** | `http://localhost:8080` | **SIT Aero Hub** — Live progress across all 3 labs, Non-Monetary Alumni Workshop Hub, Selective Club Applications, HOD Command Center |
-| **`saosc.sitaero.in`** | `http://saosc.localhost:8080` (or `/saosc`) | **SAOSC** — Open-source drones & RC planes, **Digital Sensor Logbook & QR Stickers**, drone fleet tracker, workshops & competitions |
-| **`lakshya.sitaero.in`** | `http://lakshya.localhost:8080` (or `/lakshya`) | **Srinivas Lakshya Innovation Centre** — CubeSats, CanSats, 3D-printed rockets, hybrid returnable/consumable/controlled stock, Faculty safety sign-off gate, 3D print queue |
-| **`parallax.sitaero.in`** | `http://parallax.localhost:8080` (or `/parallax`) | **Aero Parallax** — Interactive in-browser **3D Aerospace Studio** (Turbofan Cutaway, NACA 2412 Airfoil, 1U CubeSat), XR headset & GPU workstation time-slot booking |
+| **`avartan.in`** | `http://localhost:8080` | **Avartan Hub** — Live progress across all 3 labs, Non-Monetary Alumni Workshop Circle, Selective Club Applications, HOD Command Center |
+| **`saosc.avartan.in`** | `http://saosc.localhost:8080` (or `/saosc`) | **SAOSC** — Open-source drones & RC planes, **Digital Sensor Logbook & QR Stickers**, drone fleet tracker, workshops & competitions |
+| **`lakshya.avartan.in`** | `http://lakshya.localhost:8080` (or `/lakshya`) | **Srinivas Lakshya Innovation Centre** — CubeSats, CanSats, 3D-printed rockets, hybrid returnable/consumable/controlled stock, Faculty safety sign-off gate, 3D print queue |
+| **`parallax.avartan.in`** | `http://parallax.localhost:8080` (or `/parallax`) | **Aero Parallax** — Interactive in-browser **3D Aerospace Studio** (Turbofan Cutaway, NACA 2412 Airfoil, 1U CubeSat), XR headset & GPU workstation time-slot booking |
 
 ---
 
 ## Key Institutional Features
 
-1. **Strictly Non-Monetary Alumni Contribution Portal (Zero Financial Solicitation):**
+1. **Strictly Non-Monetary Alumni Contribution Provision (Zero Financial Solicitation):**
    - Alumni contribute **exclusively through technical knowledge**: Hands-On Workshops, Tech Talks / Guest Lectures, Project Design Reviews, Competition Mock Juries, and Industry Problem Statements.
    - **Lab Expertise Needs Board**: Clubs post exact skills/topics needed; alumni click **Volunteer to Conduct** to match and queue a session for HOD approval.
-   - **HOD Approval -> Student RSVP -> Alumni Impact Wall**: Approved sessions open for free student seat registration and are archived on the Impact Wall once delivered.
+   - **HOD Approval -> Free Student RSVP -> Alumni Impact Wall**: Approved sessions open for free student seat registration and are archived on the Impact Wall once delivered.
 2. **Digital Sensor & Hardware Logbook (Replaces Physical Register):**
    - Mobile-friendly **10-Second QR Asset Lookup** + built-in **ISO QR Code Sticker & Printable Sheet Generator** (works 100% offline).
    - Strict Custodian-only issue/return controls, non-member USN borrowing policy flags, Faculty sign-off enforcement for controlled propellant stock, overdue escalation, and full chain-of-custody audit trail.
@@ -45,14 +47,14 @@ python3 server.py
 
 Open **`http://localhost:8080`** in your browser (or visit `http://saosc.localhost:8080`, `http://lakshya.localhost:8080`, `http://parallax.localhost:8080` directly).
 
-### Demo Accounts (Password: `sitaero2026`)
+### Demo Accounts (Password: `avartan2026`)
 Use **Sign In / Role Preview** in the top bar for instant 1-click switching across roles:
-- **Dr. Praveen Shenai** (`hod.aero@sitmng.ac.in`) — HOD / Super Admin across all 3 clubs
+- **Dr. Praveen Shenoy** (`hod.aero@sitmng.ac.in`) — HOD / Super Admin across all 3 clubs
 - **Prof. Raghavendra Rao** (`raghavendra.aero@sitmng.ac.in`) — Faculty Coordinator (Lakshya safety & alumni approvals)
 - **Karthik Nayak** (`karthik.saosc@sitmng.ac.in` / `4SN23AE014`) — SAOSC Lead & Lab Custodian
 - **Ananya Shetty** (`ananya.lakshya@sitmng.ac.in` / `4SN23AE007`) — Lakshya Lead & Custodian
 - **Rohan Kulal** (`rohan.parallax@sitmng.ac.in` / `4SN24AE029`) — Aero Parallax XR Lead
-- **Meghana Bhat** (`meghana.student@sitmng.ac.in` / `4SN24AE018`) — General SIT Aero Student (Non-Member)
+- **Meghana Bhat** (`meghana.student@sitmng.ac.in` / `4SN24AE018`) — General Aeronautical Student (Non-Member)
 - **Deepak M. K.** (`deepak.alumni@aerospace.in`) — Verified SIT Alumnus
 
 > In production, set `DISABLE_DEMO_LOGIN=1` to disable 1-click demo role switching and require password authentication.
@@ -70,10 +72,10 @@ python3 -m unittest discover -s tests -v
 This repository includes a ready-to-use **`render.yaml`** Blueprint configured for the **Singapore** region (lowest latency for Mangaluru / India), automatic `0.0.0.0:$PORT` binding, `/api/health` checks, and HTTPS-safe session cookies.
 
 ### Option A — 1-Click Render Blueprint (Fastest)
-1. Push this repository to **GitHub** (e.g., `sit-aero-platform`).
+1. Push this repository to **GitHub** (e.g., `avartan-sit`).
 2. Log in to [Render](https://dashboard.render.com) -> click **New +** -> **Blueprint**.
 3. Select your GitHub repository -> click **Apply**.
-4. Render builds in ~15 seconds and publishes your live URL (e.g., `https://sit-aero-platform.onrender.com`).
+4. Render builds in ~15 seconds and publishes your live URL (e.g., `https://avartan-sit.onrender.com`).
 
 ### Option B — Manual Render Web Service
 1. In Render, click **New +** -> **Web Service** and connect your GitHub repo.
@@ -88,17 +90,17 @@ This repository includes a ready-to-use **`render.yaml`** Blueprint configured f
    - `DISABLE_DEMO_LOGIN` = `0` *(keep `0` while demoing with faculty/leads; change to `1` before going live for students)*
 
 ### Connecting Custom Club Subdomains on Render
-Once you have a domain (e.g., `sitaero.in`), in Render -> **Settings -> Custom Domains**, add all four hosts to this **single** Web Service (Render provisions free HTTPS certificates automatically):
-- `sitaero.in`
-- `saosc.sitaero.in`
-- `lakshya.sitaero.in`
-- `parallax.sitaero.in`
+Once you have a domain (e.g., `avartan.in`), in Render -> **Settings -> Custom Domains**, add all four hosts to this **single** Web Service (Render provisions free HTTPS certificates automatically):
+- `avartan.in`
+- `saosc.avartan.in`
+- `lakshya.avartan.in`
+- `parallax.avartan.in`
 
-Then add one environment variable `COOKIE_DOMAIN` = `.sitaero.in` so sign-in sessions persist smoothly across all subdomains.
+Then add one environment variable `COOKIE_DOMAIN` = `.avartan.in` so sign-in sessions persist smoothly across all subdomains.
 
-> **SQLite Persistence Note:** On Render's **Free** tier, the filesystem resets when the service sleeps/redeploys (and auto-re-seeds cleanly). When ready to store permanent student sensor logbooks in production, either attach a **Render Persistent Disk** (`/var/data` with `DB_PATH=/var/data/sit_aero.db` on Starter plan) or point to a managed PostgreSQL database.
+> **SQLite Persistence Note:** On Render's **Free** tier, the filesystem resets when the service sleeps/redeploys (and auto-re-seeds cleanly). When ready to store permanent student sensor logbooks in production, either attach a **Render Persistent Disk** (`/var/data` with `DB_PATH=/var/data/avartan.db` on Starter plan) or point to a managed PostgreSQL database.
 
 ## Alternative Self-Hosting (Campus Server / Docker)
 
-- **Campus Server / Cloud VM:** Use `deploy/Dockerfile` and `deploy/nginx.conf` with wildcard DNS (`A` records for `sitaero.in` and `*.sitaero.in`) and wildcard TLS via Let's Encrypt.
-- Database persists automatically in `data/sit_aero.db` (SQLite WAL mode).
+- **Campus Server / Cloud VM:** Use `deploy/Dockerfile` and `deploy/nginx.conf` with wildcard DNS (`A` records for `avartan.in` and `*.avartan.in`) and wildcard TLS via Let's Encrypt.
+- Database persists automatically in `data/avartan.db` (SQLite WAL mode).

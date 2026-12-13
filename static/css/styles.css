@@ -1,5 +1,5 @@
 /* ==========================================================================
-   SIT Aero Unified Platform — Aerospace Engineering Design System
+   Avartan Unified Platform — Aerospace Engineering Design System
    Dynamic per-subdomain theming via html[data-club="hub|saosc|lakshya|parallax"]
    ========================================================================== */
 
@@ -13,7 +13,7 @@
   --border: #dce4ef;
   --border-strong: #cbd5e1;
 
-  /* Default Hub Palette (SIT Aero Deep Navy + Sky Cobalt + Precision Amber) */
+  /* Default Hub Palette (Avartan Deep Orbital Navy + Sky Cobalt + Precision Amber) */
   --accent: #0284c7;
   --accent-dark: #0369a1;
   --accent-soft: #e0f2fe;

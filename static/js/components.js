@@ -67,7 +67,7 @@
       club_lead: ["Club Lead", "badge-green"],
       custodian: ["Lab Custodian", "badge-green"],
       member: ["Selected Member", "badge-slate"],
-      student: ["SIT Aero Student", "badge-slate"],
+      student: ["Aeronautical Student", "badge-slate"],
       alumni: ["Verified Alumnus", "badge-amber"],
       alumni_mentor: ["Alumni Mentor", "badge-amber"],
     };
@@ -109,11 +109,11 @@
     }
     const cards = items
       .map((item) => {
-        const payload = `SITAERO|${item.asset_tag}`;
-        const svg = global.SITAeroQR.renderQRCodeSVG(payload, 128, "#0B1D3A");
+        const payload = `AVARTAN|${item.asset_tag}`;
+        const svg = global.AvartanQR.renderQRCodeSVG(payload, 128, "#0B1D3A");
         return `
           <div class="sticker">
-            <div class="sticker-club">${esc(clubName)} · SIT AERO</div>
+            <div class="sticker-club">${esc(clubName)} · AVARTAN</div>
             ${svg}
             <div class="sticker-tag">${esc(item.asset_tag)}</div>
             <div class="sticker-name">${esc(item.name)}</div>
@@ -157,8 +157,8 @@
   // QR Asset Detail + Quick Issue/Return Drawer Modal
   // ---------------------------------------------------------------------------
   function openAssetQRModal(item, history, canManage, onRefresh) {
-    const qrPayload = `SITAERO|${item.asset_tag}`;
-    const qrSvg = global.SITAeroQR.renderQRCodeSVG(qrPayload, 176, "#0B1D3A");
+    const qrPayload = `AVARTAN|${item.asset_tag}`;
+    const qrSvg = global.AvartanQR.renderQRCodeSVG(qrPayload, 176, "#0B1D3A");
     const activeLoans = (history || []).filter((h) => h.status === "issued");
 
     const histRows = (history || []).length
@@ -190,7 +190,7 @@
       bodyHtml: `
         <div class="grid-2" style="align-items:start;margin-bottom:18px;">
           <div class="qr-sticker-card">
-            <div style="font-size:0.72rem;font-weight:800;letter-spacing:0.08em;color:var(--ink-subtle);">${esc(item.club_slug.toUpperCase())} · SIT AERO</div>
+            <div style="font-size:0.72rem;font-weight:800;letter-spacing:0.08em;color:var(--ink-subtle);">${esc(item.club_slug.toUpperCase())} · AVARTAN</div>
             ${qrSvg}
             <div class="mono" style="font-weight:800;font-size:1rem;">${esc(item.asset_tag)}</div>
             <div style="font-size:0.82rem;color:var(--ink-muted);">${esc(item.bin_location)}</div>
@@ -310,7 +310,7 @@
           e.preventDefault();
           const fd = new FormData(e.target);
           try {
-            const res = await global.SITAeroAPI.issueItem({
+            const res = await global.AvartanAPI.issueItem({
               item_id: item.id,
               borrower_name: fd.get("borrower_name"),
               borrower_usn: fd.get("borrower_usn"),
@@ -367,7 +367,7 @@
           e.preventDefault();
           const fd = new FormData(e.target);
           try {
-            const res = await global.SITAeroAPI.returnItem({
+            const res = await global.AvartanAPI.returnItem({
               transaction_id: tx.id,
               return_condition: fd.get("return_condition"),
               notes: fd.get("notes"),
@@ -431,7 +431,7 @@
           </div>
           <div class="form-field">
             <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
-              <input type="checkbox" name="allow_non_member_borrow" checked /> Allow non-member SIT Aero students (logged via USN)
+              <input type="checkbox" name="allow_non_member_borrow" checked /> Allow non-member Aeronautical students (logged via USN)
             </label>
           </div>
           <div class="form-field">
@@ -451,7 +451,7 @@
           e.preventDefault();
           const fd = new FormData(e.target);
           try {
-            const res = await global.SITAeroAPI.createItem({
+            const res = await global.AvartanAPI.createItem({
               club_slug: clubSlug,
               asset_tag: fd.get("asset_tag"),
               name: fd.get("name"),
@@ -484,7 +484,7 @@
       wide: true,
       bodyHtml: `
         <div class="callout callout-info" style="margin-bottom:14px;">
-          <strong>Strictly Non-Monetary Policy:</strong> SIT Aero clubs do not solicit or accept financial donations here. Thank you for investing your <em>time, technical workshops, tech talks, and mentorship</em> in our students!
+          <strong>Strictly Non-Monetary Policy:</strong> Avartan clubs do not solicit or accept financial donations here. Thank you for investing your <em>time, technical workshops, tech talks, and mentorship</em> in our students!
         </div>
         <form id="alumni-proposal-form" class="form-grid">
           <div class="form-field">
@@ -552,7 +552,7 @@
           </div>
           <div class="form-field full">
             <label>Student Prerequisites / Software Needed</label>
-            <input class="input" name="prerequisites" value="Open to selected club members and interested SIT Aero students" />
+            <input class="input" name="prerequisites" value="Open to selected club members and interested Aeronautical students" />
           </div>
           <div class="form-field full">
             <label class="checkbox-card">
@@ -572,7 +572,7 @@
           e.preventDefault();
           const fd = new FormData(e.target);
           try {
-            const res = await global.SITAeroAPI.submitAlumniProposal({
+            const res = await global.AvartanAPI.submitAlumniProposal({
               alumni_name: fd.get("alumni_name"),
               alumni_email: fd.get("alumni_email"),
               alumni_batch: fd.get("alumni_batch"),
@@ -661,7 +661,7 @@
           e.preventDefault();
           const fd = new FormData(e.target);
           try {
-            const res = await global.SITAeroAPI.volunteerForNeed(need.id, {
+            const res = await global.AvartanAPI.volunteerForNeed(need.id, {
               alumni_name: fd.get("alumni_name"),
               alumni_email: fd.get("alumni_email"),
               alumni_batch: fd.get("alumni_batch"),
@@ -718,7 +718,7 @@
           e.preventDefault();
           const fd = new FormData(e.target);
           try {
-            const res = await global.SITAeroAPI.registerWorkshop(session.id, {
+            const res = await global.AvartanAPI.registerWorkshop(session.id, {
               student_name: fd.get("student_name"),
               usn: fd.get("usn"),
               email: fd.get("email"),
@@ -754,7 +754,7 @@
       .join("");
 
     openModal({
-      title: "Sign In to SIT Aero Unified Platform",
+      title: "Sign In to Avartan — SIT Aeronautical Platform",
       wide: true,
       bodyHtml: `
         <div class="subtab-bar" id="auth-tabs">
@@ -765,7 +765,7 @@
 
         <div id="auth-panel-demo">
           <p style="margin:0 0 8px;color:var(--ink-muted);font-size:0.86rem;">
-            Switch instantly between HOD, Faculty Coordinator, Selected Club Custodians, Non-Member Student, and Verified Alumni roles to test every permission level (default demo password: <code class="mono">sitaero2026</code>).
+            Switch instantly between HOD, Faculty Coordinator, Selected Club Custodians, Non-Member Student, and Verified Alumni roles to test every permission level (default demo password: <code class="mono">avartan2026</code>).
           </p>
           <div class="demo-grid">${demoHtml}</div>
         </div>
@@ -820,7 +820,7 @@
             <div class="form-field full">
               <label class="checkbox-card">
                 <input type="checkbox" name="non_monetary_pledge" checked required />
-                <span>I understand SIT Aero's Alumni Network is strictly <strong>non-monetary</strong>—focused exclusively on workshops, tech talks, design reviews, and student mentorship.</span>
+                <span>I understand Avartan's Alumni Circle is strictly <strong>non-monetary</strong>—focused exclusively on workshops, tech talks, design reviews, and student mentorship.</span>
               </label>
             </div>
             <div class="form-field full" style="flex-direction:row;justify-content:flex-end;">
@@ -847,7 +847,7 @@
         root.querySelectorAll("[data-demo-email]").forEach((btn) => {
           btn.addEventListener("click", async () => {
             try {
-              const res = await global.SITAeroAPI.demoLogin(btn.getAttribute("data-demo-email"));
+              const res = await global.AvartanAPI.demoLogin(btn.getAttribute("data-demo-email"));
               showToast(`Signed in as ${res.user.full_name}`, "success");
               closeModal();
               if (onAuthChange) onAuthChange();
@@ -861,7 +861,7 @@
           e.preventDefault();
           const fd = new FormData(e.target);
           try {
-            const res = await global.SITAeroAPI.login({
+            const res = await global.AvartanAPI.login({
               identifier: fd.get("identifier"),
               password: fd.get("password"),
             });
@@ -877,7 +877,7 @@
           e.preventDefault();
           const fd = new FormData(e.target);
           try {
-            const res = await global.SITAeroAPI.registerAlumni({
+            const res = await global.AvartanAPI.registerAlumni({
               full_name: fd.get("full_name"),
               email: fd.get("email"),
               batch_year: fd.get("batch_year"),
@@ -886,7 +886,7 @@
               password: fd.get("password"),
               non_monetary_pledge: fd.get("non_monetary_pledge") === "on",
             });
-            showToast(`Welcome to SIT Aero Alumni, ${res.user.full_name}!`, "success");
+            showToast(`Welcome to Avartan Alumni Circle, ${res.user.full_name}!`, "success");
             closeModal();
             if (onAuthChange) onAuthChange();
           } catch (err) {
@@ -940,7 +940,7 @@
           e.preventDefault();
           const fd = new FormData(e.target);
           try {
-            const res = await global.SITAeroAPI.createPost({
+            const res = await global.AvartanAPI.createPost({
               club_slug: clubSlug,
               title: fd.get("title"),
               category: fd.get("category"),
@@ -963,7 +963,7 @@
       title: `Post Alumni Expertise Need (Non-Monetary) — ${clubSlug.toUpperCase()}`,
       bodyHtml: `
         <div class="callout callout-info">
-          Request specific technical guidance, workshops, or design reviews from SIT Aero alumni. <strong>No monetary requests permitted.</strong>
+          Request specific technical guidance, workshops, or design reviews from Avartan alumni. <strong>No monetary requests permitted.</strong>
         </div>
         <form id="post-need-form" class="form-grid">
           <div class="form-field full">
@@ -999,7 +999,7 @@
           e.preventDefault();
           const fd = new FormData(e.target);
           try {
-            const res = await global.SITAeroAPI.createExpertiseNeed({
+            const res = await global.AvartanAPI.createExpertiseNeed({
               club_slug: clubSlug,
               title: fd.get("title"),
               contribution_type: fd.get("contribution_type"),
@@ -1078,7 +1078,7 @@
     });
   }
 
-  global.SITAeroUI = {
+  global.AvartanUI = {
     esc,
     showToast,
     openModal,

@@ -1,5 +1,5 @@
 /**
- * Frontend REST API Client for SIT Aero Unified Platform.
+ * Frontend REST API Client for Avartan Unified Platform (SIT).
  */
 (function (global) {
   "use strict";
@@ -27,7 +27,7 @@
     return data;
   }
 
-  global.SITAeroAPI = {
+  global.AvartanAPI = {
     bootstrap: (club) => request("GET", club ? `/api/bootstrap?club=${encodeURIComponent(club)}` : "/api/bootstrap"),
     hubOverview: () => request("GET", "/api/hub/overview"),
     clubDetail: (slug) => request("GET", `/api/clubs/${encodeURIComponent(slug)}`),

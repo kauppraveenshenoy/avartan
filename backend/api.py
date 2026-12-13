@@ -1,4 +1,4 @@
-"""REST API handlers for the SIT Aero Unified Platform."""
+"""REST API handlers for Avartan — Unified Aerospace Clubs Platform (SIT)."""
 
 from __future__ import annotations
 
@@ -127,11 +127,12 @@ def get_bootstrap(conn: sqlite3.Connection, user: dict[str, Any] | None, host_cl
     return {
         "host_context": host_club,
         "institution": {
-            "brand": "SIT Aero",
+            "brand": "Avartan",
+            "tagline": "Orbital Revolution · Returning Cycle of Aeronautical Knowledge",
             "department": "Department of Aeronautical Engineering",
             "college": "Srinivas Institute of Technology, Mangaluru",
-            "hod": "Dr. Praveen Shenai",
-            "domain": "sitaero.in",
+            "hod": "Dr. Praveen Shenoy",
+            "domain": "avartan.in",
             "non_monetary_policy": "Strictly Zero Monetary Contributions — Alumni contribute exclusively through workshops, tech talks, project reviews, and mentorship.",
         },
         "user": user,
@@ -732,7 +733,7 @@ def get_alumni_overview(conn: sqlite3.Connection, user: dict[str, Any] | None, c
     return {
         "policy": {
             "monetary_donations_allowed": False,
-            "charter": "Zero Financial Solicitation — SIT Aero clubs invite alumni solely for hands-on workshops, tech talks, project design reviews, competition jury panels, and industry problem statements.",
+            "charter": "Zero Financial Solicitation — Avartan clubs invite alumni solely for hands-on workshops, tech talks, project design reviews, competition jury panels, and industry problem statements.",
             "contribution_types": list(VALID_CONTRIBUTION_TYPES),
             "delivery_modes": list(VALID_DELIVERY_MODES),
         },
@@ -987,7 +988,7 @@ def create_progress_post(conn: sqlite3.Connection, user: dict[str, Any] | None, 
         ),
     )
     conn.commit()
-    return {"id": cur.lastrowid, "message": "Lab progress milestone published to the club subdomain and unified SIT Aero hub."}
+    return {"id": cur.lastrowid, "message": "Lab progress milestone published to the club subdomain and Avartan departmental hub."}
 
 
 def add_saosc_fleet_entry(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
@@ -1330,7 +1331,7 @@ def review_application(conn: sqlite3.Connection, user: dict[str, Any] | None, ap
                     app_row["email"].lower(),
                     app_row["usn"].upper(),
                     app_row["applicant_name"],
-                    hash_password("sitaero2026"),
+                    hash_password("avartan2026"),
                     f"{app_row['semester']} Aero Student",
                     now_ts(),
                 ),
@@ -1409,7 +1410,7 @@ def execute_batch_handover(conn: sqlite3.Connection, user: dict[str, Any] | None
 
     # Transition students -> verified alumni & convert active memberships -> alumni_mentor (graduated)
     conn.execute(
-        f"UPDATE users SET global_role = 'alumni', company_or_title = 'SIT Aero Graduate — Batch of ' || ? WHERE id IN ({placeholders})",
+        f"UPDATE users SET global_role = 'alumni', company_or_title = 'Avartan Alumni Mentor — Batch of ' || ? WHERE id IN ({placeholders})",
         [batch_year, *uids],
     )
     conn.execute(
@@ -1567,7 +1568,7 @@ def get_annual_report(conn: sqlite3.Connection) -> dict[str, Any]:
         "generated_at": now_ts(),
         "institution": "Srinivas Institute of Technology, Mangaluru",
         "department": "Department of Aeronautical Engineering",
-        "hod": "Dr. Praveen Shenai",
+        "hod": "Dr. Praveen Shenoy",
         "non_monetary_note": "All alumni engagements recorded below are strictly non-monetary (workshops, tech talks, design reviews, and mentorship).",
         "clubs": clubs_summary,
         "alumni_sessions": alumni_sessions,

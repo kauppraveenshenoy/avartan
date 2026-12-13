@@ -1,16 +1,16 @@
 /**
- * SIT Aero Unified Platform — Subdomain-Aware Frontend Controller.
+ * Avartan Unified Platform — Subdomain-Aware Frontend Controller.
  * Unifies:
- *   - sitaero.in (Department Hub + Non-Monetary Alumni Hub + Applications + HOD Command Center)
- *   - saosc.sitaero.in (SAOSC Drones/RC + Digital Sensor Logbook & QR + Fleet Tracker)
- *   - lakshya.sitaero.in (Lakshya Missions + Controlled Stock + Safety Sign-Off + 3D Print Queue)
- *   - parallax.sitaero.in (Aero Parallax Interactive 3D Aerospace Viewer + XR Rig Booking)
+ *   - avartan.in (Department Hub + Non-Monetary Alumni Circle + Applications + HOD Command Center)
+ *   - saosc.avartan.in (SAOSC Drones/RC + Digital Sensor Logbook & QR + Fleet Tracker)
+ *   - lakshya.avartan.in (Lakshya Missions + Controlled Stock + Safety Sign-Off + 3D Print Queue)
+ *   - parallax.avartan.in (Aero Parallax Interactive 3D Aerospace Viewer + XR Rig Booking)
  */
 (function (global) {
   "use strict";
 
-  const API = global.SITAeroAPI;
-  const UI = global.SITAeroUI;
+  const API = global.AvartanAPI;
+  const UI = global.AvartanUI;
   const esc = UI.esc;
 
   const state = {
@@ -47,10 +47,10 @@
   function applyTheme(ctx) {
     document.documentElement.setAttribute("data-club", ctx);
     const titles = {
-      hub: "SIT Aero — Dept. of Aeronautical Engineering, SIT",
-      saosc: "SAOSC · saosc.sitaero.in — Open-Source Drones & RC Lab",
-      lakshya: "Srinivas Lakshya Innovation Centre · lakshya.sitaero.in",
-      parallax: "Aero Parallax · parallax.sitaero.in — AR/VR in Aerospace",
+      hub: "Avartan — Dept. of Aeronautical Engineering, SIT",
+      saosc: "SAOSC · saosc.avartan.in — Open-Source Drones & RC Lab",
+      lakshya: "Srinivas Lakshya Innovation Centre · lakshya.avartan.in",
+      parallax: "Aero Parallax · parallax.avartan.in — AR/VR in Aerospace",
     };
     document.title = titles[ctx] || titles.hub;
   }
@@ -124,10 +124,10 @@
   function renderTopBar() {
     const user = state.bootstrap.user;
     const subdomains = [
-      { key: "hub", label: "sitaero.in", dot: "#38BDF8" },
-      { key: "saosc", label: "saosc.sitaero.in", dot: "#14B8A6" },
-      { key: "lakshya", label: "lakshya.sitaero.in", dot: "#F97316" },
-      { key: "parallax", label: "parallax.sitaero.in", dot: "#A78BFA" },
+      { key: "hub", label: "avartan.in", dot: "#38BDF8" },
+      { key: "saosc", label: "saosc.avartan.in", dot: "#14B8A6" },
+      { key: "lakshya", label: "lakshya.avartan.in", dot: "#F97316" },
+      { key: "parallax", label: "parallax.avartan.in", dot: "#A78BFA" },
     ];
 
     return `
@@ -167,9 +167,9 @@
     const isHub = state.context === "hub";
     const club = state.clubData ? state.clubData.club : null;
 
-    const brandName = isHub ? "SIT Aero" : club.short_name;
+    const brandName = isHub ? "Avartan" : club.short_name;
     const brandSub = isHub
-      ? "Dept. of Aeronautical Engineering · Srinivas Institute of Technology"
+      ? "Orbital Cycle of Flight & Mentorship · Dept. of Aeronautical Engg., SIT"
       : `${club.name} · ${club.subdomain}`;
 
     let navItems = [];
@@ -204,8 +204,11 @@
         <div class="container header-inner">
           <div class="brand-lockup" data-switch-ctx="${isHub ? "hub" : state.context}">
             <div class="brand-crest" aria-hidden="true">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <ellipse cx="12" cy="12" rx="9.5" ry="4.4" transform="rotate(-28 12 12)"/>
+                <ellipse cx="12" cy="12" rx="9.5" ry="4.4" transform="rotate(28 12 12)" opacity="0.65"/>
+                <circle cx="12" cy="12" r="2.2" fill="currentColor"/>
+                <circle cx="19.2" cy="8.2" r="1.4" fill="#38BDF8" stroke="none"/>
               </svg>
             </div>
             <div>
@@ -229,7 +232,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // HUB VIEW (sitaero.in)
+  // HUB VIEW (avartan.in)
   // ---------------------------------------------------------------------------
   function renderHubHero() {
     const inst = state.bootstrap.institution;
@@ -238,10 +241,10 @@
       <section class="hero">
         <div class="container hero-inner">
           <div class="hero-copy">
-            <div class="hero-eyebrow">${esc(inst.college)}</div>
-            <h1>Department of Aeronautical Engineering — Unified Lab Ecosystem</h1>
+            <div class="hero-eyebrow">Avartan · ${esc(inst.college)}</div>
+            <h1>Avartan — Orbital Cycle of Aeronautical Discovery &amp; Mentorship</h1>
             <p>
-              One departmental umbrella connecting <strong>SAOSC</strong>, <strong>Srinivas Lakshya Innovation Centre</strong>, and <strong>Aero Parallax</strong>—with digitized hardware logbooks, selective student rosters, and a strictly non-monetary Alumni Knowledge &amp; Workshop Portal.
+              Unified departmental platform for <strong>${esc(inst.department)}</strong> connecting <strong>SAOSC</strong>, <strong>Srinivas Lakshya Innovation Centre</strong>, and <strong>Aero Parallax</strong>—where lab sensors are digitized, membership is selective, and alumni return full circle with workshops and tech talks.
             </p>
             <div class="hero-actions">
               <button type="button" class="btn btn-hero" data-tab="alumni">Contribute a Workshop / Tech Talk</button>
@@ -477,7 +480,7 @@
         <div class="section-header">
           <div>
             <h2 class="section-title">Upcoming Approved Workshops &amp; Tech Talks</h2>
-            <p class="section-desc">Approved by Dr. Praveen Shenai / Faculty Coordinators and open for free student seat registration.</p>
+            <p class="section-desc">Approved by Dr. Praveen Shenoy / Faculty Coordinators and open for free student seat registration.</p>
           </div>
           <button type="button" class="btn btn-primary btn-sm" data-open-alumni-proposal="${esc(targetClub)}">+ Propose New Session</button>
         </div>
@@ -742,7 +745,7 @@
         <div class="section-header">
           <div>
             <h2 class="section-title">${esc(club.short_name)} Lab Progress &amp; Milestones</h2>
-            <p class="section-desc">Updates published here automatically feed the main SIT Aero hub and Alumni Progress Digest.</p>
+            <p class="section-desc">Updates published here automatically feed the main Avartan departmental hub and Alumni Progress Digest.</p>
           </div>
           <div class="toolbar-group">
             ${
@@ -1350,7 +1353,7 @@
   // ---------------------------------------------------------------------------
   function renderGovernanceView() {
     if (!state.govData) {
-      return `<div class="container page-body"><div class="card empty-state">Sign in as HOD (Dr. Praveen Shenai), Faculty Coordinator, or Club Lead to open Governance.</div></div>`;
+      return `<div class="container page-body"><div class="card empty-state">Sign in as HOD (Dr. Praveen Shenoy), Faculty Coordinator, or Club Lead to open Governance.</div></div>`;
     }
     const g = state.govData;
     const noDues = state.noDuesData || { records: [] };
@@ -1360,7 +1363,7 @@
       <div class="container page-body">
         <div class="section-header">
           <div>
-            <h2 class="section-title">${g.is_hod ? "HOD Command Center — Dr. Praveen Shenai" : "Club Governance & Custodian Console"}</h2>
+            <h2 class="section-title">${g.is_hod ? "HOD Command Center — Dr. Praveen Shenoy" : "Club Governance & Custodian Console"}</h2>
             <p class="section-desc">Unified oversight across ${g.visible_clubs.map((c) => c.toUpperCase()).join(", ")}: overdue hardware escalations, selective membership inductions, alumni workshop approvals, batch handover, and Lab Clearance (No-Dues).</p>
           </div>
           <div class="toolbar-group">
@@ -1614,10 +1617,10 @@
       <footer class="site-footer">
         <div class="container footer-inner">
           <div>
-            <strong>SIT Aero</strong> · Department of Aeronautical Engineering, Srinivas Institute of Technology, Mangaluru
+            <strong>Avartan</strong> · Department of Aeronautical Engineering, Srinivas Institute of Technology, Mangaluru
           </div>
           <div>
-            Subdomains: <span class="mono">saosc.sitaero.in</span> · <span class="mono">lakshya.sitaero.in</span> · <span class="mono">parallax.sitaero.in</span> · <strong>Zero-Fee Alumni Knowledge Network</strong>
+            Subdomains: <span class="mono">saosc.avartan.in</span> · <span class="mono">lakshya.avartan.in</span> · <span class="mono">parallax.avartan.in</span> · <strong>Zero-Fee Alumni Knowledge Circle</strong>
           </div>
         </div>
       </footer>
@@ -1740,7 +1743,7 @@
         try {
           const res = await API.reviewAlumniProposal(Number(btn.getAttribute("data-review-alumni")), {
             status: btn.getAttribute("data-decision"),
-            review_note: "Reviewed via SIT Aero portal.",
+            review_note: "Reviewed via Avartan portal.",
           });
           UI.showToast(res.message, "success");
           await loadAllAndRender();
@@ -1829,7 +1832,7 @@
       qrLookupForm.addEventListener("submit", async (e) => {
         e.preventDefault();
         let tag = new FormData(qrLookupForm).get("tag").trim();
-        if (tag.toUpperCase().startsWith("SITAERO|")) tag = tag.split("|")[1];
+        if (tag.toUpperCase().startsWith("AVARTAN|") || tag.toUpperCase().startsWith("SITAERO|")) tag = tag.split("|")[1];
         try {
           const data = await API.inventoryByTag(tag);
           UI.openAssetQRModal(data.item, data.history, state.clubData.permissions.can_manage_inventory, () => loadAllAndRender());

@@ -1,4 +1,4 @@
-"""Comprehensive end-to-end automated tests for the SIT Aero Unified Platform."""
+"""Comprehensive end-to-end automated tests for the Avartan Unified Platform (SIT)."""
 
 from __future__ import annotations
 
@@ -10,24 +10,24 @@ import threading
 import unittest
 from pathlib import Path
 
-os.environ["SITAERO_QUIET"] = "1"
+os.environ["AVARTAN_QUIET"] = "1"
 
 from http.server import ThreadingHTTPServer
 
 from backend.db import init_db
-from server import SITAeroHandler
+from server import AvartanHandler
 
 
-class SITAeroPlatformTest(unittest.TestCase):
+class AvartanPlatformTest(unittest.TestCase):
     """Tests host-based subdomain routing, RBAC, digital sensor logbook, alumni non-monetary hub, and HOD handover."""
 
     @classmethod
     def setUpClass(cls) -> None:
         cls._tmpdir = tempfile.TemporaryDirectory()
-        cls.db_path = Path(cls._tmpdir.name) / "test_sit_aero.db"
+        cls.db_path = Path(cls._tmpdir.name) / "test_avartan.db"
         init_db(cls.db_path, seed=True)
-        SITAeroHandler.db_path = cls.db_path
-        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), SITAeroHandler)
+        AvartanHandler.db_path = cls.db_path
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), AvartanHandler)
         cls.port = cls.httpd.server_address[1]
         cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
         cls.thread.start()
@@ -65,20 +65,20 @@ class SITAeroPlatformTest(unittest.TestCase):
             return resp.status, json.loads(data), resp_headers
         return resp.status, data, resp_headers
 
-    def _login(self, identifier: str, password: str = "sitaero2026") -> str:
+    def _login(self, identifier: str, password: str = "avartan2026") -> str:
         status, data, headers = self._req("POST", "/api/auth/login", {"identifier": identifier, "password": password})
         self.assertEqual(status, 200, f"Login failed for {identifier}: {data}")
         set_cookie = headers.get("set-cookie", "")
         token_pair = set_cookie.split(";")[0]
-        self.assertTrue(token_pair.startswith("sitaero_session="))
+        self.assertTrue(token_pair.startswith("avartan_session="))
         return token_pair
 
     def test_01_subdomain_host_routing(self) -> None:
         for host, expected in [
-            ("sitaero.in", "hub"),
-            ("saosc.sitaero.in", "saosc"),
-            ("lakshya.sitaero.in", "lakshya"),
-            ("parallax.sitaero.in", "parallax"),
+            ("avartan.in", "hub"),
+            ("saosc.avartan.in", "saosc"),
+            ("lakshya.avartan.in", "lakshya"),
+            ("parallax.avartan.in", "parallax"),
         ]:
             status, data, _ = self._req("GET", "/api/bootstrap", host=host)
             self.assertEqual(status, 200)
@@ -317,7 +317,7 @@ class SITAeroPlatformTest(unittest.TestCase):
 
         # Verify X-Forwarded-Proto: https adds Secure attribute to session cookie
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
-        body = json.dumps({"identifier": "hod.aero@sitmng.ac.in", "password": "sitaero2026"}).encode("utf-8")
+        body = json.dumps({"identifier": "hod.aero@sitmng.ac.in", "password": "avartan2026"}).encode("utf-8")
         conn.request(
             "POST",
             "/api/auth/login",

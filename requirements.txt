@@ -1,2 +1,2 @@
-# SIT Aero Unified Platform uses only the Python 3 standard library + SQLite3.
+# Avartan Unified Platform uses only the Python 3 standard library + SQLite3.
 # No third-party packages are required; this file exists for seamless Render auto-detection.

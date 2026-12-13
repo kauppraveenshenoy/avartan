@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Zero-dependency multi-subdomain web & REST API server for SIT Aero.
+"""Zero-dependency multi-subdomain web & REST API server for Avartan (SIT).
 
 Supports real Host-header subdomain routing:
-  - http://localhost:8080          -> SIT Aero Unified Departmental Hub
-  - http://saosc.localhost:8080    -> SAOSC (Drones & RC Planes)
-  - http://lakshya.localhost:8080  -> Srinivas Lakshya Innovation Centre
-  - http://parallax.localhost:8080 -> Aero Parallax (AR/VR in Aero)
+  - http://localhost:8080          -> Avartan Departmental Hub (avartan.in)
+  - http://saosc.localhost:8080    -> SAOSC (saosc.avartan.in)
+  - http://lakshya.localhost:8080  -> Srinivas Lakshya Innovation Centre (lakshya.avartan.in)
+  - http://parallax.localhost:8080 -> Aero Parallax (parallax.avartan.in)
 
 Also supports path/query switching (/saosc, /lakshya, /parallax or ?club=saosc)
 so any browser or campus network works effortlessly out of the box.
@@ -39,7 +39,7 @@ def detect_host_club(host_header: str, path: str, query: dict[str, list[str]]) -
     if q_club in ("hub", "saosc", "lakshya", "parallax"):
         return q_club
 
-    # Real subdomain host-header detection (e.g. saosc.sitaero.in or saosc.localhost:8080)
+    # Real subdomain host-header detection (e.g. saosc.avartan.in or saosc.localhost:8080)
     hostname = (host_header or "").split(":")[0].strip().lower()
     if hostname.startswith("saosc."):
         return "saosc"
@@ -55,14 +55,14 @@ def detect_host_club(host_header: str, path: str, query: dict[str, list[str]]) -
     return "hub"
 
 
-class SITAeroHandler(BaseHTTPRequestHandler):
-    """HTTP request handler serving both REST APIs and the unified frontend."""
+class AvartanHandler(BaseHTTPRequestHandler):
+    """HTTP request handler serving both REST APIs and the unified Avartan frontend."""
 
     db_path: Path = DEFAULT_DB_PATH
-    server_version = "SITAero/1.0"
+    server_version = "Avartan/1.0"
 
     def log_message(self, format: str, *args: Any) -> None:
-        if os.environ.get("SITAERO_QUIET") != "1":
+        if os.environ.get("AVARTAN_QUIET") != "1" and os.environ.get("SITAERO_QUIET") != "1":
             super().log_message(format, *args)
 
     def _get_session_token(self) -> str | None:
@@ -265,7 +265,7 @@ class SITAeroHandler(BaseHTTPRequestHandler):
             fmt = (query.get("format") or ["json"])[0].lower()
             report = api.get_no_dues_report(conn, usn_filter=usn)
             if fmt == "csv":
-                self._send_text(200, api.no_dues_csv(report), "text/csv; charset=utf-8", "sit_aero_lab_clearance_no_dues.csv")
+                self._send_text(200, api.no_dues_csv(report), "text/csv; charset=utf-8", "avartan_lab_clearance_no_dues.csv")
             else:
                 self._send_json(200, report)
             return
@@ -391,19 +391,19 @@ class SITAeroHandler(BaseHTTPRequestHandler):
 
 def run_server(host: str = "127.0.0.1", port: int = 8080, db_path: Path | None = None) -> None:
     resolved_db = init_db(db_path or DEFAULT_DB_PATH, seed=True)
-    SITAeroHandler.db_path = resolved_db
-    httpd = ThreadingHTTPServer((host, port), SITAeroHandler)
-    print(f"SIT Aero Unified Platform running on http://{host}:{port}")
-    print(f"  Department Hub : http://localhost:{port}")
-    print(f"  SAOSC Subdomain: http://saosc.localhost:{port}")
-    print(f"  Lakshya Subdom : http://lakshya.localhost:{port}")
-    print(f"  Parallax Subdom: http://parallax.localhost:{port}")
+    AvartanHandler.db_path = resolved_db
+    httpd = ThreadingHTTPServer((host, port), AvartanHandler)
+    print(f"Avartan Unified Platform running on http://{host}:{port}")
+    print(f"  Department Hub : http://localhost:{port} (avartan.in)")
+    print(f"  SAOSC Subdomain: http://saosc.localhost:{port} (saosc.avartan.in)")
+    print(f"  Lakshya Subdom : http://lakshya.localhost:{port} (lakshya.avartan.in)")
+    print(f"  Parallax Subdom: http://parallax.localhost:{port} (parallax.avartan.in)")
     print(f"  SQLite DB      : {resolved_db}")
     sys.stdout.flush()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
-        print("\nShutting down SIT Aero server.")
+        print("\nShutting down Avartan server.")
     finally:
         httpd.server_close()
 

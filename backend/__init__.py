@@ -1,1 +1,1 @@
-"""SIT Aero Unified Platform Backend Package."""
+"""Avartan Unified Platform Backend Package (Dept. of Aeronautical Engineering, SIT)."""
