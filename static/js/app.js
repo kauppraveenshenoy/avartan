@@ -212,13 +212,254 @@
   }
 
   function heroOrbitSVG() {
+    const ticks = Array.from({ length: 24 }, (_, i) => {
+      const deg = i * 15;
+      const major = i % 3 === 0;
+      return `<line x1="200" y1="${major ? 10 : 14}" x2="200" y2="${major ? 22 : 19}" stroke="white" stroke-width="${major ? 1.4 : 0.9}" opacity="${major ? 0.75 : 0.4}" transform="rotate(${deg} 200 200)"/>`;
+    }).join("");
     return `
       <svg class="hero-orbit-ring" viewBox="0 0 400 400" fill="none" aria-hidden="true">
-        <circle cx="200" cy="200" r="185" stroke="white" stroke-width="1" stroke-dasharray="4 8"/>
-        <ellipse cx="200" cy="200" rx="175" ry="72" transform="rotate(-24 200 200)" stroke="#7DD3FC" stroke-width="1.2"/>
-        <ellipse cx="200" cy="200" rx="150" ry="56" transform="rotate(26 200 200)" stroke="#FDE68A" stroke-width="1"/>
-        <circle cx="348" cy="134" r="4" fill="#7DD3FC"/>
+        <circle cx="200" cy="200" r="186" stroke="white" stroke-width="1" stroke-dasharray="4 8" opacity="0.65"/>
+        <circle cx="200" cy="200" r="168" stroke="#7DD3FC" stroke-width="0.9" opacity="0.4"/>
+        ${ticks}
+        <g class="hero-orbit-inner">
+          <ellipse cx="200" cy="200" rx="172" ry="70" transform="rotate(-24 200 200)" stroke="#7DD3FC" stroke-width="1.35"/>
+          <ellipse cx="200" cy="200" rx="148" ry="54" transform="rotate(28 200 200)" stroke="#FDE68A" stroke-width="1.15"/>
+          <circle cx="348" cy="134" r="4.5" fill="#7DD3FC"/>
+          <circle cx="348" cy="134" r="10" stroke="#7DD3FC" stroke-width="0.9" opacity="0.5"/>
+          <circle cx="69" cy="132" r="3.5" fill="#FDE68A"/>
+        </g>
+        <circle cx="200" cy="200" r="32" stroke="white" stroke-width="0.8" stroke-dasharray="3 5" opacity="0.4"/>
+      </svg>
+      <svg class="hero-orbit-secondary" viewBox="0 0 300 300" fill="none" aria-hidden="true">
+        <circle cx="150" cy="150" r="130" stroke="#7DD3FC" stroke-width="1" stroke-dasharray="6 10"/>
+        <circle cx="150" cy="150" r="92" stroke="white" stroke-width="0.8" opacity="0.55"/>
+        <line x1="150" y1="8" x2="150" y2="292" stroke="white" stroke-width="0.6" stroke-dasharray="4 8" opacity="0.35"/>
+        <line x1="8" y1="150" x2="292" y2="150" stroke="white" stroke-width="0.6" stroke-dasharray="4 8" opacity="0.35"/>
       </svg>`;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Domain-Tailored Animated Aerospace CAD Blueprint Watermarks
+  // ---------------------------------------------------------------------------
+  function wmTurbofanSVG() {
+    const blades = Array.from({ length: 16 }, (_, i) => {
+      const a = i * 22.5;
+      return `<path d="M150 150 Q168 102 152 38 Q138 92 150 150 Z" stroke="currentColor" stroke-width="1.25" fill="currentColor" fill-opacity="0.06" transform="rotate(${a} 150 150)"/>`;
+    }).join("");
+    return `
+      <svg viewBox="0 0 300 300" fill="none">
+        <circle cx="150" cy="150" r="140" stroke="currentColor" stroke-width="1.5"/>
+        <circle cx="150" cy="150" r="128" stroke="currentColor" stroke-width="1" stroke-dasharray="6 5"/>
+        <circle cx="150" cy="150" r="116" stroke="currentColor" stroke-width="1.1"/>
+        <g class="wm-spin-cw">
+          ${blades}
+          <circle cx="150" cy="150" r="34" stroke="currentColor" stroke-width="1.6" fill="currentColor" fill-opacity="0.08"/>
+          <path d="M150 116 L158 150 L150 184 L142 150 Z" stroke="currentColor" stroke-width="1"/>
+        </g>
+        <line x1="150" y1="2" x2="150" y2="298" stroke="currentColor" stroke-width="0.7" stroke-dasharray="4 6" opacity="0.5"/>
+        <line x1="2" y1="150" x2="298" y2="150" stroke="currentColor" stroke-width="0.7" stroke-dasharray="4 6" opacity="0.5"/>
+      </svg>`;
+  }
+
+  function wmAirfoilFlowSVG() {
+    return `
+      <svg viewBox="0 0 380 230" fill="none" class="wm-float">
+        <!-- Aerodynamic laminar streamlines flowing across NACA 2412 cambered airfoil -->
+        <path class="wm-stream" d="M10 56 C105 56, 130 28, 210 34 C275 40, 320 56, 370 58" stroke="currentColor" stroke-width="1.3"/>
+        <path class="wm-stream" d="M10 88 C95 86, 128 52, 208 58 C275 64, 320 84, 370 86" stroke="currentColor" stroke-width="1.4"/>
+        <path class="wm-stream" d="M10 156 C98 158, 146 168, 216 154 C282 142, 326 138, 370 138" stroke="currentColor" stroke-width="1.3"/>
+        <path class="wm-stream" d="M10 186 C110 188, 175 190, 245 178 C302 168, 336 166, 370 166" stroke="currentColor" stroke-width="1.15"/>
+        <!-- NACA Cambered Wing Airfoil Profile -->
+        <path d="M84 122 C84 94, 148 76, 224 88 C276 96, 316 112, 338 118 C286 128, 202 138, 126 136 C96 135, 84 132, 84 122 Z" stroke="currentColor" stroke-width="2" fill="currentColor" fill-opacity="0.09"/>
+        <!-- Chord Line & Center of Pressure Crosshair -->
+        <line x1="74" y1="120" x2="348" y2="118" stroke="currentColor" stroke-width="0.9" stroke-dasharray="4 4"/>
+        <circle cx="152" cy="112" r="7" stroke="currentColor" stroke-width="1.2"/>
+        <line x1="152" y1="68" x2="152" y2="156" stroke="currentColor" stroke-width="1" stroke-dasharray="3 3"/>
+        <text x="162" y="76" fill="currentColor" font-family="monospace" font-size="10" opacity="0.8">CL · NACA 2412</text>
+      </svg>`;
+  }
+
+  function wmAircraftPlanformSVG() {
+    return `
+      <svg viewBox="0 0 340 260" fill="none" class="wm-drift">
+        <!-- Swept-wing aircraft technical blueprint -->
+        <path d="M170 22 L182 88 L302 154 L302 172 L184 136 L180 198 L226 224 L226 238 L170 222 L114 238 L114 224 L160 198 L156 136 L38 172 L38 154 L158 88 Z" stroke="currentColor" stroke-width="1.7" fill="currentColor" fill-opacity="0.07"/>
+        <line x1="170" y1="10" x2="170" y2="250" stroke="currentColor" stroke-width="0.9" stroke-dasharray="5 5"/>
+        <line x1="20" y1="142" x2="320" y2="142" stroke="currentColor" stroke-width="0.8" stroke-dasharray="4 6"/>
+        <path class="wm-stream" d="M38 176 L38 250 M302 176 L302 250" stroke="currentColor" stroke-width="1.1"/>
+        <circle cx="170" cy="118" r="14" stroke="currentColor" stroke-width="1" stroke-dasharray="3 3"/>
+      </svg>`;
+  }
+
+  function wmAstrolabeSVG() {
+    return `
+      <svg viewBox="0 0 300 300" fill="none">
+        <g class="wm-spin-ccw">
+          <circle cx="150" cy="150" r="132" stroke="currentColor" stroke-width="1.3" stroke-dasharray="8 6"/>
+          <circle cx="150" cy="150" r="106" stroke="currentColor" stroke-width="1"/>
+          <ellipse cx="150" cy="150" rx="128" ry="52" transform="rotate(-30 150 150)" stroke="currentColor" stroke-width="1.3"/>
+          <ellipse cx="150" cy="150" rx="128" ry="52" transform="rotate(30 150 150)" stroke="currentColor" stroke-width="1.1"/>
+          <circle cx="261" cy="86" r="5" fill="currentColor"/>
+          <circle cx="39" cy="214" r="4" fill="currentColor"/>
+        </g>
+        <g class="wm-spin-cw">
+          <circle cx="150" cy="150" r="54" stroke="currentColor" stroke-width="1.2" stroke-dasharray="3 5"/>
+          <polygon points="150,104 162,150 150,196 138,150" stroke="currentColor" stroke-width="1.1"/>
+        </g>
+      </svg>`;
+  }
+
+  function wmQuadcopterSVG() {
+    const rotor = (cx, cy) => `
+      <g>
+        <circle cx="${cx}" cy="${cy}" r="42" stroke="currentColor" stroke-width="1.1" stroke-dasharray="6 5"/>
+        <g class="wm-rotor">
+          <line x1="${cx - 38}" y1="${cy}" x2="${cx + 38}" y2="${cy}" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+          <line x1="${cx}" y1="${cy - 38}" x2="${cx}" y2="${cy + 38}" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity="0.55"/>
+        </g>
+        <circle cx="${cx}" cy="${cy}" r="7" stroke="currentColor" stroke-width="1.4" fill="currentColor" fill-opacity="0.15"/>
+      </g>`;
+    return `
+      <svg viewBox="0 0 320 320" fill="none">
+        <!-- Carbon X-Frame Arms -->
+        <line x1="72" y1="72" x2="248" y2="248" stroke="currentColor" stroke-width="5" stroke-linecap="round" opacity="0.45"/>
+        <line x1="248" y1="72" x2="72" y2="248" stroke="currentColor" stroke-width="5" stroke-linecap="round" opacity="0.45"/>
+        <!-- Central Pixhawk Avionics Deck -->
+        <rect x="130" y="122" width="60" height="76" rx="10" stroke="currentColor" stroke-width="1.8" fill="currentColor" fill-opacity="0.1"/>
+        <rect x="142" y="136" width="36" height="48" rx="4" stroke="currentColor" stroke-width="1" stroke-dasharray="3 3"/>
+        <circle cx="160" cy="160" r="8" stroke="currentColor" stroke-width="1.2"/>
+        ${rotor(72, 72)}
+        ${rotor(248, 72)}
+        ${rotor(72, 248)}
+        ${rotor(248, 248)}
+      </svg>`;
+  }
+
+  function wmSoundingRocketSVG() {
+    return `
+      <svg viewBox="0 0 260 360" fill="none" class="wm-float">
+        <!-- Sounding Rocket Technical Cutaway -->
+        <path d="M130 18 C148 56, 152 94, 152 122 L152 252 L108 252 L108 122 C108 94, 112 56, 130 18 Z" stroke="currentColor" stroke-width="1.8" fill="currentColor" fill-opacity="0.08"/>
+        <!-- Swept Fins -->
+        <path d="M108 206 L64 266 L108 252 Z" stroke="currentColor" stroke-width="1.6" fill="currentColor" fill-opacity="0.09"/>
+        <path d="M152 206 L196 266 L152 252 Z" stroke="currentColor" stroke-width="1.6" fill="currentColor" fill-opacity="0.09"/>
+        <!-- De Laval Nozzle -->
+        <path d="M116 252 L110 278 L150 278 L144 252 Z" stroke="currentColor" stroke-width="1.6"/>
+        <!-- Internal Avionics / Propellant Bulkheads -->
+        <line x1="108" y1="114" x2="152" y2="114" stroke="currentColor" stroke-width="1.1"/>
+        <line x1="108" y1="160" x2="152" y2="160" stroke="currentColor" stroke-width="1.1" stroke-dasharray="4 3"/>
+        <line x1="108" y1="226" x2="152" y2="226" stroke="currentColor" stroke-width="1.1"/>
+        <circle cx="130" cy="136" r="10" stroke="currentColor" stroke-width="1.2"/>
+        <!-- Animated Exhaust Shock Stream -->
+        <path class="wm-stream" d="M130 282 L130 352 M118 282 L112 344 M142 282 L148 344" stroke="currentColor" stroke-width="1.3"/>
+        <line x1="36" y1="18" x2="118" y2="18" stroke="currentColor" stroke-width="0.8" stroke-dasharray="3 4"/>
+        <text x="20" y="138" fill="currentColor" font-family="monospace" font-size="10">CG / CP</text>
+      </svg>`;
+  }
+
+  function wmCubeSatSVG() {
+    return `
+      <svg viewBox="0 0 340 240" fill="none" class="wm-drift">
+        <!-- Deployed Solar Array Wings -->
+        <rect x="24" y="88" width="96" height="64" rx="4" stroke="currentColor" stroke-width="1.5" fill="currentColor" fill-opacity="0.06"/>
+        <line x1="56" y1="88" x2="56" y2="152" stroke="currentColor" stroke-width="0.9"/>
+        <line x1="88" y1="88" x2="88" y2="152" stroke="currentColor" stroke-width="0.9"/>
+        <line x1="24" y1="120" x2="120" y2="120" stroke="currentColor" stroke-width="0.9"/>
+        <rect x="220" y="88" width="96" height="64" rx="4" stroke="currentColor" stroke-width="1.5" fill="currentColor" fill-opacity="0.06"/>
+        <line x1="252" y1="88" x2="252" y2="152" stroke="currentColor" stroke-width="0.9"/>
+        <line x1="284" y1="88" x2="284" y2="152" stroke="currentColor" stroke-width="0.9"/>
+        <line x1="220" y1="120" x2="316" y2="120" stroke="currentColor" stroke-width="0.9"/>
+        <!-- 1U CubeSat Chassis -->
+        <rect x="128" y="72" width="84" height="96" rx="6" stroke="currentColor" stroke-width="2" fill="currentColor" fill-opacity="0.1"/>
+        <circle cx="170" cy="112" r="18" stroke="currentColor" stroke-width="1.4"/>
+        <circle cx="170" cy="112" r="7" stroke="currentColor" stroke-width="1.1"/>
+        <!-- Dipole Antenna & Streaming RF Downlink Arcs -->
+        <line x1="170" y1="72" x2="170" y2="30" stroke="currentColor" stroke-width="1.4"/>
+        <path class="wm-stream" d="M132 190 Q170 218 208 190" stroke="currentColor" stroke-width="1.3"/>
+        <path class="wm-stream" d="M112 204 Q170 240 228 204" stroke="currentColor" stroke-width="1.1"/>
+      </svg>`;
+  }
+
+  function wmSpatialGyroSVG() {
+    return `
+      <svg viewBox="0 0 320 320" fill="none">
+        <g class="wm-spin-cw">
+          <circle cx="160" cy="160" r="138" stroke="currentColor" stroke-width="1.5" stroke-dasharray="10 6"/>
+          <ellipse cx="160" cy="160" rx="134" ry="48" stroke="currentColor" stroke-width="1.3"/>
+        </g>
+        <g class="wm-spin-ccw">
+          <ellipse cx="160" cy="160" rx="116" ry="46" transform="rotate(60 160 160)" stroke="currentColor" stroke-width="1.3"/>
+          <ellipse cx="160" cy="160" rx="116" ry="46" transform="rotate(-60 160 160)" stroke="currentColor" stroke-width="1.3"/>
+        </g>
+        <!-- Isometric Spatial Cube Core -->
+        <polygon points="160,118 198,139 198,181 160,202 122,181 122,139" stroke="currentColor" stroke-width="1.7" fill="currentColor" fill-opacity="0.09"/>
+        <line x1="160" y1="118" x2="160" y2="160" stroke="currentColor" stroke-width="1.2"/>
+        <line x1="198" y1="139" x2="160" y2="160" stroke="currentColor" stroke-width="1.2"/>
+        <line x1="122" y1="139" x2="160" y2="160" stroke="currentColor" stroke-width="1.2"/>
+        <line x1="160" y1="160" x2="160" y2="202" stroke="currentColor" stroke-width="1.2"/>
+      </svg>`;
+  }
+
+  function wmHudHorizonSVG() {
+    return `
+      <svg viewBox="0 0 360 240" fill="none" class="wm-float">
+        <!-- Avionics AR/VR HUD Pitch Ladder & Attitude Horizon -->
+        <path d="M36 42 L36 24 L62 24 M324 42 L324 24 L298 24 M36 198 L36 216 L62 216 M324 198 L324 216 L298 216" stroke="currentColor" stroke-width="1.8"/>
+        <line x1="56" y1="120" x2="148" y2="120" stroke="currentColor" stroke-width="1.7"/>
+        <line x1="212" y1="120" x2="304" y2="120" stroke="currentColor" stroke-width="1.7"/>
+        <circle cx="180" cy="120" r="14" stroke="currentColor" stroke-width="1.5"/>
+        <path d="M110 82 L152 82 L152 88 M250 82 L208 82 L208 88" stroke="currentColor" stroke-width="1.3"/>
+        <path d="M110 158 L152 158 L152 152 M250 158 L208 158 L208 152" stroke="currentColor" stroke-width="1.3" stroke-dasharray="5 4"/>
+        <line class="wm-stream" x1="76" y1="44" x2="284" y2="44" stroke="currentColor" stroke-width="1.1"/>
+        <text x="150" y="38" fill="currentColor" font-family="monospace" font-size="10">HDG 270 · XR</text>
+      </svg>`;
+  }
+
+  function renderAeroWatermarks(ctx) {
+    let items = [];
+    if (ctx === "saosc") {
+      items = [
+        { cls: "wm-pos-1", svg: wmQuadcopterSVG() },
+        { cls: "wm-pos-6", svg: wmAirfoilFlowSVG() },
+        { cls: "wm-pos-2", svg: wmAircraftPlanformSVG() },
+        { cls: "wm-pos-3", svg: wmTurbofanSVG() },
+        { cls: "wm-pos-4", svg: wmAstrolabeSVG() },
+        { cls: "wm-pos-5", svg: wmQuadcopterSVG() },
+      ];
+    } else if (ctx === "lakshya") {
+      items = [
+        { cls: "wm-pos-1", svg: wmSoundingRocketSVG() },
+        { cls: "wm-pos-6", svg: wmCubeSatSVG() },
+        { cls: "wm-pos-2", svg: wmAirfoilFlowSVG() },
+        { cls: "wm-pos-3", svg: wmTurbofanSVG() },
+        { cls: "wm-pos-4", svg: wmAstrolabeSVG() },
+        { cls: "wm-pos-5", svg: wmCubeSatSVG() },
+      ];
+    } else if (ctx === "parallax") {
+      items = [
+        { cls: "wm-pos-1", svg: wmSpatialGyroSVG() },
+        { cls: "wm-pos-6", svg: wmHudHorizonSVG() },
+        { cls: "wm-pos-2", svg: wmAircraftPlanformSVG() },
+        { cls: "wm-pos-3", svg: wmTurbofanSVG() },
+        { cls: "wm-pos-4", svg: wmAstrolabeSVG() },
+        { cls: "wm-pos-5", svg: wmSpatialGyroSVG() },
+      ];
+    } else {
+      items = [
+        { cls: "wm-pos-1", svg: wmTurbofanSVG() },
+        { cls: "wm-pos-6", svg: wmAirfoilFlowSVG() },
+        { cls: "wm-pos-2", svg: wmAircraftPlanformSVG() },
+        { cls: "wm-pos-3", svg: wmSoundingRocketSVG() },
+        { cls: "wm-pos-4", svg: wmAstrolabeSVG() },
+        { cls: "wm-pos-5", svg: wmCubeSatSVG() },
+      ];
+    }
+    return `
+      <div class="aero-watermark-stage" aria-hidden="true">
+        ${items.map((it) => `<div class="wm-item ${it.cls}">${it.svg}</div>`).join("")}
+      </div>
+    `;
   }
 
   function userMonogram(name) {
@@ -482,6 +723,7 @@
     return `
       <section class="hero">
         <img class="hero-bg-img" src="/static/images/hero-avartan.jpg" alt="" />
+        ${heroOrbitSVG()}
         <div class="container hero-inner animate-in">
           <div class="hero-copy">
             <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>Avartan · ${esc(inst.college)}</div>
@@ -650,20 +892,26 @@
     });
 
     return `
-      <div class="container page-body page-transition">
-        <div class="charter-banner" style="background:linear-gradient(125deg, #07152e 0%, #102a56 60%, #1b386b 100%);">
-          <div class="charter-content">
-            <span class="charter-badge">HOD-Verified Recruiter Ecosystem · SIT Aeronautical Engineering</span>
-            <h3>Showcase Verified Club Engineering Work Directly to Recruiters</h3>
+      <section class="hero hero-compact">
+        <img class="hero-bg-img" src="/static/images/gallery-workshop-flight.jpg" alt="" />
+        ${heroOrbitSVG()}
+        <div class="container hero-inner animate-in">
+          <div class="hero-copy">
+            <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>HOD-Verified Recruiter Ecosystem · SIT Mangaluru</div>
+            <h1>Student <span class="hero-accent-word">Talent &amp; Portfolios</span></h1>
             <p>
-              Every student and alumnus associated with <strong>SAOSC</strong>, <strong>Srinivas Lakshya</strong>, or <strong>Aero Parallax</strong> builds a department-verified portfolio highlighting real drones flown, rockets tested, workshops led, and sensors engineered—complete with a shareable resume link, PDF verification dossier, LinkedIn, and Instagram.
+              Department-verified engineering work across <strong>SAOSC</strong>, <strong>Srinivas Lakshya</strong>, and <strong>Aero Parallax</strong>—complete with shareable recruiter links, PDF dossiers, and LinkedIn profiles.
             </p>
           </div>
-          <div class="charter-media">
-            <img src="/static/images/gallery-workshop-flight.jpg" alt="SIT Aeronautical engineering students" />
+          <div class="hero-meta-panel">
+            <div class="hero-meta-title">VERIFIED ROSTER</div>
+            <div class="hero-meta-row"><span>Profiles Listed</span><strong>${all.length} Contributors</strong></div>
+            <div class="hero-meta-row"><span>Verification Authority</span><strong>Dr. Praveen Shenoy</strong></div>
           </div>
         </div>
+      </section>
 
+      <div class="container page-body page-transition">
         <div class="toolbar">
           <input class="input input-inline" id="member-search-input" value="${esc(state.memberSearch)}" placeholder="Search member, USN, club, or skill (e.g. ArduPilot, Unity, CubeSat)…" />
           <div class="toolbar-group">
@@ -957,6 +1205,7 @@
     return `
       <section class="hero" style="padding:48px 0 54px;">
         <img class="hero-bg-img" src="/static/images/alumni-circle.jpg" alt="" />
+        ${heroOrbitSVG()}
         <div class="container hero-inner animate-in">
           <div class="hero-copy">
             <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>Main-Domain Alumni Portal · avartan.in</div>
@@ -1176,20 +1425,31 @@
     const clubs = state.bootstrap.clubs;
     const user = state.bootstrap.user;
     return `
-      <div class="container page-body page-transition">
-        <div class="section-header">
-          <div>
-            <div class="section-kicker">CURATED MERIT-BASED INDUCTION</div>
-            <h2 class="section-title">Selective Club Induction — Apply to Join</h2>
-            <p class="section-desc">Membership in SAOSC, Srinivas Lakshya Innovation Centre, and Aero Parallax is intentionally limited to a selected cohort approved by Club Leads and Faculty Coordinators.</p>
+      <section class="hero hero-compact">
+        <img class="hero-bg-img" src="/static/images/hero-avartan.jpg" alt="" />
+        ${heroOrbitSVG()}
+        <div class="container hero-inner animate-in">
+          <div class="hero-copy">
+            <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>Merit-Based Selective Induction · SIT Aero</div>
+            <h1>Apply to <span class="hero-accent-word">Avartan Lab Cohorts</span></h1>
+            <p>
+              Membership in <strong>SAOSC</strong>, <strong>Srinivas Lakshya Innovation Centre</strong>, and <strong>Aero Parallax</strong> is curated to maintain lab safety, serialized hardware stewardship, and competition readiness.
+            </p>
+          </div>
+          <div class="hero-meta-panel">
+            <div class="hero-meta-title">SELECTION BOARD</div>
+            <div class="hero-meta-row"><span>Faculty Coordinator</span><strong>Dr. Praveen Shenoy</strong></div>
+            <div class="hero-meta-row"><span>Open Labs</span><strong>${clubs.filter((c) => c.recruitment_open).length} of ${clubs.length} Active</strong></div>
           </div>
         </div>
+      </section>
 
-        <div class="grid-3" style="margin-bottom:22px;">
+      <div class="container page-body page-transition">
+        <div class="grid-3" style="margin-bottom:26px;">
           ${clubs
             .map(
               (c) => `
-            <div class="card" style="border-top:3px solid ${esc(c.accent_color)}">
+            <div class="card card-hover" style="border-top:3px solid ${esc(c.accent_color)}">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
                 <strong>${esc(c.short_name)}</strong>
                 ${c.recruitment_open ? `<span class="badge badge-green">Selection Open</span>` : `<span class="badge badge-slate">Closed</span>`}
@@ -1200,49 +1460,80 @@
             .join("")}
         </div>
 
-        <div class="card" style="max-width:760px;">
-          <h3 style="margin:0 0 12px;">Student Application Form</h3>
-          <form id="club-application-form" class="form-grid">
-            <div class="form-field">
-              <label>Target Club *</label>
-              <select class="select" name="club_slug" required>
-                <option value="saosc">SAOSC — Drones &amp; RC Planes</option>
-                <option value="lakshya">Srinivas Lakshya Innovation Centre — Rockets &amp; CubeSats</option>
-                <option value="parallax">Aero Parallax — AR/VR in Aeronautical Engg.</option>
-              </select>
+        <div class="grid-apply">
+          <div class="card">
+            <h3 style="margin:0 0 14px;">Student Application Form</h3>
+            <form id="club-application-form" class="form-grid">
+              <div class="form-field">
+                <label>Target Club *</label>
+                <select class="select" name="club_slug" required>
+                  <option value="saosc">SAOSC — Drones &amp; RC Planes</option>
+                  <option value="lakshya">Srinivas Lakshya Innovation Centre — Rockets &amp; CubeSats</option>
+                  <option value="parallax">Aero Parallax — AR/VR in Aeronautical Engg.</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label>Current Semester *</label>
+                <select class="select" name="semester" required>
+                  <option value="3rd Sem">3rd Semester</option>
+                  <option value="5th Sem">5th Semester</option>
+                  <option value="7th Sem">7th Semester</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label>Student Full Name *</label>
+                <input class="input" name="applicant_name" required value="${esc(user && user.global_role === "student" ? user.full_name : "")}" placeholder="Your full name" />
+              </div>
+              <div class="form-field">
+                <label>USN *</label>
+                <input class="input mono" name="usn" required value="${esc(user && user.global_role === "student" ? user.usn : "")}" placeholder="e.g., 4SN24AE018" />
+              </div>
+              <div class="form-field full">
+                <label>Email Address *</label>
+                <input class="input" type="email" name="email" required value="${esc(user && user.global_role === "student" ? user.email : "")}" placeholder="student@sitmng.ac.in" />
+              </div>
+              <div class="form-field full">
+                <label>Hands-On Skills / Tools *</label>
+                <input class="input" name="skills" required placeholder="e.g., SolidWorks, ArduPilot, Soldering, OpenRocket, Unity, Blender" />
+              </div>
+              <div class="form-field full">
+                <label>Why do you want to be selected for this lab? *</label>
+                <textarea class="textarea" name="statement" required placeholder="Briefly share any projects, simulator hours, or competitions you want to build toward..."></textarea>
+              </div>
+              <div class="form-field full" style="flex-direction:row;justify-content:flex-end;">
+                <button type="submit" class="btn btn-primary">Submit Selection Application</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="apply-guide-card">
+            <div class="mono" style="font-size:0.7rem;color:#7dd3fc;letter-spacing:0.1em;text-transform:uppercase;font-weight:700;margin-bottom:8px;">COHORT SELECTION PROTOCOL</div>
+            <h3 style="margin:0 0 10px;color:#fff;font-size:1.2rem;">How Induction Works</h3>
+            <p style="margin:0 0 16px;font-size:0.86rem;color:rgba(226,232,240,0.86);line-height:1.6;">
+              Every selected member receives access to serialized sensors, hardware vaults, competition teams, and an HOD-verified Recruiter Portfolio.
+            </p>
+            <div class="apply-step-row">
+              <span class="apply-step-num">01</span>
+              <div>
+                <strong style="display:block;font-size:0.86rem;color:#fff;">Application Screening</strong>
+                <span style="font-size:0.8rem;color:rgba(203,213,225,0.82);">Reviewed by the Club Lead &amp; Sole Faculty Coordinator (Dr. Praveen Shenoy).</span>
+              </div>
             </div>
-            <div class="form-field">
-              <label>Current Semester *</label>
-              <select class="select" name="semester" required>
-                <option value="3rd Sem">3rd Semester</option>
-                <option value="5th Sem">5th Semester</option>
-                <option value="7th Sem">7th Semester</option>
-              </select>
+            <div class="apply-step-row">
+              <span class="apply-step-num">02</span>
+              <div>
+                <strong style="display:block;font-size:0.86rem;color:#fff;">Hands-On Lab Task</strong>
+                <span style="font-size:0.8rem;color:rgba(203,213,225,0.82);">Short practical bench test in CAD, soldering, telemetry, or XR scene setup.</span>
+              </div>
             </div>
-            <div class="form-field">
-              <label>Student Full Name *</label>
-              <input class="input" name="applicant_name" required value="${esc(user && user.global_role === "student" ? user.full_name : "")}" placeholder="Your full name" />
+            <div class="apply-step-row">
+              <span class="apply-step-num">03</span>
+              <div>
+                <strong style="display:block;font-size:0.86rem;color:#fff;">Vault Access &amp; Recruiter Dossier</strong>
+                <span style="font-size:0.8rem;color:rgba(203,213,225,0.82);">Approved members are inducted with lab credentials and verified contribution tracking.</span>
+              </div>
             </div>
-            <div class="form-field">
-              <label>USN *</label>
-              <input class="input mono" name="usn" required value="${esc(user && user.global_role === "student" ? user.usn : "")}" placeholder="e.g., 4SN24AE018" />
-            </div>
-            <div class="form-field full">
-              <label>Email Address *</label>
-              <input class="input" type="email" name="email" required value="${esc(user && user.global_role === "student" ? user.email : "")}" placeholder="student@sitmng.ac.in" />
-            </div>
-            <div class="form-field full">
-              <label>Hands-On Skills / Tools *</label>
-              <input class="input" name="skills" required placeholder="e.g., SolidWorks, ArduPilot, Soldering, OpenRocket, Unity, Blender" />
-            </div>
-            <div class="form-field full">
-              <label>Why do you want to be selected for this lab? *</label>
-              <textarea class="textarea" name="statement" required placeholder="Briefly share any projects, simulator hours, or competitions you want to build toward..."></textarea>
-            </div>
-            <div class="form-field full" style="flex-direction:row;justify-content:flex-end;">
-              <button type="submit" class="btn btn-primary">Submit Selection Application</button>
-            </div>
-          </form>
+          </div>
         </div>
       </div>
     `;
@@ -1259,6 +1550,7 @@
     return `
       <section class="hero">
         <img class="hero-bg-img" src="${bgImg}" alt="" />
+        ${heroOrbitSVG()}
         <div class="container hero-inner animate-in">
           <div class="hero-copy">
             <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>${esc(club.subdomain)} · Est. ${esc(club.founded_year)} · ${esc(club.location)}</div>
@@ -2145,18 +2437,23 @@
     const user = state.bootstrap.user;
 
     return `
-      <div class="container page-body page-transition">
-        <div class="section-header">
-          <div>
-            <div class="section-kicker">INSTITUTIONAL GOVERNANCE</div>
-            <h2 class="section-title">${g.is_hod ? "HOD Command Center — Dr. Praveen Shenoy" : "Club Governance & Custodian Console"}</h2>
-            <p class="section-desc">Unified oversight across ${g.visible_clubs.map((c) => c.toUpperCase()).join(", ")}: overdue escalations, selective membership inductions, alumni approvals, batch handover, and Lab Clearance (No-Dues).</p>
-          </div>
-          <div class="toolbar-group">
-            <button type="button" class="btn btn-secondary btn-sm" id="btn-annual-report">Generate NAAC/NBA Annual Report</button>
-            <a class="btn btn-primary btn-sm" href="/api/reports/no-dues?format=csv" download>Download No-Dues CSV</a>
+      <section class="hero hero-compact">
+        <img class="hero-bg-img" src="/static/images/hero-avartan.jpg" alt="" />
+        ${heroOrbitSVG()}
+        <div class="container hero-inner animate-in">
+          <div class="hero-copy">
+            <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>Institutional Governance · SIT Aeronautical Engineering</div>
+            <h1>${g.is_hod ? "HOD Command Center — <span class=\"hero-accent-word\">Dr. Praveen Shenoy</span>" : "Club Governance &amp; <span class=\"hero-accent-word\">Custodian Console</span>"}</h1>
+            <p>Unified oversight across ${g.visible_clubs.map((c) => c.toUpperCase()).join(", ")}: overdue escalations, selective inductions, R&amp;D &amp; alumni approvals, batch handover, and No-Dues clearance.</p>
+            <div class="hero-actions">
+              <button type="button" class="btn btn-hero" id="btn-annual-report">Generate NAAC/NBA Report</button>
+              <a class="btn btn-hero-ghost" href="/api/reports/no-dues?format=csv" download>Download No-Dues CSV</a>
+            </div>
           </div>
         </div>
+      </section>
+
+      <div class="container page-body page-transition">
 
         <div class="kpi-grid">
           <div class="kpi-card">
@@ -2498,7 +2795,7 @@
       }
     }
 
-    app.innerHTML = `${renderTopBar()}${renderHeader()}<main>${bodyHtml}</main>${renderFooter()}`;
+    app.innerHTML = `${renderTopBar()}${renderHeader()}<main class="main-stage">${renderAeroWatermarks(state.context)}${bodyHtml}</main>${renderFooter()}`;
     bindEvents();
     initScrollReveal();
 
