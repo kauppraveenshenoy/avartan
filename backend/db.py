@@ -372,6 +372,9 @@ CREATE TABLE IF NOT EXISTS component_requests (
     allow_joint_pledge INTEGER NOT NULL DEFAULT 0,
     estimated_cost_inr INTEGER NOT NULL DEFAULT 0,
     target_contributors INTEGER NOT NULL DEFAULT 1,
+    is_alumni_initiated INTEGER NOT NULL DEFAULT 0,
+    item_condition TEXT NOT NULL DEFAULT 'Brand New',
+    hod_assign_lab INTEGER NOT NULL DEFAULT 0,
     requested_by_user_id INTEGER REFERENCES users(id),
     requested_by_name TEXT NOT NULL,
     requested_by_usn TEXT DEFAULT '',
@@ -584,6 +587,9 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
     _add_col("component_requests", "allow_joint_pledge", "INTEGER NOT NULL DEFAULT 0")
     _add_col("component_requests", "estimated_cost_inr", "INTEGER NOT NULL DEFAULT 0")
     _add_col("component_requests", "target_contributors", "INTEGER NOT NULL DEFAULT 1")
+    _add_col("component_requests", "is_alumni_initiated", "INTEGER NOT NULL DEFAULT 0")
+    _add_col("component_requests", "item_condition", "TEXT NOT NULL DEFAULT 'Brand New'")
+    _add_col("component_requests", "hod_assign_lab", "INTEGER NOT NULL DEFAULT 0")
     _add_col("component_contributions", "alumni_reg_no", "TEXT DEFAULT ''")
     _add_col("component_contributions", "pledge_type", "TEXT NOT NULL DEFAULT 'full_unit'")
     _add_col("component_contributions", "pledged_share_inr", "INTEGER NOT NULL DEFAULT 0")
@@ -1428,6 +1434,30 @@ def seed_component_requests(conn: sqlite3.Connection) -> None:
         requests,
     )
 
+    # Voluntary Alumni Hardware Shipment (Alumnus proactively sends equipment of their choice directly to SIT)
+    conn.execute(
+        """
+        INSERT INTO component_requests (
+            request_code, club_slug, project_name, component_name, category, manufacturer_model,
+            specifications, reference_url, quantity_needed, quantity_pledged, quantity_received,
+            unit, priority, needed_by, allow_joint_pledge, estimated_cost_inr, target_contributors,
+            is_alumni_initiated, item_condition, hod_assign_lab,
+            requested_by_user_id, requested_by_name, requested_by_usn,
+            approval_status, status, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 1, ?, ?, ?, 'published', 'pledged', ?)
+        """,
+        (
+            "AVT-GIFT-001", "saosc", "Voluntary Alumni Laboratory Contribution (HOD Lab Assignment)",
+            "Saleae Logic Pro 16 — 16-Channel USB Logic Analyzer & Probe Kit",
+            "Propulsion & Test Instrumentation", "Saleae Logic Pro 16 (USB 3.0)",
+            "16-channel 500 MS/s digital & 50 MS/s analog mixed-signal logic analyzer with micro-grabber harnesses, shielded USB 3.0 cable, and carrying case for SPI/I2C/UART/CAN/MAVLink avionics debugging.",
+            "https://www.saleae.com/", 1, 1, 0, "kit", "Standard", dstr(5),
+            0, 0, 1, "Industry Surplus — Tested Working",
+            uid.get("deepak.alumni@aerospace.in"), "Deepak M. K.", "4SN15AE011", ts(-2),
+        ),
+    )
+
     req_id = {row["request_code"]: row["id"] for row in conn.execute("SELECT id, request_code FROM component_requests").fetchall()}
 
     comp_contribs = [
@@ -1511,6 +1541,15 @@ def seed_component_requests(conn: sqlite3.Connection) -> None:
             "Joint Consortium Patron", "AVT-HON-2026-004",
             "Sanjana, thank you for joining hands with fellow alumni to complete the NI USB-6343 DAQ acquisition. Your generosity directly elevates student propulsion research across multiple graduating cohorts.",
             None, "LAK-ALM-002", "HOD-AUTH-2026-003", 1, ts(-17)
+        ),
+        (
+            req_id["AVT-GIFT-001"], uid.get("deepak.alumni@aerospace.in"), "AVT-ALM-2019-001", "Deepak M. K.", "deepak.alumni@aerospace.in", 2019,
+            "Founder & Systems Engineer, Lakshya Space", "https://linkedin.com/in/deepak-mk-lakshyaspace",
+            "full_unit", 1, 0, 0,
+            "Direct Courier Shipment", "DTDC Air Express #D91408821 — Voluntary Lab Contribution", dstr(3),
+            "Spare calibrated benchtop logic analyzer from our Bengaluru avionics testbay. Dr. Praveen Shenoy may assign it to SAOSC or Srinivas Lakshya based on immediate student need.",
+            "in_transit", "in_transit", ts(-1), "Dispatched from Bengaluru R&D facility; en route to SIT Valachil Aeronautical Department desk.",
+            "", None, "", "", "", "", None, "", "", 1, ts(-2)
         ),
     ]
     conn.executemany(

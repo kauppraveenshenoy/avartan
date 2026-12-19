@@ -1233,6 +1233,124 @@ class AvartanPlatformTest(unittest.TestCase):
         self.assertEqual(dir_res["transaction"]["borrower_name"], "Shreya Poojary")
         self.assertEqual(dir_res["transaction"]["borrower_usn"], "4SN24AE032")
 
+    def test_17_voluntary_alumni_hardware_shipment_and_hod_lab_assignment(self) -> None:
+        # 1. Seeded voluntary alumni shipment (AVT-GIFT-001) appears on Alumni Portal with HOD Discretion label
+        _, pub_init, _ = self._req("GET", "/api/alumni/portal")
+        gift1 = next((r for r in pub_init["component_requests"] if r["request_code"] == "AVT-GIFT-001"), None)
+        self.assertIsNotNone(gift1, "Seeded AVT-GIFT-001 voluntary alumni shipment missing")
+        self.assertTrue(gift1["is_alumni_initiated"])
+        self.assertTrue(gift1["hod_assign_lab"])
+        self.assertEqual(gift1["club_display_label"], "HOD Discretion · Best-Fit Lab")
+
+        # 2. Voluntary shipment without in_kind_confirmed is rejected (400)
+        st_bad, _, _ = self._req(
+            "POST",
+            "/api/alumni/voluntary-shipments",
+            {
+                "alumni_identifier": "AVT-ALM-2021-002",
+                "component_name": "Fluke 17B+ Digital Multimeter",
+                "category": "Propulsion & Test Instrumentation",
+                "specifications": "Auto-ranging true-RMS avionics bench multimeter.",
+                "quantity_pledged": 2,
+                "dispatch_method": "Direct Courier Shipment",
+                "in_kind_confirmed": False,
+            },
+        )
+        self.assertEqual(st_bad, 400)
+
+        # 3. Alumnus logs voluntary shipment of their choice using ONLY Alumni Code (zero re-entry) + Anonymous + HOD Discretion
+        st_vol, vol_res, _ = self._req(
+            "POST",
+            "/api/alumni/voluntary-shipments",
+            {
+                "alumni_identifier": "AVT-ALM-2021-002",
+                "component_name": "VectorNav VN-100 Industrial 9-Axis IMU Sensor",
+                "category": "Sensor",
+                "club_slug": "hod_discretion",
+                "item_condition": "Industry Surplus — Tested Working",
+                "manufacturer_model": "VectorNav VN-100 Rugged",
+                "quantity_pledged": 2,
+                "unit": "units",
+                "specifications": "Calibrated 9-axis tactical-grade IMU with SPI/UART interface and aluminum enclosure.",
+                "dispatch_method": "Direct Courier Shipment",
+                "courier_tracking": "BlueDart Air #BD-552091",
+                "expected_delivery_date": "2027-02-18",
+                "notes": "Tested in our flight controls lab; Dr. Praveen Shenoy may allocate to whichever club needs it most.",
+                "is_anonymous": True,
+                "in_kind_confirmed": True,
+            },
+        )
+        self.assertEqual(st_vol, 201, f"Voluntary alumni shipment failed: {vol_res}")
+        self.assertTrue(vol_res["request_code"].startswith("AVT-GIFT-"))
+        self.assertTrue(vol_res["is_alumni_initiated"])
+        self.assertTrue(vol_res["hod_assign_lab"])
+        self.assertTrue(vol_res["is_anonymous"])
+        self.assertEqual(vol_res["alumni_name"], "Anonymous SIT Alumnus")
+        self.assertEqual(vol_res["shipment_stage"], "in_transit")
+        contrib_id = vol_res["id"]
+        gift_code = vol_res["request_code"]
+
+        # 4. Verify public portal masks BOTH requested_by_name AND contribution identity while HOD retains private record
+        _, pub_after, _ = self._req("GET", "/api/alumni/portal")
+        pub_gift = next(r for r in pub_after["component_requests"] if r["request_code"] == gift_code)
+        self.assertIn("Anonymous SIT Alumnus", pub_gift["requested_by_name"])
+        self.assertEqual(pub_gift["requested_by_usn"], "")
+        self.assertIn("Anonymous SIT Alumnus", pub_gift["contributions"][0]["alumni_name"])
+
+        hod_cookie = self._login("hod.aero@sitmng.ac.in")
+        _, hod_gov, _ = self._req("GET", "/api/governance/dashboard", cookie=hod_cookie)
+        gov_ship = next((s for s in hod_gov["pending_component_shipments"] if s["id"] == contrib_id), None)
+        self.assertIsNotNone(gov_ship, "Voluntary alumni shipment missing from HOD governance queue")
+        self.assertEqual(gov_ship["alumni_name"], "Sanjana Pai")
+        self.assertTrue(bool(gov_ship["is_alumni_initiated"]))
+        self.assertTrue(bool(gov_ship["hod_assign_lab"]))
+
+        # 5. Alumnus advances live 5-stage shipment stepper to arrived_sit
+        sanjana_cookie = self._login("sanjana.alumni@uavtech.in")
+        st_stg, stg_res, _ = self._req(
+            "POST",
+            f"/api/alumni/component-contributions/{contrib_id}/stage",
+            {"shipment_stage": "arrived_sit", "shipment_note": "Signed at SIT Valachil Aeronautical Department office."},
+            cookie=sanjana_cookie,
+        )
+        self.assertEqual(st_stg, 200, f"Stage advance failed: {stg_res}")
+        self.assertEqual(stg_res["shipment_stage"], "arrived_sit")
+
+        # 6. Dr. Praveen Shenoy authenticates receipt, assigns directly to Srinivas Lakshya, inducts 2 serials, & awards Badge of Honour
+        hod_note = "Thank you for thoughtfully shipping these calibrated VectorNav IMUs to SIT; assigned to Lakshya avionics."
+        st_rcv, rcv_res, _ = self._req(
+            "POST",
+            f"/api/alumni/component-contributions/{contrib_id}/receive",
+            {
+                "hod_password": "avartan2026",
+                "target_club_slug": "lakshya",
+                "badge_title": "Laboratory Pioneer",
+                "hod_personal_note": hod_note,
+            },
+            cookie=hod_cookie,
+        )
+        self.assertEqual(st_rcv, 200, f"HOD voluntary receipt failed: {rcv_res}")
+        self.assertEqual(rcv_res["club_slug"], "lakshya")
+        self.assertTrue(rcv_res["asset_tag"].startswith("LAK-ALM-"))
+        self.assertTrue(rcv_res["hod_receipt_code"].startswith("HOD-AUTH-"))
+        self.assertTrue(rcv_res["badge_code"].startswith("AVT-HON-"))
+
+        # Verify inducted hardware appears in Lakshya vault with 2 serial units and respects donor anonymity for student lead
+        lak_lead_cookie = self._login("ananya.lakshya@sitmng.ac.in")
+        st_inv, inv_res, _ = self._req("GET", f"/api/inventory/by-tag/{rcv_res['asset_tag']}", cookie=lak_lead_cookie)
+        self.assertEqual(st_inv, 200, f"Lakshya vault lookup failed: {inv_res}")
+        self.assertEqual(inv_res["item"]["club_slug"], "lakshya")
+        self.assertEqual(len(inv_res["item"]["serial_units"]), 2)
+        self.assertIn("Anonymous SIT Alumnus", inv_res["item"]["donor_name"])
+        self.assertNotIn("Sanjana", inv_res["item"]["donor_name"])
+
+        # Verify leaderboard displays Badge of Honour + personalized HOD note
+        _, final_portal, _ = self._req("GET", "/api/alumni/portal")
+        self.assertTrue(
+            any(h.get("is_anonymous") and h.get("latest_hod_note") == hod_note for h in final_portal["honour_roll"]),
+            "Voluntary shipment anonymous patron Badge of Honour + HOD note missing from leaderboard",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

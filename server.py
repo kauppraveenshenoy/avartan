@@ -480,6 +480,10 @@ class AvartanHandler(BaseHTTPRequestHandler):
             self._send_json(201, api.create_component_request(conn, user, payload))
             return
 
+        if path == "/api/alumni/voluntary-shipments":
+            self._send_json(201, api.create_voluntary_alumni_shipment(conn, user, payload))
+            return
+
         m_comp_app = re.fullmatch(r"/api/alumni/component-requests/(\d+)/approval", path)
         if m_comp_app:
             self._send_json(200, api.review_component_request_approval(conn, user, int(m_comp_app.group(1)), payload))

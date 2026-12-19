@@ -1662,14 +1662,16 @@
       const statusFilters = [
         { key: "all", label: "All Statuses" },
         { key: "open", label: "Open Requests" },
+        { key: "voluntary", label: "Voluntary Alumni Gifts" },
         { key: "transit", label: "Pledged / In Transit" },
         { key: "received", label: "Received" },
       ];
       const filteredReqs = compReqs.filter((r) => {
-        const clubOk = state.compClubFilter === "all" || r.club_slug === state.compClubFilter;
+        const clubOk = state.compClubFilter === "all" || (!r.hod_assign_lab && r.club_slug === state.compClubFilter);
         const statusOk =
           state.compStatusFilter === "all" ||
           (state.compStatusFilter === "open" && r.status === "open") ||
+          (state.compStatusFilter === "voluntary" && Boolean(r.is_alumni_initiated)) ||
           (state.compStatusFilter === "transit" && (r.status === "pledged" || r.status === "partially_received")) ||
           (state.compStatusFilter === "received" && r.status === "received");
         return clubOk && statusOk;
@@ -1679,12 +1681,13 @@
         <div class="shipping-address-card animate-in">
           <div>
             <span class="charter-badge" style="margin-bottom:8px;">Direct In-Kind Component Contributions</span>
-            <h3 style="margin:0 0 8px;color:#fff;font-size:1.32rem;">Ship Project Components Directly to SIT Laboratories</h3>
+            <h3 style="margin:0 0 8px;color:#fff;font-size:1.32rem;">Ship Requested or Voluntary Hardware Directly to SIT Laboratories</h3>
             <p style="margin:0 0 12px;color:rgba(226,232,240,0.88);font-size:0.87rem;line-height:1.6;">
-              Student teams across <strong>SAOSC</strong>, <strong>Srinivas Lakshya Innovation Centre</strong>, and <strong>Aero Parallax</strong> publish verified hardware requirements with full technical specifications below. Alumni may order or ship components directly to the department address—with no financial transaction handled through the platform. Every received contribution is formally recognized on the <strong>Alumni Component Patrons Showcase</strong> and the <strong>Avartan Orbital Honour Wall</strong>.
+              Fulfill verified hardware requirements posted by <strong>SAOSC</strong>, <strong>Srinivas Lakshya Innovation Centre</strong>, and <strong>Aero Parallax</strong>—or proactively ship any sensor, actuator, toolkit, or test instrument of your choice directly to the department address with no financial transaction handled through the platform. Every received shipment is authenticated by Dr. Praveen Shenoy, inducted into laboratory inventory, and recognized with an official <strong>Badge of Honour</strong>.
             </p>
             <div class="toolbar-group">
-              <button type="button" class="btn btn-hero btn-sm" id="btn-copy-shipping-addr">Copy Delivery Address</button>
+              <button type="button" class="btn btn-hero btn-sm" id="btn-open-voluntary-shipment">+ Send Hardware of Your Choice</button>
+              <button type="button" class="btn btn-hero-ghost btn-sm" id="btn-copy-shipping-addr">Copy Delivery Address</button>
               ${
                 !user
                   ? `<button type="button" class="btn btn-hero-ghost btn-sm" id="btn-alumni-register-once">Register Once (Connect LinkedIn)</button>`
@@ -1716,15 +1719,18 @@
 
         <div class="section-header">
           <div>
-            <div class="section-kicker">VERIFIED STUDENT PROJECT REQUIREMENTS</div>
-            <h2 class="section-title">Active Laboratory Component Requests</h2>
-            <p class="section-desc">Inspect full electrical, mechanical, and interface specifications below and pledge direct shipment to Srinivas Institute of Technology.</p>
+            <div class="section-kicker">VERIFIED STUDENT REQUIREMENTS &amp; VOLUNTARY ALUMNI SHIPMENTS</div>
+            <h2 class="section-title">Laboratory Component Requests &amp; Voluntary Alumni Gifts</h2>
+            <p class="section-desc">Fulfill an active laboratory specification below or log a voluntary shipment of hardware of your own choice directly to Srinivas Institute of Technology.</p>
           </div>
-          ${
-            requestableClubs.length
-              ? `<button type="button" class="btn btn-primary btn-sm" id="btn-open-comp-request-head">+ Request Project Component</button>`
-              : ""
-          }
+          <div class="toolbar-group">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-open-voluntary-shipment-head">+ Send Hardware of Your Choice</button>
+            ${
+              requestableClubs.length
+                ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-open-comp-request-head">+ Request Project Component</button>`
+                : ""
+            }
+          </div>
         </div>
 
         <div class="toolbar" style="margin-bottom:18px;">
@@ -1750,6 +1756,7 @@
               ? filteredReqs
                   .map((r, idx) => {
                     const isJoint = Boolean(r.allow_joint_pledge);
+                    const isVoluntary = Boolean(r.is_alumni_initiated);
                     const pct = r.quantity_needed > 0 ? Math.min(100, Math.round((r.quantity_received / r.quantity_needed) * 100)) : 0;
                     const pledgedPct = isJoint
                       ? Number(r.joint_progress_pct || 0)
@@ -1758,13 +1765,13 @@
                       : 0;
                     const priorityCls = r.priority === "Essential" ? "badge-red" : r.priority === "High Priority" ? "badge-amber" : "badge-slate";
                     return `
-                  <div class="card card-hover reveal" style="--delay:${(idx % 6) * 55}ms;display:flex;flex-direction:column;justify-content:space-between;gap:12px;border-top:3px solid ${esc(r.accent_color || "var(--accent)")};">
+                  <div class="card card-hover reveal" style="--delay:${(idx % 6) * 55}ms;display:flex;flex-direction:column;justify-content:space-between;gap:12px;border-top:3px solid ${esc(isVoluntary ? "#059669" : r.accent_color || "var(--accent)")};">
                     <div>
                       <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
                         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
                           <span class="asset-tag-pill">${esc(r.request_code)}</span>
-                          <span class="badge badge-slate" style="color:${esc(r.accent_color)}">${esc(r.club_short_name)}</span>
-                          <span class="badge ${priorityCls}">${esc(r.priority)}</span>
+                          <span class="badge badge-slate" style="color:${esc(r.hod_assign_lab && r.status !== "received" ? "#0369a1" : r.accent_color)}">${esc(r.club_display_label || r.club_short_name)}</span>
+                          ${isVoluntary ? `<span class="badge badge-green">Voluntary Alumni Shipment</span>` : `<span class="badge ${priorityCls}">${esc(r.priority)}</span>`}
                           ${isJoint ? `<span class="badge badge-blue">Joint Alumni Consortium</span>` : ""}
                         </div>
                         ${r.approval_status === "pending_hod" ? UI.statusBadge("pending_hod") : UI.statusBadge(r.status)}
@@ -1772,13 +1779,14 @@
 
                       <h3 style="margin:2px 0 4px;font-size:1.08rem;">${esc(r.component_name)}</h3>
                       <div style="font-size:0.82rem;color:var(--accent-dark);font-weight:600;margin-bottom:4px;">
-                        Project: ${esc(r.project_name)}
+                        ${isVoluntary ? esc(r.project_name) : `Project: ${esc(r.project_name)}`}
                       </div>
                       <div class="chip-row" style="margin:6px 0;">
                         <span class="chip">${esc(r.category)}</span>
+                        ${isVoluntary && r.item_condition ? `<span class="chip">${esc(r.item_condition)}</span>` : ""}
                         ${r.manufacturer_model ? `<span class="chip mono">${esc(r.manufacturer_model)}</span>` : ""}
                         ${r.estimated_cost_inr ? `<span class="chip mono">Est. ${UI.formatINR(r.estimated_cost_inr)}</span>` : ""}
-                        ${r.needed_by ? `<span class="chip">Target: ${esc(r.needed_by)}</span>` : ""}
+                        ${r.needed_by ? `<span class="chip">${isVoluntary ? "ETA:" : "Target:"} ${esc(r.needed_by)}</span>` : ""}
                       </div>
 
                       <div class="comp-spec-box">
@@ -1821,7 +1829,7 @@
                       }
 
                       <div style="font-size:0.76rem;color:var(--ink-subtle);">
-                        Requested by <strong>${esc(r.requested_by_name)}</strong>${r.requested_by_usn ? ` (<span class="mono">${esc(r.requested_by_usn)}</span>)` : ""} · ${esc(r.club_location || "SIT Mangaluru")}
+                        ${isVoluntary ? "Voluntarily Contributed by" : "Requested by"} <strong>${esc(r.requested_by_name)}</strong>${r.requested_by_usn ? ` (<span class="mono">${esc(r.requested_by_usn)}</span>)` : ""} · ${esc(r.hod_assign_lab && r.status !== "received" ? "Department of Aeronautical Engineering (HOD Lab Assignment)" : r.club_location || "SIT Mangaluru")}
                       </div>
 
                       ${
@@ -1882,6 +1890,8 @@
                           : !isJoint && r.remaining_qty > 0
                           ? `<span style="font-size:0.78rem;color:var(--ink-subtle);">${r.remaining_qty} ${esc(r.unit)} remaining · Ship directly to SIT</span>
                              <button type="button" class="btn btn-primary btn-xs" data-pledge-comp="${r.id}">Pledge &amp; Ship Component</button>`
+                          : isVoluntary
+                          ? `<span style="font-size:0.78rem;color:#0369a1;font-weight:600;">Voluntary Alumni Shipment · Awaiting HOD Receipt &amp; Lab Induction</span>`
                           : `<span style="font-size:0.78rem;color:var(--amber);font-weight:600;">Fully Pledged · Awaiting Delivery at SIT</span>`
                       }
                     </div>
@@ -4058,7 +4068,8 @@
                     <div>
                       <span class="asset-tag-pill">${esc(sh.request_code)}</span>
                       <span class="badge badge-blue" style="margin-left:6px;">${esc(sh.status === "in_transit" ? "In Transit" : "Pledged")}</span>
-                      <strong style="display:block;margin-top:4px;">${esc(sh.component_name)} (×${sh.quantity_pledged} ${esc(sh.unit)}) — ${esc(sh.club_short_name)}</strong>
+                      ${sh.is_alumni_initiated ? `<span class="badge badge-green" style="margin-left:6px;">Voluntary Alumni Shipment</span>` : ""}
+                      <strong style="display:block;margin-top:4px;">${esc(sh.component_name)} (×${sh.quantity_pledged} ${esc(sh.unit)}) — ${esc(sh.hod_assign_lab ? "HOD Discretion (Assign Lab on Receipt)" : sh.club_short_name)}</strong>
                       <small style="color:var(--ink-muted)">Contributed by <strong>${esc(sh.alumni_name)}</strong>${sh.alumni_reg_no ? ` (<span class="mono">${esc(sh.alumni_reg_no)}</span>)` : ""} · ${esc(sh.alumni_org)} · ${esc(sh.dispatch_method)}${sh.courier_tracking ? ` · Ref: ${esc(sh.courier_tracking)}` : ""}</small>
                     </div>
                     <button type="button" class="btn btn-success btn-xs" data-confirm-comp-receipt="${sh.id}">Authenticate Receipt &amp; Induct to Inventory</button>
@@ -4793,6 +4804,23 @@
         render();
       });
     });
+
+    [document.getElementById("btn-open-voluntary-shipment"), document.getElementById("btn-open-voluntary-shipment-head")]
+      .filter(Boolean)
+      .forEach((btn) => {
+        btn.addEventListener("click", () => {
+          UI.openVoluntaryShipmentModal(
+            state.alumniPortalData && state.alumniPortalData.shipping_address,
+            user,
+            async () => {
+              state.alumniSubtab = "components";
+              state.compClubFilter = "all";
+              state.compStatusFilter = "all";
+              await loadAllAndRender();
+            }
+          );
+        });
+      });
 
     [document.getElementById("btn-open-comp-request"), document.getElementById("btn-open-comp-request-head")]
       .filter(Boolean)

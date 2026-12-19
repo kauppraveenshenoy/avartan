@@ -42,6 +42,7 @@
     reviewRdCollab: (id, payload) => request("POST", `/api/alumni/rd/${id}/review`, payload),
     conferHonor: (payload) => request("POST", "/api/alumni/honors", payload),
     createComponentRequest: (payload) => request("POST", "/api/alumni/component-requests", payload),
+    createVoluntaryShipment: (payload) => request("POST", "/api/alumni/voluntary-shipments", payload),
     reviewComponentRequest: (id, approval_status) => request("POST", `/api/alumni/component-requests/${id}/approval`, { approval_status }),
     pledgeComponent: (id, payload) => request("POST", `/api/alumni/component-requests/${id}/pledge`, payload),
     updateShipmentStage: (id, payload) => request("POST", `/api/alumni/component-contributions/${id}/stage`, payload),

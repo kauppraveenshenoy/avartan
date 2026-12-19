@@ -3353,6 +3353,175 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Voluntary Alumni Hardware Shipment Modal (Send Component of Your Choice)
+  // ---------------------------------------------------------------------------
+  function openVoluntaryShipmentModal(shippingAddress, user, onSuccess) {
+    const addr = shippingAddress || {};
+    const addrText = formatShippingAddressText(addr);
+    openModal({
+      title: "Send Laboratory Hardware of Your Choice (Direct In-Kind Shipment)",
+      wide: true,
+      bodyHtml: `
+        <div class="shipping-inline-box" style="margin-bottom:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+            <span class="mono" style="font-size:0.7rem;color:#7dd3fc;letter-spacing:0.08em;text-transform:uppercase;font-weight:700;">Official Department Shipping Address (SIT Valachil)</span>
+            <button type="button" class="btn btn-hero-ghost btn-xs" id="btn-copy-vol-addr">Copy Address</button>
+          </div>
+          <div style="font-size:0.84rem;line-height:1.55;">
+            <strong>${esc(addr.recipient || "Dr. Praveen Shenoy, Professor & Head of Department")}</strong><br/>
+            ${esc(addr.department || "Department of Aeronautical Engineering")}, ${esc(addr.institution || "Srinivas Institute of Technology")}<br/>
+            ${esc(addr.street || "Valachil, Merlapadavu")}, ${esc(addr.city_pin || "Mangaluru — 574143, Karnataka, India")}
+          </div>
+          <div class="mono" style="font-size:0.73rem;color:#fde68a;margin-top:8px;">
+            A tracking reference code (AVT-GIFT-XXX) will be generated immediately upon submission. Mention it on the parcel label for direct HOD receipt, inventory induction, and Badge of Honour issuance.
+          </div>
+        </div>
+
+        <div id="vol-ship-identity-slot" style="margin-bottom:14px;"></div>
+
+        <form id="voluntary-shipment-form" class="form-grid">
+          <div class="form-field full">
+            <label>Component, Sensor, Actuator, or Instrument Name *</label>
+            <input class="input" name="component_name" required placeholder="e.g., Pixhawk 6C Flight Controller, Rigol 100 MHz Oscilloscope, or Brushless Motor Kit" />
+          </div>
+          <div class="form-field">
+            <label>Hardware Category *</label>
+            <select class="select" name="category" required>
+              <option value="Sensor">Sensor</option>
+              <option value="Actuator">Actuator</option>
+              <option value="Avionics & Flight Controller">Avionics &amp; Flight Controller</option>
+              <option value="Telemetry & RF">Telemetry &amp; RF</option>
+              <option value="Propulsion & Test Instrumentation">Propulsion &amp; Test Instrumentation</option>
+              <option value="XR & Computing Hardware">XR &amp; Computing Hardware</option>
+              <option value="Structural & Airframe">Structural &amp; Airframe</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label>Preferred Receiving Laboratory *</label>
+            <select class="select" name="club_slug" required>
+              <option value="hod_discretion">HOD Discretion — Assign to Best-Fit Lab (Recommended)</option>
+              <option value="saosc">SAOSC — Open-Source Drones &amp; RC Planes (Lab 104)</option>
+              <option value="lakshya">Srinivas Lakshya Innovation Centre — Rockets &amp; CubeSats (Lab 202)</option>
+              <option value="parallax">Aero Parallax — AR / VR &amp; Digital Twins (Lab 305)</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label>Hardware Condition *</label>
+            <select class="select" name="item_condition" required>
+              <option value="Brand New">Brand New</option>
+              <option value="Industry Surplus — Tested Working">Industry Surplus — Tested Working</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label>Make &amp; Model Number</label>
+            <input class="input mono" name="manufacturer_model" placeholder="e.g., Holybro Pixhawk 6C / Saleae Logic Pro 16" />
+          </div>
+          <div class="form-field">
+            <label>Quantity *</label>
+            <input class="input" type="number" name="quantity_pledged" min="1" max="200" value="1" required />
+          </div>
+          <div class="form-field">
+            <label>Unit</label>
+            <input class="input" name="unit" value="units" placeholder="units / kits / pairs / instruments" />
+          </div>
+          <div class="form-field full">
+            <label>Technical Specifications &amp; Included Accessories *</label>
+            <textarea class="textarea" name="specifications" required placeholder="Mention voltage, interfaces, calibration state, cables, probes, or suggested student application..."></textarea>
+          </div>
+          <div class="form-field">
+            <label>Delivery / Dispatch Method *</label>
+            <select class="select" name="dispatch_method" required>
+              <option value="Direct Courier Shipment">Direct Courier Shipment (DTDC / BlueDart / India Post)</option>
+              <option value="Vendor Direct Delivery">Vendor Direct Delivery (Ordered directly to SIT)</option>
+              <option value="In-Person Campus Delivery">In-Person Delivery at SIT Campus</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label>Expected Delivery Date</label>
+            <input class="input" type="date" name="expected_delivery_date" value="${defaultDueDate(7)}" />
+          </div>
+          <div class="form-field">
+            <label>Courier AWB / Order Reference (Optional)</label>
+            <input class="input mono" name="courier_tracking" placeholder="e.g., BlueDart AWB #... (can add later too)" />
+          </div>
+          <div class="form-field">
+            <label>Datasheet / Product Reference URL (Optional)</label>
+            <input class="input" name="reference_url" placeholder="https://..." />
+          </div>
+          <div class="form-field full">
+            <label>Note for Dr. Praveen Shenoy &amp; Laboratory Team (Optional)</label>
+            <textarea class="textarea" name="notes" placeholder="Optional handling guidance, recommended student projects, or bench setup advice..."></textarea>
+          </div>
+          <div class="form-field full">
+            <label class="checkbox-card" style="background:var(--surface-alt);border-color:var(--border-strong);">
+              <input type="checkbox" name="is_anonymous" />
+              <span><strong>Prefer Anonymous Public Recognition:</strong> Display as <em>Anonymous SIT Alumnus (Batch Year)</em> on public donor walls, leaderboards, and laboratory inventory tags. Your verified Alumni ID remains visible only to Dr. Praveen Shenoy for official receipt records.</span>
+            </label>
+          </div>
+          <div class="form-field full">
+            <label class="checkbox-card">
+              <input type="checkbox" name="in_kind_confirmed" checked required />
+              <span><strong>Direct In-Kind Confirmation:</strong> I confirm this is a voluntary physical hardware shipment directly to the Department of Aeronautical Engineering, SIT Mangaluru, with no monetary transaction handled through Avartan.</span>
+            </label>
+          </div>
+          <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
+            <button type="button" class="btn btn-secondary" id="cancel-vol-ship">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="btn-submit-vol-ship">Log Voluntary Shipment &amp; Get Tracking Code</button>
+          </div>
+        </form>
+      `,
+      onMount(root) {
+        const resolver = mountIdentityResolver(root.querySelector("#vol-ship-identity-slot"), user, {
+          mode: "alumni",
+          stepLabel: "Step 1 — Map Your Alumni Profile (Avartan Code, SIT USN, or Email)",
+        });
+        root.querySelector("#cancel-vol-ship").addEventListener("click", closeModal);
+        const copyBtn = root.querySelector("#btn-copy-vol-addr");
+        if (copyBtn) {
+          copyBtn.addEventListener("click", async () => {
+            try {
+              await navigator.clipboard.writeText(addrText);
+              showToast("Department shipping address copied to clipboard.", "success");
+            } catch (_) {
+              window.prompt("Copy the Department of Aeronautical Engineering shipping address:", addrText);
+            }
+          });
+        }
+        root.querySelector("#voluntary-shipment-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          if (!(await resolver.ensureResolved())) return;
+          const fd = new FormData(e.target);
+          try {
+            const res = await global.AvartanAPI.createVoluntaryShipment({
+              alumni_identifier: resolver.getIdentifier(),
+              component_name: fd.get("component_name"),
+              category: fd.get("category"),
+              club_slug: fd.get("club_slug"),
+              item_condition: fd.get("item_condition"),
+              manufacturer_model: fd.get("manufacturer_model"),
+              quantity_pledged: Number(fd.get("quantity_pledged") || 1),
+              unit: fd.get("unit"),
+              specifications: fd.get("specifications"),
+              dispatch_method: fd.get("dispatch_method"),
+              expected_delivery_date: fd.get("expected_delivery_date"),
+              courier_tracking: fd.get("courier_tracking"),
+              reference_url: fd.get("reference_url"),
+              notes: fd.get("notes"),
+              is_anonymous: fd.get("is_anonymous") === "on",
+              in_kind_confirmed: fd.get("in_kind_confirmed") === "on",
+            });
+            showToast(res.message, "success");
+            closeModal();
+            if (onSuccess) onSuccess();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      },
+    });
+  }
+
+  // ---------------------------------------------------------------------------
   // Live Shipment Lifecycle Update Modal (Donor or HOD)
   // ---------------------------------------------------------------------------
   function openUpdateShipmentStageModal(contrib, reqContext, onSuccess) {
@@ -3428,6 +3597,8 @@
     const reqCode = (reqContext && reqContext.request_code) || contrib.request_code || "";
     const unit = (reqContext && reqContext.unit) || contrib.unit || "units";
     const isJoint = Boolean((reqContext && reqContext.allow_joint_pledge) || contrib.pledge_type === "joint_share");
+    const isVoluntary = Boolean((reqContext && reqContext.is_alumni_initiated) || contrib.is_alumni_initiated);
+    const isHodAssign = Boolean((reqContext && reqContext.hod_assign_lab) || contrib.hod_assign_lab);
     const pendingJointCount = isJoint && reqContext && reqContext.contributions
       ? reqContext.contributions.filter((c) => c.status !== "received").length
       : 1;
@@ -3440,12 +3611,13 @@
           <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
             <div>
               <strong>${esc(compName)}</strong> (${isJoint ? `Joint Alumni Consortium · ${pendingJointCount} co-sponsor(s)` : `×${contrib.quantity_pledged} ${esc(unit)}`})<br/>
-              <span style="font-size:0.82rem;">Target Laboratory: <strong>${esc(clubLabel)}</strong> · Donor: <strong>${esc(contrib.alumni_name)}</strong>${contrib.alumni_reg_no ? ` (<span class="mono">${esc(contrib.alumni_reg_no)}</span>)` : ""}${contrib.is_anonymous ? ` · <em>Publicly Anonymous</em>` : ""}</span>
+              <span style="font-size:0.82rem;">Target Laboratory: <strong>${esc(isHodAssign ? "HOD Discretion (Select Below)" : clubLabel)}</strong> · Donor: <strong>${esc(contrib.alumni_name)}</strong>${contrib.alumni_reg_no ? ` (<span class="mono">${esc(contrib.alumni_reg_no)}</span>)` : ""}${contrib.is_anonymous ? ` · <em>Publicly Anonymous</em>` : ""}</span>
             </div>
             <span class="asset-tag-pill">${esc(reqCode)}</span>
           </div>
           <div style="font-size:0.8rem;color:var(--ink-muted);margin-top:6px;">
             Organization: ${esc(contrib.alumni_org)} · Dispatch: ${esc(contrib.dispatch_method)}${contrib.courier_tracking ? ` · Ref: <span class="mono">${esc(contrib.courier_tracking)}</span>` : ""}
+            ${isVoluntary ? ` · <strong style="color:var(--accent-dark);">Voluntary Alumni Shipment</strong>` : ""}
           </div>
         </div>
 
@@ -3456,10 +3628,19 @@
                 Head of Department Authentication Required — Dr. Praveen Shenoy
               </div>
               <p style="margin:0 0 10px;font-size:0.8rem;color:rgba(226,232,240,0.88);line-height:1.5;">
-                Enter your HOD password to authenticate receipt, induct the equipment directly into <strong>${esc(clubLabel)} Serialized Inventory</strong>, and issue an official <strong>Badge of Honour</strong> with your personalized note on the Alumni Leaderboard.
+                Enter your HOD password to authenticate receipt, induct the equipment directly into the assigned laboratory's <strong>Serialized Inventory</strong>, and issue an official <strong>Badge of Honour</strong> with your personalized note on the Alumni Leaderboard.
               </p>
               <input class="input" type="password" name="hod_password" required autocomplete="current-password" placeholder="Enter HOD Authentication Password (Dr. Praveen Shenoy)" style="background:#ffffff;color:#0f172a;" />
             </div>
+          </div>
+
+          <div class="form-field full">
+            <label>Receiving Laboratory for Serialized Inventory Induction ${isHodAssign ? "(Alumnus Left Assignment to HOD Discretion) *" : "*"}</label>
+            <select class="select" name="target_club_slug" id="hod-rec-club-select" required>
+              <option value="saosc" ${slug === "saosc" ? "selected" : ""}>SAOSC — Open-Source Drones &amp; RC Planes (Lab 104)</option>
+              <option value="lakshya" ${slug === "lakshya" ? "selected" : ""}>Srinivas Lakshya Innovation Centre — Rockets &amp; CubeSats (Lab 202)</option>
+              <option value="parallax" ${slug === "parallax" ? "selected" : ""}>Aero Parallax — AR / VR &amp; Digital Twins (Lab 305)</option>
+            </select>
           </div>
 
           <div class="form-field">
@@ -3507,12 +3688,28 @@
       `,
       onMount(root) {
         root.querySelector("#cancel-hod-rec").addEventListener("click", closeModal);
+        const clubSel = root.querySelector("#hod-rec-club-select");
+        const tagInp = root.querySelector('input[name="asset_tag"]');
+        const binInp = root.querySelector('input[name="bin_location"]');
+        if (clubSel) {
+          const metaMap = {
+            saosc: { prefix: "SAOSC", loc: "Aero Innovation Hangar — Lab 104 — Alumni Contributed Stock" },
+            lakshya: { prefix: "LAK", loc: "Propulsion & Aero Innovation Wing — Lab 202 — Alumni Contributed Stock" },
+            parallax: { prefix: "PAR", loc: "Aero Digital & XR Studio — Lab 305 — Alumni Contributed Stock" },
+          };
+          clubSel.addEventListener("change", () => {
+            const m = metaMap[clubSel.value];
+            if (m && tagInp) tagInp.placeholder = `Auto-assign e.g. ${m.prefix}-ALM-001`;
+            if (m && binInp) binInp.value = m.loc;
+          });
+        }
         root.querySelector("#hod-receipt-auth-form").addEventListener("submit", async (e) => {
           e.preventDefault();
           const fd = new FormData(e.target);
           try {
             const res = await global.AvartanAPI.confirmComponentReceipt(contrib.id, {
               hod_password: fd.get("hod_password"),
+              target_club_slug: fd.get("target_club_slug"),
               badge_title: fd.get("badge_title"),
               hod_personal_note: fd.get("hod_personal_note"),
               asset_tag: fd.get("asset_tag"),
@@ -3810,6 +4007,7 @@
     openConferHonorModal,
     openComponentRequestModal,
     openComponentPledgeModal,
+    openVoluntaryShipmentModal,
     openUpdateShipmentStageModal,
     openConfirmComponentReceiptModal,
     openBadgeOfHonourModal,

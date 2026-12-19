@@ -1794,6 +1794,7 @@ def get_governance_dashboard(conn: sqlite3.Connection, user: dict[str, Any] | No
                 """
                 SELECT cc.*, cr.request_code, cr.component_name, cr.project_name, cr.club_slug, cr.unit,
                        cr.category, cr.manufacturer_model, cr.specifications,
+                       cr.is_alumni_initiated, cr.hod_assign_lab, cr.item_condition,
                        c.short_name AS club_short_name, c.location AS club_location
                 FROM component_contributions cc
                 JOIN component_requests cr ON cr.id = cc.request_id
@@ -2816,6 +2817,18 @@ def _list_component_requests(conn: sqlite3.Connection, user: dict[str, Any] | No
             c.pop("user_linkedin_url", None)
             _mask_contribution(c, user)
         rd["contributions"] = contribs
+        rd["is_alumni_initiated"] = bool(rd.get("is_alumni_initiated"))
+        rd["hod_assign_lab"] = bool(rd.get("hod_assign_lab"))
+        rd["item_condition"] = rd.get("item_condition") or "Brand New"
+        rd["club_display_label"] = (
+            "HOD Discretion · Best-Fit Lab"
+            if (rd["hod_assign_lab"] and rd["status"] != "received")
+            else rd["club_short_name"]
+        )
+        if rd["is_alumni_initiated"] and contribs and contribs[0].get("is_anonymous"):
+            if not contribs[0].get("privacy_note"):
+                rd["requested_by_name"] = contribs[0]["alumni_name"]
+                rd["requested_by_usn"] = ""
         rd["allow_joint_pledge"] = bool(rd.get("allow_joint_pledge"))
         rd["estimated_cost_inr"] = int(rd.get("estimated_cost_inr") or 0)
         rd["target_contributors"] = max(1, int(rd.get("target_contributors") or 1))
@@ -3255,6 +3268,170 @@ def pledge_component_contribution(conn: sqlite3.Connection, user: dict[str, Any]
     }
 
 
+def create_voluntary_alumni_shipment(
+    conn: sqlite3.Connection,
+    user: dict[str, Any] | None,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    """Allow alumni to proactively log and ship hardware of their own choice directly to SIT."""
+    if not payload.get("in_kind_confirmed"):
+        raise APIError(
+            400,
+            "Please confirm that this contribution is a direct in-kind physical hardware shipment with no monetary transaction involved.",
+        )
+
+    _require_fields(payload, ["component_name", "category", "specifications", "quantity_pledged", "dispatch_method"])
+
+    alum = _resolve_alumni_identity(conn, user, payload, org_field="alumni_org")
+
+    cat = str(payload["category"]).strip()
+    if cat not in VALID_COMPONENT_CATEGORIES:
+        raise APIError(400, f"Invalid category. Choose from: {', '.join(VALID_COMPONENT_CATEGORIES)}")
+
+    method = str(payload["dispatch_method"]).strip()
+    if method not in VALID_DISPATCH_METHODS:
+        raise APIError(400, f"Invalid dispatch_method. Choose from: {', '.join(VALID_DISPATCH_METHODS)}")
+
+    try:
+        qty = int(payload["quantity_pledged"])
+    except (TypeError, ValueError):
+        raise APIError(400, "Quantity must be a whole number.")
+    if qty < 1 or qty > 200:
+        raise APIError(400, "Quantity must be between 1 and 200.")
+
+    raw_club = str(payload.get("club_slug", "hod_discretion")).strip().lower()
+    if raw_club in ("", "hod_discretion", "department", "any"):
+        club_slug = "saosc"
+        hod_assign_lab = 1
+        default_proj = "Voluntary Alumni Laboratory Contribution (HOD Lab Assignment)"
+    elif raw_club in VALID_CLUBS:
+        club_slug = raw_club
+        hod_assign_lab = 0
+        club_row = conn.execute("SELECT short_name FROM clubs WHERE slug = ?", (club_slug,)).fetchone()
+        default_proj = f"Voluntary Alumni Contribution for {club_row['short_name'] if club_row else club_slug.upper()}"
+    else:
+        raise APIError(400, "Target laboratory must be saosc, lakshya, parallax, or hod_discretion.")
+
+    condition = str(payload.get("item_condition", "Brand New")).strip()
+    if condition not in ("Brand New", "Industry Surplus — Tested Working"):
+        condition = "Brand New"
+
+    ref_url = str(payload.get("reference_url", "")).strip()
+    if ref_url and not ref_url.startswith(("https://", "http://")):
+        ref_url = f"https://{ref_url}"
+
+    # Sequential reference code for voluntary alumni shipments: AVT-GIFT-001, AVT-GIFT-002, ...
+    seq = conn.execute("SELECT COUNT(*) AS cnt FROM component_requests WHERE is_alumni_initiated = 1").fetchone()["cnt"] + 1
+    while True:
+        req_code = f"AVT-GIFT-{seq:03d}"
+        if not conn.execute("SELECT 1 FROM component_requests WHERE request_code = ?", (req_code,)).fetchone():
+            break
+        seq += 1
+
+    is_anonymous = 1 if payload.get("is_anonymous") else 0
+    tracking = str(payload.get("courier_tracking", "")).strip()
+    eta = str(payload.get("expected_delivery_date", "")).strip()
+    notes = str(payload.get("notes", "")).strip()
+    unit = str(payload.get("unit", "units")).strip() or "units"
+    project_name = str(payload.get("project_name", "")).strip() or default_proj
+
+    contrib_status = "in_transit" if tracking else "pledged"
+    ship_stage = "in_transit" if tracking else "pledged"
+    ship_note = (
+        f"Voluntary shipment dispatched ({method}) with tracking reference {tracking}."
+        if tracking
+        else f"Voluntary alumni shipment logged ({method}); preparing dispatch to SIT Valachil."
+    )
+
+    ts_now = now_ts()
+    req_cur = conn.execute(
+        """
+        INSERT INTO component_requests (
+            request_code, club_slug, project_name, component_name, category, manufacturer_model,
+            specifications, reference_url, quantity_needed, quantity_pledged, quantity_received,
+            unit, priority, needed_by, allow_joint_pledge, estimated_cost_inr, target_contributors,
+            is_alumni_initiated, item_condition, hod_assign_lab,
+            requested_by_user_id, requested_by_name, requested_by_usn,
+            approval_status, status, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'Standard', ?, 0, 0, 1, 1, ?, ?, ?, ?, ?, 'published', 'pledged', ?)
+        """,
+        (
+            req_code,
+            club_slug,
+            project_name,
+            str(payload["component_name"]).strip(),
+            cat,
+            str(payload.get("manufacturer_model", "")).strip(),
+            str(payload["specifications"]).strip(),
+            ref_url,
+            qty,
+            qty,
+            unit,
+            eta,
+            condition,
+            hod_assign_lab,
+            alum["user_id"],
+            alum["name"],
+            alum.get("usn") or alum.get("alumni_reg_no") or "",
+            ts_now,
+        ),
+    )
+    req_id = req_cur.lastrowid
+
+    contrib_cur = conn.execute(
+        """
+        INSERT INTO component_contributions (
+            request_id, alumni_user_id, alumni_reg_no, alumni_name, alumni_email, alumni_batch, alumni_org,
+            alumni_linkedin, pledge_type, quantity_pledged, pledged_share_inr, is_anonymous,
+            dispatch_method, courier_tracking, expected_delivery_date, notes,
+            status, shipment_stage, shipment_updated_at, shipment_note, in_kind_confirmed, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'full_unit', ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+        """,
+        (
+            req_id,
+            alum["user_id"],
+            alum["alumni_reg_no"],
+            alum["name"],
+            alum["email"],
+            alum["batch_year"],
+            alum["org"],
+            alum["linkedin_url"],
+            qty,
+            is_anonymous,
+            method,
+            tracking,
+            eta,
+            notes,
+            contrib_status,
+            ship_stage,
+            ts_now,
+            ship_note,
+            ts_now,
+        ),
+    )
+    conn.commit()
+    display_ref = (
+        "Anonymous SIT Alumnus"
+        if is_anonymous
+        else (f"{alum['name']} ({alum['alumni_reg_no']})" if alum["alumni_reg_no"] else alum["name"])
+    )
+    return {
+        "id": contrib_cur.lastrowid,
+        "request_id": req_id,
+        "request_code": req_code,
+        "is_alumni_initiated": True,
+        "hod_assign_lab": bool(hod_assign_lab),
+        "item_condition": condition,
+        "shipment_stage": ship_stage,
+        "is_anonymous": bool(is_anonymous),
+        "alumni_name": "Anonymous SIT Alumnus" if is_anonymous else alum["name"],
+        "alumni_reg_no": "" if is_anonymous else alum["alumni_reg_no"],
+        "message": f"Voluntary hardware shipment {req_code} logged for {display_ref}. Please mark {req_code} on the parcel addressed to Dr. Praveen Shenoy, Department of Aeronautical Engineering, SIT Valachil.",
+    }
+
+
 def update_component_shipment_stage(
     conn: sqlite3.Connection,
     user: dict[str, Any] | None,
@@ -3341,6 +3518,7 @@ def confirm_component_receipt(conn: sqlite3.Connection, user: dict[str, Any] | N
         SELECT cc.*, cr.club_slug, cr.request_code, cr.quantity_needed, cr.quantity_received,
                cr.component_name, cr.project_name, cr.category, cr.manufacturer_model,
                cr.specifications, cr.reference_url, cr.unit, cr.allow_joint_pledge,
+               cr.is_alumni_initiated, cr.hod_assign_lab, cr.item_condition,
                c.short_name AS club_short_name, c.location AS club_location
         FROM component_contributions cc
         JOIN component_requests cr ON cr.id = cc.request_id
@@ -3353,6 +3531,26 @@ def confirm_component_receipt(conn: sqlite3.Connection, user: dict[str, Any] | N
         raise APIError(404, "Component contribution record not found.")
     if row["status"] == "received":
         raise APIError(400, "This component shipment has already been authenticated as received.")
+
+    # Allow Dr. Praveen Shenoy to confirm or reassign the receiving laboratory on physical receipt
+    slug = row["club_slug"]
+    club_short_name = row["club_short_name"]
+    club_location = row["club_location"]
+    requested_club = str(payload.get("target_club_slug", "")).strip().lower()
+    if requested_club:
+        if requested_club not in VALID_CLUBS:
+            raise APIError(400, "Receiving laboratory must be saosc, lakshya, or parallax.")
+        target_club_row = conn.execute("SELECT slug, short_name, location FROM clubs WHERE slug = ?", (requested_club,)).fetchone()
+        if target_club_row:
+            slug = target_club_row["slug"]
+            club_short_name = target_club_row["short_name"]
+            club_location = target_club_row["location"]
+            conn.execute(
+                "UPDATE component_requests SET club_slug = ?, hod_assign_lab = 0 WHERE id = ?",
+                (slug, row["request_id"]),
+            )
+    elif row["hod_assign_lab"]:
+        conn.execute("UPDATE component_requests SET hod_assign_lab = 0 WHERE id = ?", (row["request_id"],))
 
     # For Joint Consortium equipment, authenticate all pending co-sponsors together into one inducted asset
     is_joint = row["pledge_type"] == "joint_share" or bool(row["allow_joint_pledge"])
@@ -3373,7 +3571,6 @@ def confirm_component_receipt(conn: sqlite3.Connection, user: dict[str, Any] | N
     hod_auth_code = f"HOD-AUTH-{yr}-{auth_seq:03d}"
 
     # Determine unique Inventory Asset Tag for the target club vault
-    slug = row["club_slug"]
     club_prefix = {"saosc": "SAOSC", "lakshya": "LAK", "parallax": "PAR"}.get(slug, slug.upper())
     requested_tag = str(payload.get("asset_tag", "")).strip().upper()
     if requested_tag:
@@ -3392,7 +3589,7 @@ def confirm_component_receipt(conn: sqlite3.Connection, user: dict[str, Any] | N
                 break
             seq += 1
 
-    bin_location = str(payload.get("bin_location", "")).strip() or f"{row['club_location']} — Alumni Contributed Stock"
+    bin_location = str(payload.get("bin_location", "")).strip() or f"{club_location} — Alumni Contributed Stock"
     qty = int(row["quantity_needed"]) if is_joint else int(row["quantity_pledged"])
     default_img = (
         "/static/images/gallery-sensors-kit.jpg"
@@ -3496,7 +3693,7 @@ def confirm_component_receipt(conn: sqlite3.Connection, user: dict[str, Any] | N
 
     custom_personal_note = str(payload.get("hod_personal_note", "")).strip()
     ack = str(payload.get("recognition_message", "")).strip() or (
-        f"Authenticated as received by Dr. Praveen Shenoy ({hod_auth_code}) and inducted directly into {row['club_short_name']} Inventory as {asset_tag}."
+        f"Authenticated as received by Dr. Praveen Shenoy ({hod_auth_code}) and inducted directly into {club_short_name} Inventory as {asset_tag}."
     )
     badge_seq_base = conn.execute(
         "SELECT COUNT(*) AS cnt FROM component_contributions WHERE COALESCE(badge_code, '') != ''"
@@ -3507,7 +3704,7 @@ def confirm_component_receipt(conn: sqlite3.Connection, user: dict[str, Any] | N
         b_code = f"AVT-HON-{yr}-{badge_seq_base + offset:03d}"
         recipient_greeting = "Dear Alumnus," if tc["is_anonymous"] else f"{tc['alumni_name']},"
         p_note = custom_personal_note or (
-            f"{recipient_greeting} thank you for equipping {row['club_short_name']} with {row['component_name']}. Your contribution directly strengthens hands-on aeronautical engineering education at Srinivas Institute of Technology."
+            f"{recipient_greeting} thank you for equipping {club_short_name} with {row['component_name']}. Your contribution directly strengthens hands-on aeronautical engineering education at Srinivas Institute of Technology."
         )
         conn.execute(
             """
@@ -3550,7 +3747,8 @@ def confirm_component_receipt(conn: sqlite3.Connection, user: dict[str, Any] | N
         "badge_code": issued_badges[0]["badge_code"] if issued_badges else "",
         "issued_badges": issued_badges,
         "club_slug": slug,
-        "message": f"Receipt authenticated ({hod_auth_code}). {row['component_name']} inducted into {row['club_short_name']} Inventory as {asset_tag}, and '{badge_title}' Badge of Honour awarded with your personalized HOD note.",
+        "club_short_name": club_short_name,
+        "message": f"Receipt authenticated ({hod_auth_code}). {row['component_name']} inducted into {club_short_name} Inventory as {asset_tag}, and '{badge_title}' Badge of Honour awarded with your personalized HOD note.",
     }
 
 
