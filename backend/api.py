@@ -329,10 +329,10 @@ def register_alumni(conn: sqlite3.Connection, payload: dict[str, Any]) -> tuple[
 
 
 def lookup_alumni(conn: sqlite3.Connection, query: str | None) -> dict[str, Any]:
-    """Map an Avartan Alumni Registration ID, email, or SIT USN to a registered alumni profile."""
+    """Map an Avartan Alumni Code, SIT Enrollment Number (USN), or email to a registered profile."""
     q = (query or "").strip()
     if not q:
-        raise APIError(400, "Enter your Alumni Registration ID, Email, or SIT USN.")
+        raise APIError(400, "Enter your Enrollment Number (USN), Avartan Alumni Code, or Email.")
     q_low = q.lower()
     row = conn.execute(
         """
@@ -345,13 +345,13 @@ def lookup_alumni(conn: sqlite3.Connection, query: str | None) -> dict[str, Any]
             OR LOWER(email) = ?
             OR LOWER(COALESCE(usn, '')) = ?
           )
-        ORDER BY CASE global_role WHEN 'alumni' THEN 1 ELSE 2 END
+        ORDER BY CASE global_role WHEN 'alumni' THEN 1 WHEN 'student' THEN 2 ELSE 3 END
         LIMIT 1
         """,
         (q_low, q_low, q_low),
     ).fetchone()
     if not row:
-        raise APIError(404, f"No registered profile found for '{q}'. Register once to obtain your Avartan Alumni ID.")
+        raise APIError(404, f"No registered profile found for '{q}'. Register once to receive your permanent Avartan Alumni Code.")
 
     reg_no = row["alumni_reg_no"] or ""
     if not reg_no and row["global_role"] == "alumni":
@@ -371,8 +371,112 @@ def lookup_alumni(conn: sqlite3.Connection, query: str | None) -> dict[str, Any]
             "company_or_title": row["company_or_title"] or "",
             "linkedin_url": row["linkedin_url"] or "",
             "avatar_url": row["avatar_url"] or "",
+            "global_role": row["global_role"],
         },
     }
+
+
+def _resolve_alumni_identity(
+    conn: sqlite3.Connection,
+    user: dict[str, Any] | None,
+    payload: dict[str, Any],
+    org_field: str = "alumni_org",
+) -> dict[str, Any]:
+    """Resolve alumnus name/email/batch/org/LinkedIn from Alumni Code, USN, Email, or active session."""
+    matched_user = None
+    ident = str(payload.get("alumni_identifier", "")).strip().lower()
+    if ident:
+        matched_user = conn.execute(
+            """
+            SELECT * FROM users
+            WHERE is_active = 1
+              AND (LOWER(COALESCE(alumni_reg_no, '')) = ? OR LOWER(email) = ? OR LOWER(COALESCE(usn, '')) = ?)
+            LIMIT 1
+            """,
+            (ident, ident, ident),
+        ).fetchone()
+        if not matched_user:
+            raise APIError(404, f"No registered profile found for '{payload.get('alumni_identifier')}'. Please register once to receive your Avartan Alumni Code.")
+    elif user and not payload.get("alumni_email"):
+        matched_user = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
+    elif payload.get("alumni_email"):
+        matched_user = conn.execute(
+            "SELECT * FROM users WHERE LOWER(email) = ? AND is_active = 1",
+            (str(payload["alumni_email"]).strip().lower(),),
+        ).fetchone()
+
+    explicit_org = str(payload.get(org_field) or payload.get("alumni_org") or payload.get("organization") or payload.get("company") or "").strip()
+    if matched_user:
+        batch_val = payload.get("alumni_batch")
+        batch_int = int(batch_val) if batch_val not in (None, "") else matched_user["batch_year"]
+        return {
+            "user_id": matched_user["id"],
+            "alumni_reg_no": matched_user["alumni_reg_no"] or "",
+            "usn": matched_user["usn"] or "",
+            "name": matched_user["full_name"],
+            "email": matched_user["email"].lower(),
+            "batch_year": batch_int,
+            "org": explicit_org or matched_user["company_or_title"] or "SIT Aeronautical Engineering Alumnus",
+            "linkedin_url": matched_user["linkedin_url"] or str(payload.get("alumni_linkedin", "")).strip(),
+        }
+
+    req_list = ["alumni_name", "alumni_email"]
+    if org_field and not explicit_org:
+        req_list.append(org_field)
+    _require_fields(payload, req_list)
+    batch_val = payload.get("alumni_batch")
+    batch_int = int(batch_val) if batch_val not in (None, "") else None
+    return {
+        "user_id": user["id"] if user else None,
+        "alumni_reg_no": "",
+        "usn": "",
+        "name": str(payload["alumni_name"]).strip(),
+        "email": str(payload["alumni_email"]).strip().lower(),
+        "batch_year": batch_int,
+        "org": explicit_org or "SIT Aeronautical Engineering Alumnus",
+        "linkedin_url": str(payload.get("alumni_linkedin", "")).strip(),
+    }
+
+
+def _resolve_participant_identity(
+    conn: sqlite3.Connection,
+    user: dict[str, Any] | None,
+    payload: dict[str, Any],
+) -> tuple[str, str, str]:
+    """Resolve student or alumnus participant (name, enrollment_no/alumni_code, email) with zero re-entry."""
+    ident = str(payload.get("participant_identifier") or payload.get("student_identifier") or payload.get("alumni_identifier") or "").strip().lower()
+    matched = None
+    if ident:
+        matched = conn.execute(
+            """
+            SELECT * FROM users
+            WHERE is_active = 1
+              AND (LOWER(COALESCE(usn, '')) = ? OR LOWER(COALESCE(alumni_reg_no, '')) = ? OR LOWER(email) = ?)
+            LIMIT 1
+            """,
+            (ident, ident, ident),
+        ).fetchone()
+        if not matched:
+            raise APIError(404, f"No registered SIT profile found for '{ident.upper()}'. Enter your Enrollment Number (USN), Alumni Code, or Email.")
+    elif user and not payload.get("usn") and not payload.get("student_name"):
+        matched = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
+    elif payload.get("usn") and not payload.get("student_name"):
+        u_key = str(payload["usn"]).strip().lower()
+        matched = conn.execute(
+            "SELECT * FROM users WHERE is_active = 1 AND (LOWER(COALESCE(usn, '')) = ? OR LOWER(COALESCE(alumni_reg_no, '')) = ?)",
+            (u_key, u_key),
+        ).fetchone()
+
+    if matched:
+        code = (matched["usn"] or matched["alumni_reg_no"] or f"SIT-{matched['id']}").upper()
+        return matched["full_name"], code, matched["email"].lower()
+
+    student_name = str(payload.get("student_name") or (user["full_name"] if user else "")).strip()
+    usn = str(payload.get("usn") or (user.get("usn") or user.get("alumni_reg_no") if user else "")).strip().upper()
+    email = str(payload.get("email") or (user["email"] if user else "")).strip().lower()
+    if not student_name or not usn or not email:
+        raise APIError(400, "Enter your Enrollment Number (USN) or Alumni Code, or provide name, USN, and email.")
+    return student_name, usn, email
 
 
 # ---------------------------------------------------------------------------
@@ -1136,13 +1240,15 @@ def get_alumni_overview(conn: sqlite3.Connection, user: dict[str, Any] | None, c
 def submit_alumni_contribution(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
     _require_fields(
         payload,
-        ["club_slug", "alumni_name", "alumni_email", "alumni_org", "contribution_type", "title", "abstract", "delivery_mode", "proposed_date"],
+        ["club_slug", "contribution_type", "title", "abstract", "delivery_mode", "proposed_date"],
     )
     if not payload.get("non_monetary_confirmed"):
         raise APIError(
             400,
             "Please confirm that this contribution is strictly knowledge/workshop/mentorship-based (no monetary contribution).",
         )
+
+    alum = _resolve_alumni_identity(conn, user, payload, org_field="alumni_org")
 
     club_slug = str(payload["club_slug"]).strip().lower()
     if club_slug not in (*VALID_CLUBS, "all"):
@@ -1156,8 +1262,6 @@ def submit_alumni_contribution(conn: sqlite3.Connection, user: dict[str, Any] | 
     if mode not in VALID_DELIVERY_MODES:
         raise APIError(400, f"Invalid delivery_mode. Choose from: {', '.join(VALID_DELIVERY_MODES)}")
 
-    batch = payload.get("alumni_batch")
-    batch_int = int(batch) if batch not in (None, "") else (user.get("batch_year") if user else None)
     max_seats = int(payload.get("max_seats") or 40)
 
     cur = conn.execute(
@@ -1171,11 +1275,11 @@ def submit_alumni_contribution(conn: sqlite3.Connection, user: dict[str, Any] | 
         """,
         (
             club_slug,
-            user["id"] if user else None,
-            str(payload["alumni_name"]).strip(),
-            str(payload["alumni_email"]).strip().lower(),
-            batch_int,
-            str(payload["alumni_org"]).strip(),
+            alum["user_id"],
+            alum["name"],
+            alum["email"],
+            alum["batch_year"],
+            alum["org"],
             ctype,
             str(payload["title"]).strip(),
             str(payload["abstract"]).strip(),
@@ -1190,7 +1294,9 @@ def submit_alumni_contribution(conn: sqlite3.Connection, user: dict[str, Any] | 
     conn.commit()
     return {
         "id": cur.lastrowid,
-        "message": "Your workshop proposal has been submitted to the Head of Department for scheduling.",
+        "alumni_name": alum["name"],
+        "alumni_reg_no": alum["alumni_reg_no"],
+        "message": f"Workshop proposal mapped to {alum['name']} has been submitted to the Head of Department for scheduling.",
     }
 
 
@@ -1244,11 +1350,7 @@ def register_for_workshop(
     if not session:
         raise APIError(404, "Approved alumni session not found.")
 
-    student_name = str(payload.get("student_name") or (user["full_name"] if user else "")).strip()
-    usn = str(payload.get("usn") or (user.get("usn") if user else "")).strip().upper()
-    email = str(payload.get("email") or (user["email"] if user else "")).strip().lower()
-    if not student_name or not usn or not email:
-        raise APIError(400, "Student name, USN, and email are required to RSVP.")
+    student_name, usn, email = _resolve_participant_identity(conn, user, payload)
 
     current_count = conn.execute(
         "SELECT COUNT(*) AS cnt FROM workshop_registrations WHERE contribution_id = ?",
@@ -1267,9 +1369,13 @@ def register_for_workshop(
         )
         conn.commit()
     except sqlite3.IntegrityError:
-        raise APIError(409, f"USN {usn} is already registered for this session.")
+        raise APIError(409, f"{usn} is already registered for this session.")
 
-    return {"message": f"Seat confirmed for '{session['title']}' ({student_name} · {usn})."}
+    return {
+        "participant_name": student_name,
+        "usn": usn,
+        "message": f"Seat confirmed for '{session['title']}' ({student_name} · {usn}).",
+    }
 
 
 def create_expertise_need(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
@@ -1306,12 +1412,13 @@ def volunteer_for_need(conn: sqlite3.Connection, user: dict[str, Any] | None, ne
     if need["status"] != "open":
         raise APIError(400, "This expertise need has already been matched.")
 
-    _require_fields(payload, ["alumni_name", "alumni_email", "alumni_org", "proposed_date", "delivery_mode"])
+    _require_fields(payload, ["proposed_date", "delivery_mode"])
     if not payload.get("non_monetary_confirmed"):
         raise APIError(400, "Please confirm this is a non-monetary knowledge contribution.")
 
-    alumni_name = str(payload["alumni_name"]).strip()
-    batch = payload.get("alumni_batch")
+    alum = _resolve_alumni_identity(conn, user, payload, org_field="alumni_org")
+    alumni_name = alum["name"]
+    batch = alum["batch_year"]
     label = f"{alumni_name} (Batch {batch})" if batch else alumni_name
 
     # Mark need as matched AND create a linked pending alumni workshop/tech talk proposal
@@ -1330,11 +1437,11 @@ def volunteer_for_need(conn: sqlite3.Connection, user: dict[str, Any] | None, ne
         """,
         (
             need["club_slug"],
-            user["id"] if user else None,
+            alum["user_id"],
             alumni_name,
-            str(payload["alumni_email"]).strip().lower(),
-            int(batch) if batch not in (None, "") else None,
-            str(payload["alumni_org"]).strip(),
+            alum["email"],
+            batch,
+            alum["org"],
             need["contribution_type"] if need["contribution_type"] in VALID_CONTRIBUTION_TYPES else "Hands-On Workshop",
             need["title"],
             f"Volunteered for lab need: {need['description']}\n\nAlumni note: {str(payload.get('note', '')).strip()}",
@@ -1346,7 +1453,11 @@ def volunteer_for_need(conn: sqlite3.Connection, user: dict[str, Any] | None, ne
         ),
     )
     conn.commit()
-    return {"message": f"Thank you, {alumni_name}. Your commitment has been recorded and a session proposal has been submitted to the Head of Department for scheduling."}
+    return {
+        "alumni_name": alumni_name,
+        "alumni_reg_no": alum["alumni_reg_no"],
+        "message": f"Thank you, {alumni_name}. Your commitment has been mapped and submitted to the Head of Department for scheduling.",
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -3417,7 +3528,7 @@ def confirm_component_receipt(conn: sqlite3.Connection, user: dict[str, Any] | N
 
 
 def create_alumni_job(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
-    _require_fields(payload, ["alumni_name", "alumni_email", "company", "title", "role_type", "location_mode", "skills_required", "application_target", "deadline", "description"])
+    _require_fields(payload, ["title", "role_type", "location_mode", "skills_required", "deadline", "description"])
     role_type = str(payload["role_type"]).strip()
     if role_type not in ("Full-Time", "Internship", "Project Fellowship", "Direct Alumni Referral"):
         raise APIError(400, "Invalid role_type.")
@@ -3425,8 +3536,9 @@ def create_alumni_job(conn: sqlite3.Connection, user: dict[str, Any] | None, pay
     if target_club not in (*VALID_CLUBS, "all"):
         target_club = "all"
 
-    batch = payload.get("alumni_batch")
-    batch_int = int(batch) if batch not in (None, "") else (user.get("batch_year") if user else None)
+    alum = _resolve_alumni_identity(conn, user, payload, org_field="company")
+    company = str(payload.get("company") or alum["org"]).strip()
+    app_target = str(payload.get("application_target") or alum["email"]).strip()
 
     cur = conn.execute(
         """
@@ -3438,36 +3550,37 @@ def create_alumni_job(conn: sqlite3.Connection, user: dict[str, Any] | None, pay
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', 1, ?)
         """,
         (
-            user["id"] if user else None,
-            str(payload["alumni_name"]).strip(),
-            str(payload["alumni_email"]).strip().lower(),
-            batch_int,
-            str(payload["company"]).strip(),
+            alum["user_id"],
+            alum["name"],
+            alum["email"],
+            alum["batch_year"],
+            company,
             str(payload["title"]).strip(),
             role_type,
             str(payload["location_mode"]).strip(),
             target_club,
             str(payload.get("experience_level", "Final Year / Freshers")).strip() or "Final Year / Freshers",
             str(payload["skills_required"]).strip(),
-            str(payload["application_target"]).strip(),
+            app_target,
             str(payload["deadline"]).strip(),
             str(payload["description"]).strip(),
             now_ts(),
         ),
     )
     conn.commit()
-    return {"id": cur.lastrowid, "message": f"Career opening '{payload['title']}' at {payload['company']} has been published and recorded on your Avartan Honour Roll profile."}
+    return {
+        "id": cur.lastrowid,
+        "alumni_name": alum["name"],
+        "alumni_reg_no": alum["alumni_reg_no"],
+        "message": f"Career opening '{payload['title']}' at {company} has been published by {alum['name']} and recorded on the Avartan Honour Roll.",
+    }
 
 
 def apply_alumni_job(conn: sqlite3.Connection, user: dict[str, Any] | None, job_id: int, payload: dict[str, Any]) -> dict[str, Any]:
     job = conn.execute("SELECT * FROM alumni_job_openings WHERE id = ? AND status = 'open'", (job_id,)).fetchone()
     if not job:
         raise APIError(404, "Open career listing not found.")
-    student_name = str(payload.get("student_name") or (user["full_name"] if user else "")).strip()
-    usn = str(payload.get("usn") or (user.get("usn") if user else "")).strip().upper()
-    email = str(payload.get("email") or (user["email"] if user else "")).strip().lower()
-    if not student_name or not usn or not email:
-        raise APIError(400, "Student name, USN, and email are required.")
+    student_name, usn, email = _resolve_participant_identity(conn, user, payload)
 
     try:
         conn.execute(
@@ -3476,9 +3589,13 @@ def apply_alumni_job(conn: sqlite3.Connection, user: dict[str, Any] | None, job_
         )
         conn.commit()
     except sqlite3.IntegrityError:
-        raise APIError(409, f"USN {usn} has already submitted interest for this opening.")
+        raise APIError(409, f"{usn} has already submitted interest for this opening.")
 
-    return {"message": f"Interest submitted for '{job['title']}' with your Department-Verified Portfolio ({usn}) linked for {job['alumni_name']}."}
+    return {
+        "student_name": student_name,
+        "usn": usn,
+        "message": f"Interest submitted for '{job['title']}' with Department-Verified Portfolio ({usn}) linked for {job['alumni_name']}.",
+    }
 
 
 def update_alumni_job_status(conn: sqlite3.Connection, user: dict[str, Any] | None, job_id: int, payload: dict[str, Any]) -> dict[str, Any]:
@@ -3496,7 +3613,7 @@ def update_alumni_job_status(conn: sqlite3.Connection, user: dict[str, Any] | No
 
 
 def submit_rd_collaboration(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
-    _require_fields(payload, ["alumni_name", "alumni_email", "organization", "collab_type", "title", "technical_scope", "expected_outcome"])
+    _require_fields(payload, ["collab_type", "title", "technical_scope", "expected_outcome"])
     ctype = str(payload["collab_type"]).strip()
     valid_types = (
         "Joint R&D Prototype",
@@ -3512,8 +3629,8 @@ def submit_rd_collaboration(conn: sqlite3.Connection, user: dict[str, Any] | Non
     if target_lab not in (*VALID_CLUBS, "all"):
         target_lab = "all"
 
-    batch = payload.get("alumni_batch")
-    batch_int = int(batch) if batch not in (None, "") else (user.get("batch_year") if user else None)
+    alum = _resolve_alumni_identity(conn, user, payload, org_field="organization")
+    organization = str(payload.get("organization") or alum["org"]).strip()
 
     cur = conn.execute(
         """
@@ -3525,11 +3642,11 @@ def submit_rd_collaboration(conn: sqlite3.Connection, user: dict[str, Any] | Non
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_review', ?)
         """,
         (
-            user["id"] if user else None,
-            str(payload["alumni_name"]).strip(),
-            str(payload["alumni_email"]).strip().lower(),
-            batch_int,
-            str(payload["organization"]).strip(),
+            alum["user_id"],
+            alum["name"],
+            alum["email"],
+            alum["batch_year"],
+            organization,
             ctype,
             target_lab,
             str(payload["title"]).strip(),
@@ -3540,7 +3657,12 @@ def submit_rd_collaboration(conn: sqlite3.Connection, user: dict[str, Any] | Non
         ),
     )
     conn.commit()
-    return {"id": cur.lastrowid, "message": "R&D collaboration proposal sent directly to Dr. Praveen Shenoy (HOD & Faculty In-Charge)."}
+    return {
+        "id": cur.lastrowid,
+        "alumni_name": alum["name"],
+        "alumni_reg_no": alum["alumni_reg_no"],
+        "message": f"R&D collaboration proposal by {alum['name']} sent directly to Dr. Praveen Shenoy (Head of Department).",
+    }
 
 
 def review_rd_collaboration(conn: sqlite3.Connection, user: dict[str, Any] | None, rd_id: int, payload: dict[str, Any]) -> dict[str, Any]:

@@ -966,6 +966,112 @@ class AvartanPlatformTest(unittest.TestCase):
         self.assertEqual(anon_honour["primary_badge"], "Joint Consortium Patron")
         self.assertEqual(anon_honour["latest_hod_note"], personal_note)
 
+    def test_15_zero_retype_alumni_and_enrollment_code_everywhere(self) -> None:
+        # 1. Login directly via SIT Enrollment Number (USN) AND via Avartan Alumni Code
+        st_usn, u_res, _ = self._req("POST", "/api/auth/login", {"identifier": "4SN17AE033", "password": "avartan2026"})
+        self.assertEqual(st_usn, 200, f"USN alumni login failed: {u_res}")
+        self.assertEqual(u_res["user"]["full_name"], "Sanjana Pai")
+
+        st_code, c_res, _ = self._req("POST", "/api/auth/login", {"identifier": "AVT-ALM-2021-002", "password": "avartan2026"})
+        self.assertEqual(st_code, 200, f"Alumni code login failed: {c_res}")
+        self.assertEqual(c_res["user"]["usn"], "4SN17AE033")
+
+        # 2. Post Career/Internship Opening using ONLY Alumni Code (zero personal details!)
+        st_job, job_res, _ = self._req(
+            "POST",
+            "/api/alumni/jobs",
+            {
+                "alumni_identifier": "AVT-ALM-2021-002",
+                "title": "Autopilot HIL Simulation Intern",
+                "role_type": "Internship",
+                "location_mode": "Bengaluru · Hybrid",
+                "skills_required": "ArduPilot, MATLAB, Python",
+                "deadline": "2027-04-01",
+                "description": "Six-month avionics HIL verification internship for SIT Aero students.",
+            },
+        )
+        self.assertEqual(st_job, 201, f"Zero-retype job posting failed: {job_res}")
+        self.assertEqual(job_res["alumni_name"], "Sanjana Pai")
+        job_id = job_res["id"]
+
+        # 3. Student applies to Internship using ONLY Enrollment Number (USN)
+        st_app, app_res, _ = self._req(
+            "POST",
+            f"/api/alumni/jobs/{job_id}/interest",
+            {"participant_identifier": "4SN23AE014", "note": "Led Garuda-X5 flight test bench at SAOSC."},
+        )
+        self.assertEqual(st_app, 201, f"Zero-retype job apply failed: {app_res}")
+        self.assertEqual(app_res["student_name"], "Karthik Nayak")
+        self.assertEqual(app_res["usn"], "4SN23AE014")
+
+        # 4. Propose Workshop using ONLY SIT Enrollment Number (4SN15AE011 -> Deepak M. K.)
+        st_ws, ws_res, _ = self._req(
+            "POST",
+            "/api/alumni/contributions",
+            {
+                "alumni_identifier": "4SN15AE011",
+                "club_slug": "lakshya",
+                "contribution_type": "Hands-On Workshop",
+                "title": "Static-Fire DAQ Signal Conditioning Workshop",
+                "abstract": "Practical noise filtering and load-cell calibration workshop.",
+                "delivery_mode": "On-Campus at SIT",
+                "proposed_date": "2027-03-10",
+                "non_monetary_confirmed": True,
+            },
+        )
+        self.assertEqual(st_ws, 201, f"Zero-retype workshop proposal failed: {ws_res}")
+        self.assertEqual(ws_res["alumni_name"], "Deepak M. K.")
+
+        # 5. Volunteer on open Lab Expertise Need using ONLY Alumni Code (AVT-ALM-2022-003 -> Varun Acharya)
+        _, ov, _ = self._req("GET", "/api/alumni/overview")
+        open_need = next(n for n in ov["expertise_needs"] if n["status"] == "open")
+        st_vol, vol_res, _ = self._req(
+            "POST",
+            f"/api/alumni/needs/{open_need['id']}/volunteer",
+            {
+                "alumni_identifier": "AVT-ALM-2022-003",
+                "delivery_mode": "Live Online",
+                "proposed_date": "2027-03-14",
+                "non_monetary_confirmed": True,
+            },
+        )
+        self.assertEqual(st_vol, 201, f"Zero-retype need volunteer failed: {vol_res}")
+        self.assertEqual(vol_res["alumni_name"], "Varun Acharya")
+
+        # 6. Register Workshop Interest / Seat using ONLY Enrollment Number (USN) AND using Alumni Code
+        approved_ws = ov["upcoming_sessions"][0]
+        st_r1, r1, _ = self._req(
+            "POST",
+            f"/api/alumni/contributions/{approved_ws['id']}/register",
+            {"participant_identifier": "4SN24AE029"},
+        )
+        self.assertEqual(st_r1, 201, f"Zero-retype student workshop RSVP failed: {r1}")
+        self.assertEqual(r1["participant_name"], "Rohan Kulal")
+
+        st_r2, r2, _ = self._req(
+            "POST",
+            f"/api/alumni/contributions/{approved_ws['id']}/register",
+            {"participant_identifier": "AVT-ALM-2021-002"},
+        )
+        self.assertEqual(st_r2, 201, f"Zero-retype alumni workshop RSVP failed: {r2}")
+        self.assertEqual(r2["participant_name"], "Sanjana Pai")
+
+        # 7. Propose R&D Collaboration using ONLY Alumni Code (AVT-ALM-2019-001 -> Deepak M. K.)
+        st_rd, rd_res, _ = self._req(
+            "POST",
+            "/api/alumni/rd",
+            {
+                "alumni_identifier": "AVT-ALM-2019-001",
+                "collab_type": "Joint R&D Prototype",
+                "target_lab": "lakshya",
+                "title": "Hybrid Nozzle Erosion Optical Telemetry Study",
+                "technical_scope": "Collaborative optical measurement study during Lab 202 static firings.",
+                "expected_outcome": "Joint undergraduate research publication with SIT.",
+            },
+        )
+        self.assertEqual(st_rd, 201, f"Zero-retype R&D proposal failed: {rd_res}")
+        self.assertEqual(rd_res["alumni_name"], "Deepak M. K.")
+
 
 if __name__ == "__main__":
     unittest.main()

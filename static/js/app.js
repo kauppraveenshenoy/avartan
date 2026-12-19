@@ -2417,7 +2417,25 @@
 
         <div class="grid-apply">
           <div class="card">
-            <h3 style="margin:0 0 14px;">Student Application Form</h3>
+            <h3 style="margin:0 0 10px;">Student Application Form</h3>
+            ${
+              !(user && user.global_role === "student")
+                ? `<div class="alumni-lookup-box" style="margin-bottom:14px;">
+                    <div style="font-size:0.8rem;font-weight:700;color:var(--ink);margin-bottom:6px;">Quick Auto-Fill via SIT Enrollment Number (USN)</div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                      <input class="input mono" id="apply-usn-lookup" style="flex:1;min-width:190px;" placeholder="Enter Enrollment No. (e.g., 4SN24AE018)" />
+                      <button type="button" class="btn btn-primary btn-sm" id="btn-apply-usn-lookup">Auto-Fill Profile</button>
+                    </div>
+                  </div>`
+                : `<div class="mapped-alumni-card" style="margin-bottom:14px;">
+                    <div>
+                      <strong style="font-size:0.94rem;">${esc(user.full_name)}</strong>
+                      ${user.usn ? `<span class="asset-tag-pill" style="margin-left:6px;">${esc(user.usn)}</span>` : ""}
+                      <div class="mono" style="font-size:0.72rem;color:var(--ink-subtle);">${esc(user.email)}</div>
+                    </div>
+                    <span class="badge badge-green">Mapped from Account</span>
+                  </div>`
+            }
             <form id="club-application-form" class="form-grid">
               <div class="form-field">
                 <label>Target Club *</label>
@@ -3117,11 +3135,11 @@
 
           <div class="vault-login-form-pane">
             <h3 style="margin:0 0 4px;font-size:1.2rem;">Sign In to Unlock ${esc(club.short_name)} Vault</h3>
-            <p style="margin:0 0 16px;font-size:0.84rem;color:var(--ink-muted);">Enter your SIT College Email or Student USN and password.</p>
+            <p style="margin:0 0 16px;font-size:0.84rem;color:var(--ink-muted);">Enter your SIT Enrollment Number (USN), Alumni Code, or Email and password.</p>
             <form id="vault-login-form" class="form-grid">
               <div class="form-field full">
-                <label>College Email or Student USN *</label>
-                <input class="input" name="identifier" required placeholder="${club.slug === "saosc" ? "karthik.saosc@sitmng.ac.in or 4SN23AE014" : "ananya.lakshya@sitmng.ac.in or 4SN23AE007"}" />
+                <label>Enrollment Number (USN), Alumni Code, or Email *</label>
+                <input class="input mono" name="identifier" required placeholder="${club.slug === "saosc" ? "4SN23AE014, AVT-ALM-2021-002, or email" : "4SN23AE008, AVT-ALM-2019-001, or email"}" />
               </div>
               <div class="form-field full">
                 <label>Password *</label>
@@ -3136,7 +3154,7 @@
               authorizedDemos.length
                 ? `<details class="minimal-trial-details">
                     <summary>
-                      <span>Faculty &amp; Student Preview Accounts for ${esc(club.short_name)} (password: <code class="mono">avartan2026</code>)</span>
+                      <span>Authorized Preview Accounts (Enrollment No. / Alumni Code · pw: <code class="mono">avartan2026</code>)</span>
                       <span class="mono">+</span>
                     </summary>
                     <div class="minimal-trial-list">
@@ -3145,7 +3163,7 @@
                         .map(
                           (acc) => `
                         <button type="button" class="minimal-trial-row" data-vault-demo="${esc(acc.email)}">
-                          <div><strong>${esc(acc.full_name)}</strong><small>${esc(acc.company_or_title)}</small></div>
+                          <div><strong>${esc(acc.full_name)}</strong><small>${acc.usn ? `<span class="mono">${esc(acc.usn)}</span> · ` : ""}${esc(acc.company_or_title)}</small></div>
                           ${UI.roleBadge(acc.global_role)}
                         </button>`
                         )
@@ -4591,7 +4609,39 @@
     const postMilestoneBtn = document.getElementById("btn-publish-milestone");
     if (postMilestoneBtn) postMilestoneBtn.addEventListener("click", () => UI.openPostProgressModal(state.context, () => loadAllAndRender()));
 
+    const applyLookupBtn = document.getElementById("btn-apply-usn-lookup");
+    const applyLookupInput = document.getElementById("apply-usn-lookup");
     const appForm = document.getElementById("club-application-form");
+    if (applyLookupBtn && applyLookupInput && appForm) {
+      const runApplyLookup = async () => {
+        const q = applyLookupInput.value.trim();
+        if (!q) {
+          UI.showToast("Enter your SIT Enrollment Number (USN).", "error");
+          return;
+        }
+        try {
+          const res = await API.lookupAlumni(q);
+          const p = res.profile;
+          const setField = (n, v) => {
+            const el = appForm.querySelector(`[name="${n}"]`);
+            if (el && v) el.value = v;
+          };
+          setField("applicant_name", p.full_name);
+          setField("usn", p.usn || p.alumni_reg_no);
+          setField("email", p.email);
+          UI.showToast(`Profile auto-filled for ${p.full_name}.`, "success");
+        } catch (err) {
+          UI.showToast(err.message, "error");
+        }
+      };
+      applyLookupBtn.addEventListener("click", runApplyLookup);
+      applyLookupInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          runApplyLookup();
+        }
+      });
+    }
     if (appForm) {
       appForm.addEventListener("submit", async (e) => {
         e.preventDefault();
