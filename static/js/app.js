@@ -63,12 +63,16 @@
     alumniSubtab: "components", // 'components' | 'honours' | 'jobs' | 'rd' | 'workshops'
     compClubFilter: "all",
     compStatusFilter: "all",
+    idtStageFilter: "all",
+    idtClubFilter: "all",
+    idtSearch: "",
     jobFilter: "All",
     noDuesQuery: "",
     bootstrap: null,
     hubData: null,
     hubContributors: null,
     alumniPortalData: null,
+    idtData: null,
     clubData: null,
     govData: null,
     noDuesData: null,
@@ -196,6 +200,12 @@
       } catch (err) {
         UI.showToast(err.message, "error");
       }
+    } else if (state.context === "hub" && newTab === "idt") {
+      try {
+        state.idtData = await API.idtProjects();
+      } catch (err) {
+        UI.showToast(err.message, "error");
+      }
     }
     render();
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -228,6 +238,8 @@
           state.hubContributors = (await API.contributors()).contributors || [];
         } else if (state.tab === "alumni") {
           state.alumniPortalData = await API.alumniPortal();
+        } else if (state.tab === "idt") {
+          state.idtData = await API.idtProjects();
         }
       } else {
         state.clubData = await API.clubDetail(state.context);
@@ -576,6 +588,7 @@
       navItems = [
         { id: "overview", label: "Department Hub" },
         { id: "alumni", label: "Alumni Portal" },
+        { id: "idt", label: "IDT Showcase" },
         { id: "contributors", label: "Talent" },
         { id: "apply", label: "Apply" },
       ];
@@ -1075,6 +1088,13 @@
         }
 
         ${renderMissionTimelineSection()}
+
+        ${renderIdtGlimpseBand(
+          state.hubData.idt_preview || [],
+          state.hubData.idt_summary || {},
+          state.hubData.idt_portal_url || "https://sitmng.ac.in/idt/",
+          "Student Innovation & Design Thinking (SITMNG SIDE)"
+        )}
 
         <div class="section-header">
           <div>
@@ -1738,6 +1758,334 @@
         </div>
 
         ${pillarHtml}
+
+        ${renderIdtGlimpseBand(
+          data.idt_glimpse || [],
+          data.idt_summary || {},
+          data.idt_portal_url || "https://sitmng.ac.in/idt/",
+          "Student IDT Glimpse — What SIT Aeronautical Students Are Discovering"
+        )}
+      </div>
+    `;
+  }
+
+  function renderIdtGlimpseBand(projects, summary, portalUrl, heading) {
+    const list = projects || [];
+    const s = summary || {};
+    return `
+      <div class="idt-glimpse-band reveal">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:16px;">
+          <div>
+            <div class="section-kicker" style="color:#0f766e;">SRINIVAS INNOVATION HUB · SIDE FRAMEWORK (NAAC 'A' · IIC 4-STAR)</div>
+            <h2 style="margin:2px 0 6px;font-size:1.35rem;color:var(--ink);">${esc(heading)}</h2>
+            <p style="margin:0;font-size:0.86rem;color:var(--ink-muted);max-width:740px;">
+              Through SIT's <strong>Innovation &amp; Design Thinking (IDT / SIDE)</strong> program (<em>Discover Before You Design</em>), Aeronautical Engineering students investigate real-world regional problems, interview field stakeholders, map UN SDGs, and progress toward working prototypes, patents, and ventures. Since <span class="mono">sitmng.ac.in/idt/</span> is login-gated for campus coursework, Avartan gives alumni and recruiters direct visibility into verified student work.
+            </p>
+          </div>
+          <div class="toolbar-group">
+            <button type="button" class="btn btn-primary btn-sm" data-tab="idt">Explore Full IDT Showcase &rarr;</button>
+            <a href="${esc(portalUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">Open SITMNG IDT Portal &nearr;</a>
+          </div>
+        </div>
+
+        <div class="chip-row" style="margin:0 0 16px;">
+          <span class="chip"><strong>${s.published_projects || list.length}</strong> Verified AE Projects</span>
+          <span class="chip"><strong>${s.total_stakeholders || 0}</strong> Field Stakeholders Interviewed</span>
+          <span class="chip"><strong>${s.unique_sdgs || 0}</strong> UN SDGs Addressed</span>
+          <span class="chip"><strong>${s.alumni_notes_count || 0}</strong> Alumni Mentorship Notes</span>
+        </div>
+
+        <div class="grid-3">
+          ${list
+            .map(
+              (p) => `
+            <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;gap:10px;border-top:3px solid ${esc(p.accent_color || "#0d9488")};">
+              <div>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+                  <span class="asset-tag-pill">${esc(p.discovery_code)}</span>
+                  <span class="badge badge-blue">${esc(p.side_stage)}</span>
+                </div>
+                <strong style="display:block;font-size:0.95rem;line-height:1.35;margin-bottom:4px;">${esc(p.title)}</strong>
+                <div style="font-size:0.77rem;color:var(--ink-subtle);margin-bottom:6px;">
+                  ${esc(p.student_name)}${p.student_usn ? ` (<span class="mono">${esc(p.student_usn)}</span>)` : ""} · ${esc(p.stakeholders_interviewed)} stakeholders
+                </div>
+                <p style="margin:0;font-size:0.81rem;color:var(--ink-muted);line-height:1.48;">
+                  ${esc((p.problem_statement || "").slice(0, 145))}${(p.problem_statement || "").length > 145 ? "…" : ""}
+                </p>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid var(--border);padding-top:9px;">
+                <span class="badge badge-slate" style="color:${esc(p.accent_color || "#0d9488")}">${esc(p.club_short_name)}</span>
+                <button type="button" class="btn btn-secondary btn-xs" data-tab="idt">Inspect &amp; Mentor &rarr;</button>
+              </div>
+            </div>`
+            )
+            .join("")}
+        </div>
+      </div>
+    `;
+  }
+
+  // ---------------------------------------------------------------------------
+  // SITMNG SIDE / INNOVATION & DESIGN THINKING (IDT) SHOWCASE VIEW
+  // ---------------------------------------------------------------------------
+  function renderIdtShowcaseView() {
+    const data = state.idtData;
+    if (!data) {
+      return `<div class="container page-body"><div class="card empty-state">Loading Aeronautical IDT &amp; SIDE Showcase…</div></div>`;
+    }
+    const meta = data.portal_meta || {};
+    const summary = data.summary || {};
+    const allProjects = data.projects || [];
+    const isHod = Boolean(data.can_verify);
+    const canSubmit = Boolean(data.can_submit);
+
+    const q = state.idtSearch.trim().toLowerCase();
+    const filtered = allProjects.filter((p) => {
+      const stageOk = state.idtStageFilter === "all" || p.side_stage === state.idtStageFilter;
+      const clubOk = state.idtClubFilter === "all" || p.linked_club === state.idtClubFilter;
+      const qOk =
+        !q ||
+        p.title.toLowerCase().includes(q) ||
+        p.problem_statement.toLowerCase().includes(q) ||
+        p.student_name.toLowerCase().includes(q) ||
+        (p.student_usn || "").toLowerCase().includes(q) ||
+        (p.discovery_code || "").toLowerCase().includes(q) ||
+        (p.field_site || "").toLowerCase().includes(q) ||
+        (p.sdg_tags || "").toLowerCase().includes(q);
+      return stageOk && clubOk && qOk;
+    });
+
+    const stageMeta = [
+      { key: "Step 1 · Problem Discovery", label: "Step 1 · Sem 1", title: "Real-World Problem Discovery", desc: "Field observation, stakeholder interviews & UN SDG mapping" },
+      { key: "Step 2 · Working Prototype", label: "Step 2 · Sem 2", title: "Working Prototype", desc: "Cross-disciplinary lab build & validation testing" },
+      { key: "Step 3 · IP & Research", label: "Step 3 · IP & Research", title: "Patent & Journal", desc: "Yukti Innovation Repository, provisional patents & papers" },
+      { key: "Step 4 · Venture Track", label: "Step 4 · Founder Track", title: "Student Startup & Venture", desc: "SIT Yukti Cell & Srinivas Incubation translation" },
+    ];
+
+    const clubFilters = [
+      { key: "all", label: "All Tracks" },
+      { key: "saosc", label: "SAOSC" },
+      { key: "lakshya", label: "Srinivas Lakshya" },
+      { key: "parallax", label: "Aero Parallax" },
+      { key: "department", label: "Core Aeronautical" },
+    ];
+
+    return `
+      <section class="hero hero-compact">
+        <img class="hero-bg-img" src="/static/images/gallery-workshop-flight.jpg" alt="" />
+        ${heroOrbitSVG()}
+        <div class="container hero-inner animate-in">
+          <div class="hero-copy">
+            <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>Srinivas Innovation Hub · SIDE Framework · AE Branch</div>
+            <h1>Innovation &amp; <span class="hero-accent-word">Design Thinking</span> Showcase</h1>
+            <p>
+              <strong>Discover Before You Design.</strong> Public visibility window into Aeronautical Engineering student field discoveries, stakeholder validations, working prototypes, and venture tracks aligned with the official <strong>SITMNG IDT Portal</strong>.
+            </p>
+            <div class="hero-actions">
+              <a href="${esc(meta.url || "https://sitmng.ac.in/idt/")}" target="_blank" rel="noopener noreferrer" class="btn btn-hero">Open SITMNG IDT Portal &nearr;</a>
+              ${canSubmit ? `<button type="button" class="btn btn-hero-ghost" id="btn-submit-idt">+ Submit AE IDT Project</button>` : ""}
+              <button type="button" class="btn btn-hero-ghost" data-tab="alumni">Back to Alumni Portal</button>
+            </div>
+          </div>
+          <div class="hero-meta-panel">
+            <div class="hero-meta-title">SITMNG SIDE · AE SNAPSHOT</div>
+            <div class="hero-meta-row"><span>Published AE Projects</span><strong>${summary.published_projects || 0} Verified</strong></div>
+            <div class="hero-meta-row"><span>Stakeholders Interviewed</span><strong>${summary.total_stakeholders || 0} Field</strong></div>
+            <div class="hero-meta-row"><span>UN SDGs Mapped</span><strong>${summary.unique_sdgs || 0} Goals</strong></div>
+            <div class="hero-meta-row"><span>Alumni Mentor Notes</span><strong>${summary.alumni_notes_count || 0} Posted</strong></div>
+          </div>
+        </div>
+      </section>
+
+      <div class="container page-body page-transition">
+        <div class="idt-bridge-card animate-in">
+          <div>
+            <span class="charter-badge" style="margin-bottom:8px;">Official SITMNG SIDE Portal Bridge</span>
+            <h3 style="margin:0 0 8px;color:#fff;font-size:1.3rem;">Bridging Login-Gated Campus IDT to Alumni &amp; Recruiter Visibility</h3>
+            <p style="margin:0 0 12px;color:rgba(226,232,240,0.88);font-size:0.87rem;line-height:1.6;">
+              The university-wide <strong>Srinivas Innovation Hub</strong> (<span class="mono" style="color:#7dd3fc;">sitmng.ac.in/idt/</span>) records student problem discoveries, stakeholder transcripts, and SIDE workbooks behind campus login. Avartan publishes verified <strong>Aeronautical Engineering (AE)</strong> IDT outcomes here—linking directly to students' Recruiter Portfolios and enabling alumni to provide domain mentorship using their Avartan Alumni ID.
+            </p>
+            <div class="chip-row" style="margin:0;">
+              ${(meta.accreditations || []).map((acc) => `<span class="chip" style="background:rgba(255,255,255,0.1);color:#e2e8f0;border-color:rgba(125,211,252,0.28);">${esc(acc)}</span>`).join("")}
+            </div>
+          </div>
+          <div class="idt-portal-panel">
+            <div class="mono" style="font-size:0.68rem;color:#7dd3fc;letter-spacing:0.09em;text-transform:uppercase;font-weight:700;margin-bottom:6px;">SITMNG IDT Portal Details</div>
+            <div style="font-size:0.86rem;color:#fff;line-height:1.6;">
+              <strong>${esc(meta.name || "Srinivas Innovation Hub — SIDE Framework")}</strong><br/>
+              Motto: <em>${esc(meta.motto || "Discover Before You Design")}</em><br/>
+              Branch Code: <span class="mono" style="color:#fde68a;">${esc(meta.branch_code || "AE — Aeronautical Engineering")}</span><br/>
+              Enrollment Format: <span class="mono" style="color:#bae6fd;">${esc(meta.enrollment_example || "SIDESIT26AE001")}</span>
+            </div>
+            <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;">
+              <a href="${esc(meta.url || "https://sitmng.ac.in/idt/")}" target="_blank" rel="noopener noreferrer" class="btn btn-hero btn-xs">Launch sitmng.ac.in/idt/ &nearr;</a>
+              ${
+                canSubmit
+                  ? `<button type="button" class="btn btn-hero-ghost btn-xs" id="btn-submit-idt-card">+ Add AE IDT Record</button>`
+                  : `<button type="button" class="btn btn-hero-ghost btn-xs" id="btn-idt-signin-prompt">Sign In to Submit</button>`
+              }
+            </div>
+          </div>
+        </div>
+
+        <div class="section-header">
+          <div>
+            <div class="section-kicker">ENTREPRENEURSHIP &amp; VENTURE PATHWAY · SIDE</div>
+            <h2 class="section-title">Filter by SIDE Progression Stage</h2>
+            <p class="section-desc">Track how first-semester Aeronautical problem discoveries evolve into prototypes inside SAOSC, Srinivas Lakshya, and Aero Parallax.</p>
+          </div>
+          ${state.idtStageFilter !== "all" ? `<button type="button" class="btn btn-secondary btn-xs" data-idt-stage="all">Show All 4 Stages</button>` : ""}
+        </div>
+
+        <div class="side-pathway-grid">
+          ${stageMeta
+            .map((st) => {
+              const cnt = allProjects.filter((p) => p.approval_status === "published" && p.side_stage === st.key).length;
+              const active = state.idtStageFilter === st.key;
+              return `
+                <button type="button" class="side-stage-btn ${active ? "active" : ""}" data-idt-stage="${active ? "all" : esc(st.key)}">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                    <span class="mono" style="font-size:0.7rem;font-weight:700;color:${active ? "#fde68a" : "var(--accent-dark)"};">${esc(st.label)}</span>
+                    <span class="badge ${active ? "badge-blue" : "badge-slate"}">${cnt}</span>
+                  </div>
+                  <strong style="display:block;font-size:0.94rem;margin-top:4px;">${esc(st.title)}</strong>
+                  <small>${esc(st.desc)}</small>
+                </button>`;
+            })
+            .join("")}
+        </div>
+
+        <div class="toolbar" style="margin-bottom:20px;">
+          <div class="toolbar-group">
+            ${clubFilters
+              .map(
+                (f) =>
+                  `<button type="button" class="btn btn-xs ${state.idtClubFilter === f.key ? "btn-primary" : "btn-secondary"}" data-idt-club="${esc(f.key)}">${esc(f.label)}</button>`
+              )
+              .join("")}
+          </div>
+          <div class="toolbar-group">
+            <input class="input input-inline" id="idt-search-input" value="${esc(state.idtSearch)}" placeholder="Search project, student, USN, site, SDG…" />
+          </div>
+        </div>
+
+        <div class="grid-2">
+          ${
+            filtered.length
+              ? filtered
+                  .map(
+                    (p, idx) => `
+                <article class="idt-card reveal" style="--delay:${(idx % 6) * 55}ms">
+                  <div>
+                    <div class="idt-card-media">
+                      <img src="${esc(p.image_url || "/static/images/gallery-workshop-flight.jpg")}" alt="${esc(p.title)}" loading="lazy" />
+                      <div class="idt-card-media-overlay">
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                          <span class="asset-tag-pill" style="background:rgba(6,19,43,0.88);color:#7dd3fc;border-color:rgba(125,211,252,0.45);">${esc(p.discovery_code)}</span>
+                          ${
+                            p.approval_status === "pending_hod"
+                              ? UI.statusBadge("pending_hod")
+                              : `<span class="badge badge-blue" style="background:rgba(14,165,233,0.92);color:#fff;">${esc(p.side_stage)}</span>`
+                          }
+                        </div>
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                          <span class="mono" style="font-size:0.72rem;color:#e2e8f0;font-weight:600;">${esc(p.semester_label)} · ${esc(p.stakeholders_interviewed)} Stakeholders Interviewed</span>
+                          <span class="badge badge-slate" style="background:rgba(255,255,255,0.92);color:${esc(p.accent_color || "#0f172a")};">${esc(p.club_short_name)}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="idt-card-body">
+                      <div>
+                        <h3 style="margin:0 0 6px;font-size:1.08rem;line-height:1.3;">${esc(p.title)}</h3>
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:0.8rem;color:var(--ink-muted);margin-bottom:8px;">
+                          <span>
+                            Lead: <strong>${esc(p.student_name)}</strong>${p.student_usn ? ` (<span class="mono">${esc(p.student_usn)}</span>)` : ""}
+                            ${p.side_enrollment_id ? ` · <span class="mono" style="font-size:0.73rem;">${esc(p.side_enrollment_id)}</span>` : ""}
+                          </span>
+                          ${
+                            p.has_portfolio && p.student_usn
+                              ? `<button type="button" class="btn btn-secondary btn-xs" data-open-dossier="${esc(p.student_usn)}">Student Portfolio &rarr;</button>`
+                              : ""
+                          }
+                        </div>
+
+                        <div style="font-size:0.78rem;color:var(--accent-dark);font-weight:600;margin-bottom:8px;">
+                          Field Observation Site: ${esc(p.field_site)}
+                        </div>
+
+                        <div class="comp-spec-box" style="margin-bottom:10px;">
+                          <strong style="display:block;font-size:0.71rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--ink);margin-bottom:3px;">Observed Real-World Problem</strong>
+                          ${esc(p.problem_statement)}
+                        </div>
+
+                        ${
+                          p.prototype_summary
+                            ? `<p style="margin:0 0 10px;font-size:0.83rem;color:var(--ink-muted);line-height:1.5;">
+                                <strong style="color:var(--ink);">Prototype &amp; Validation:</strong> ${esc(p.prototype_summary)}
+                              </p>`
+                            : ""
+                        }
+
+                        ${
+                          (p.sdg_list || []).length
+                            ? `<div class="chip-row" style="margin:0 0 8px;">${p.sdg_list.map((s) => `<span class="sdg-pill">${esc(s)}</span>`).join("")}</div>`
+                            : ""
+                        }
+
+                        ${
+                          (p.badge_list || []).length
+                            ? `<div class="chip-row" style="margin:0 0 10px;">${p.badge_list.map((b) => `<span class="side-badge-pill">★ ${esc(b)}</span>`).join("")}</div>`
+                            : ""
+                        }
+
+                        ${
+                          (p.feedback || []).length
+                            ? `<div style="display:flex;flex-direction:column;gap:8px;margin-top:8px;">
+                                <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--ink-subtle);">Alumni Mentorship &amp; Validation (${p.feedback.length})</div>
+                                ${p.feedback
+                                  .map(
+                                    (fb) => `
+                                  <div class="idt-feedback-box">
+                                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px;">
+                                      <span><strong>${esc(fb.alumni_name)}</strong>${fb.alumni_reg_no ? ` <span class="mono" style="font-size:0.7rem;color:var(--accent-dark);">(${esc(fb.alumni_reg_no)})</span>` : ""}${fb.alumni_batch ? ` · Batch ${esc(fb.alumni_batch)}` : ""}</span>
+                                      <span class="badge badge-blue">${esc(fb.feedback_type)}</span>
+                                    </div>
+                                    <div style="font-size:0.74rem;color:var(--ink-subtle);margin-bottom:4px;">${esc(fb.alumni_org)}</div>
+                                    <div style="color:var(--ink-muted);">${esc(fb.comment)}</div>
+                                  </div>`
+                                  )
+                                  .join("")}
+                              </div>`
+                            : ""
+                        }
+                      </div>
+
+                      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:11px;margin-top:6px;">
+                        ${
+                          p.approval_status === "pending_hod"
+                            ? isHod
+                              ? `<span style="font-size:0.77rem;color:var(--ink-subtle);">Awaiting HOD verification</span>
+                                 <div class="toolbar-group">
+                                   <button type="button" class="btn btn-success btn-xs" data-approve-idt="${p.id}">Verify &amp; Publish</button>
+                                   <button type="button" class="btn btn-danger btn-xs" data-decline-idt="${p.id}">Decline</button>
+                                 </div>`
+                              : `<span style="font-size:0.77rem;color:var(--ink-subtle);">Submitted for Head of Department verification</span>`
+                            : `<div style="font-size:0.75rem;color:var(--ink-subtle);">Team: ${esc(p.team_members || p.student_name)}</div>
+                               <div class="toolbar-group">
+                                 <button type="button" class="btn btn-primary btn-xs" data-idt-feedback="${p.id}">+ Alumni Mentorship Note</button>
+                                 <a href="${esc(p.evidence_url || "https://sitmng.ac.in/idt/")}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-xs">SITMNG IDT &nearr;</a>
+                               </div>`
+                        }
+                      </div>
+                    </div>
+                  </div>
+                </article>`
+                  )
+                  .join("")
+              : `<div class="card empty-state" style="grid-column:1/-1;">No Aeronautical IDT projects match the selected stage or search filter.</div>`
+          }
+        </div>
       </div>
     `;
   }
@@ -3132,6 +3480,29 @@
         }
 
         ${
+          (g.pending_idt_projects || []).length
+            ? `<div class="card" style="margin-bottom:22px;border-left:4px solid #0d9488;">
+                <h3 style="margin:0 0 10px;">Pending Student IDT / SIDE Showcase Submissions (${g.pending_idt_projects.length})</h3>
+                ${g.pending_idt_projects
+                  .map(
+                    (p) => `
+                  <div class="feed-item" style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;">
+                    <div>
+                      <strong>${esc(p.title)}</strong> <span class="asset-tag-pill">${esc(p.discovery_code)}</span><br/>
+                      <small style="color:var(--ink-muted)">${esc(p.student_name)} (${esc(p.student_usn || "SIT AE")}) · ${esc(p.side_stage)} · ${esc(p.field_site)}</small>
+                    </div>
+                    <div class="toolbar-group">
+                      <button type="button" class="btn btn-success btn-xs" data-approve-idt="${p.id}">Verify &amp; Publish</button>
+                      <button type="button" class="btn btn-danger btn-xs" data-decline-idt="${p.id}">Decline</button>
+                    </div>
+                  </div>`
+                  )
+                  .join("")}
+              </div>`
+            : ""
+        }
+
+        ${
           g.pending_safety.length
             ? `<div class="card" style="margin-bottom:22px;border-left:4px solid var(--crimson);">
                 <h3 style="margin:0 0 10px;">Pending Lakshya Propellant / Static-Fire Safety Clearances</h3>
@@ -3321,6 +3692,8 @@
               <h4 class="footer-heading">Recruiters &amp; Alumni</h4>
               <div class="footer-links">
                 <button type="button" class="footer-link-btn" data-switch-hub-tab="contributors">Verified Student Portfolios</button>
+                <button type="button" class="footer-link-btn" data-switch-hub-tab="idt">Student IDT Showcase (SIDE)</button>
+                <a class="footer-link-btn" href="https://sitmng.ac.in/idt/" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">SITMNG IDT Portal &nearr;</a>
                 <button type="button" class="footer-link-btn" data-open-alumni-proposal="hub">Propose Workshop or Tech Talk</button>
                 <button type="button" class="footer-link-btn" data-switch-hub-apply="1">Apply for Club Membership</button>
                 <span style="font-size:0.78rem;color:#6ee7b7;margin-top:4px;">Direct Component Support &amp; Mentorship Alumni Network</span>
@@ -3352,6 +3725,8 @@
     } else if (state.context === "hub") {
       if (state.tab === "alumni") {
         bodyHtml = renderMainDomainAlumniPortal();
+      } else if (state.tab === "idt") {
+        bodyHtml = renderIdtShowcaseView();
       } else if (state.tab === "contributors") {
         bodyHtml = renderHubContributorsView();
       } else if (state.tab === "apply") {
@@ -4492,6 +4867,91 @@
         }
       });
     }
+
+    // SITMNG SIDE / IDT Showcase Bindings
+    document.querySelectorAll("[data-idt-stage]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.idtStageFilter = btn.getAttribute("data-idt-stage") || "all";
+        render();
+      });
+    });
+
+    document.querySelectorAll("[data-idt-club]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.idtClubFilter = btn.getAttribute("data-idt-club") || "all";
+        render();
+      });
+    });
+
+    const idtSearchInput = document.getElementById("idt-search-input");
+    if (idtSearchInput) {
+      idtSearchInput.addEventListener("input", (e) => {
+        state.idtSearch = e.target.value;
+        const pos = e.target.selectionStart;
+        render();
+        const next = document.getElementById("idt-search-input");
+        if (next) {
+          next.focus();
+          next.setSelectionRange(pos, pos);
+        }
+      });
+    }
+
+    [document.getElementById("btn-submit-idt"), document.getElementById("btn-submit-idt-card")]
+      .filter(Boolean)
+      .forEach((btn) => {
+        btn.addEventListener("click", () => {
+          UI.openIdtSubmitModal(user, async () => {
+            state.idtData = await API.idtProjects();
+            await loadAllAndRender();
+          });
+        });
+      });
+
+    const idtSignInPrompt = document.getElementById("btn-idt-signin-prompt");
+    if (idtSignInPrompt) {
+      idtSignInPrompt.addEventListener("click", () => {
+        UI.openAuthModal(state.bootstrap.demo_accounts || [], () => loadAllAndRender());
+      });
+    }
+
+    document.querySelectorAll("[data-idt-feedback]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const pid = Number(btn.getAttribute("data-idt-feedback"));
+        const proj = ((state.idtData && state.idtData.projects) || []).find((p) => p.id === pid);
+        if (!proj) return;
+        UI.openIdtFeedbackModal(proj, user, async () => {
+          state.idtData = await API.idtProjects();
+          await loadAllAndRender();
+        });
+      });
+    });
+
+    document.querySelectorAll("[data-approve-idt]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          const res = await API.reviewIdtProject(Number(btn.getAttribute("data-approve-idt")), "published");
+          UI.showToast(res.message, "success");
+          if (state.tab === "idt") state.idtData = await API.idtProjects();
+          await loadAllAndRender();
+        } catch (err) {
+          UI.showToast(err.message, "error");
+        }
+      });
+    });
+
+    document.querySelectorAll("[data-decline-idt]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          const res = await API.reviewIdtProject(Number(btn.getAttribute("data-decline-idt")), "declined");
+          UI.showToast(res.message, "success");
+          if (state.tab === "idt") state.idtData = await API.idtProjects();
+          await loadAllAndRender();
+        } catch (err) {
+          UI.showToast(err.message, "error");
+        }
+      });
+    });
   }
 
   window.addEventListener("popstate", (e) => {

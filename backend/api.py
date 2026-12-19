@@ -50,6 +50,27 @@ DEPARTMENT_SHIPPING_ADDRESS = {
     "contact_email": "hod.aero@sitmng.ac.in",
     "instruction": "Please mention the Club Name and Request Reference Code (e.g., AVT-COMP-001) on the shipping label for direct laboratory receipt and formal recognition.",
 }
+SITMNG_IDT_PORTAL_URL = "https://sitmng.ac.in/idt/"
+VALID_SIDE_STAGES = (
+    "Step 1 · Problem Discovery",
+    "Step 2 · Working Prototype",
+    "Step 3 · IP & Research",
+    "Step 4 · Venture Track",
+)
+VALID_IDT_FEEDBACK_TYPES = (
+    "Design Validation",
+    "Prototype Mentorship",
+    "Field Testing Advice",
+    "IP & Research Guidance",
+    "Industry Connection",
+)
+VALID_SIDE_BADGES = (
+    "Field Explorer",
+    "Impact Spotter",
+    "Voice Listener",
+    "Verified Proof",
+    "SDG Champion",
+)
 
 
 class APIError(Exception):
@@ -151,6 +172,9 @@ def get_bootstrap(conn: sqlite3.Connection, user: dict[str, Any] | None, host_cl
         ).fetchone()["cnt"],
         "received_component_contributions": conn.execute(
             "SELECT COUNT(*) AS cnt FROM component_contributions WHERE status = 'received'"
+        ).fetchone()["cnt"],
+        "idt_projects_count": conn.execute(
+            "SELECT COUNT(*) AS cnt FROM idt_projects WHERE approval_status = 'published'"
         ).fetchone()["cnt"],
     }
 
@@ -387,12 +411,16 @@ def get_hub_overview(conn: sqlite3.Connection, user: dict[str, Any] | None) -> d
             """
         ).fetchall()
     ]
+    idt_bundle = get_idt_showcase(conn, user)
     return {
         "progress_posts": posts,
         "alumni": alumni_data,
         "featured_contributors": contributors,
         "events_media": events_media,
         "gallery_preview": gallery,
+        "idt_preview": [p for p in idt_bundle["projects"] if p["approval_status"] == "published"][:3],
+        "idt_summary": idt_bundle["summary"],
+        "idt_portal_url": SITMNG_IDT_PORTAL_URL,
     }
 
 
@@ -1677,6 +1705,21 @@ def get_governance_dashboard(conn: sqlite3.Connection, user: dict[str, Any] | No
         ).fetchall()
     ]
 
+    pending_idt_projects = []
+    if auth.is_faculty_or_hod(user):
+        pending_idt_projects = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT p.*, COALESCE(c.short_name, 'Department of Aeronautical Engineering') AS club_short_name
+                FROM idt_projects p
+                LEFT JOIN clubs c ON c.slug = p.linked_club
+                WHERE p.approval_status = 'pending_hod'
+                ORDER BY p.created_at DESC
+                """
+            ).fetchall()
+        ]
+
     return {
         "visible_clubs": visible_clubs,
         "applications": applications,
@@ -1686,6 +1729,7 @@ def get_governance_dashboard(conn: sqlite3.Connection, user: dict[str, Any] | No
         "pending_rd": pending_rd,
         "pending_component_requests": pending_component_requests,
         "pending_component_shipments": pending_component_shipments,
+        "pending_idt_projects": pending_idt_projects,
         "roster": roster,
         "graduating_batches": graduating_batches,
         "is_hod": auth.is_hod(user),
@@ -2005,6 +2049,8 @@ def get_annual_report(conn: sqlite3.Connection) -> dict[str, Any]:
         "alumni_rd_collaborations": rd_collabs,
         "alumni_jobs_count": alumni_jobs_count,
         "alumni_component_contributions": alumni_components,
+        "idt_projects_count": conn.execute("SELECT COUNT(*) AS cnt FROM idt_projects WHERE approval_status = 'published'").fetchone()["cnt"],
+        "idt_stakeholders_count": conn.execute("SELECT COALESCE(SUM(stakeholders_interviewed), 0) AS cnt FROM idt_projects WHERE approval_status = 'published'").fetchone()["cnt"],
     }
 
 
@@ -2118,6 +2164,27 @@ def get_contributor_dossier(conn: sqlite3.Connection, key: str) -> dict[str, Any
         raise APIError(404, f"Associated member profile '{key}' not found.")
 
     dossier = _serialize_contributor(conn, row, club_slug=None)
+    usn_upper = (row["usn"] or "").upper()
+    idt_rows = conn.execute(
+        """
+        SELECT p.*, COALESCE(c.short_name, 'Department of Aeronautical Engineering') AS club_short_name,
+               COALESCE(c.accent_color, '#0284C7') AS accent_color
+        FROM idt_projects p
+        LEFT JOIN clubs c ON c.slug = p.linked_club
+        WHERE p.approval_status = 'published'
+          AND (p.student_user_id = ? OR (? != '' AND UPPER(COALESCE(p.student_usn, '')) = ?))
+        ORDER BY p.created_at DESC
+        """,
+        (row["id"], usn_upper, usn_upper),
+    ).fetchall()
+    dossier["idt_projects"] = [
+        {
+            **dict(r),
+            "sdg_list": [s.strip() for s in (r["sdg_tags"] or "").split(",") if s.strip()],
+            "badge_list": [b.strip() for b in (r["side_badges"] or "").split(",") if b.strip()],
+        }
+        for r in idt_rows
+    ]
     dossier["institution"] = "Srinivas Institute of Technology, Mangaluru"
     dossier["department"] = "Department of Aeronautical Engineering"
     dossier["verification_authority"] = "Dr. Praveen Shenoy, Professor & Head of Department"
@@ -2595,6 +2662,7 @@ def get_alumni_portal(conn: sqlite3.Connection, user: dict[str, Any] | None) -> 
                 if m["status"] == "active" and m["club_slug"] in VALID_CLUBS
             ]
 
+    idt_bundle = get_idt_showcase(conn, user)
     return {
         "faculty_incharge": {
             "name": "Dr. Praveen Shenoy",
@@ -2616,6 +2684,9 @@ def get_alumni_portal(conn: sqlite3.Connection, user: dict[str, Any] | None) -> 
         "rd_collaborations": rd_collabs,
         "workshops": workshops,
         "honour_roll": honour_roll,
+        "idt_glimpse": [p for p in idt_bundle["projects"] if p["approval_status"] == "published"][:3],
+        "idt_summary": idt_bundle["summary"],
+        "idt_portal_url": SITMNG_IDT_PORTAL_URL,
     }
 
 
@@ -3151,3 +3222,340 @@ def confer_alumni_honor(conn: sqlite3.Connection, user: dict[str, Any] | None, p
     )
     conn.commit()
     return {"message": f"Official '{payload['distinction_title']}' Citation conferred upon {payload['alumni_name']}."}
+
+
+# ---------------------------------------------------------------------------
+# SITMNG SIDE / Innovation & Design Thinking (IDT) Showcase & Alumni Feedback
+# ---------------------------------------------------------------------------
+
+def get_idt_showcase(
+    conn: sqlite3.Connection,
+    user: dict[str, Any] | None,
+    stage: str | None = None,
+    club: str | None = None,
+    query: str | None = None,
+) -> dict[str, Any]:
+    rows = conn.execute(
+        """
+        SELECT p.*,
+               COALESCE(c.short_name, 'Department of Aeronautical Engineering') AS club_short_name,
+               COALESCE(c.accent_color, '#0284C7') AS accent_color
+        FROM idt_projects p
+        LEFT JOIN clubs c ON c.slug = p.linked_club
+        ORDER BY CASE p.approval_status WHEN 'pending_hod' THEN 0 ELSE 1 END,
+                 CASE p.side_stage
+                     WHEN 'Step 4 · Venture Track' THEN 1
+                     WHEN 'Step 3 · IP & Research' THEN 2
+                     WHEN 'Step 2 · Working Prototype' THEN 3
+                     ELSE 4
+                 END,
+                 p.created_at DESC
+        """
+    ).fetchall()
+
+    known_usns = {
+        (r["usn"] or "").upper()
+        for r in conn.execute("SELECT usn FROM users WHERE is_active = 1 AND COALESCE(usn, '') != ''").fetchall()
+    }
+    is_fac_hod = auth.is_faculty_or_hod(user)
+
+    visible_projects = []
+    all_published = []
+    unique_sdgs: set[str] = set()
+    total_stakeholders = 0
+    prototype_or_beyond = 0
+    total_feedback = 0
+    pending_count = 0
+
+    for r in rows:
+        item = dict(r)
+        if item["approval_status"] == "declined" and not is_fac_hod:
+            continue
+        if item["approval_status"] == "pending_hod":
+            pending_count += 1
+            is_owner = bool(user and (item.get("student_user_id") == user["id"] or (user.get("usn") and user["usn"].upper() == (item.get("student_usn") or "").upper())))
+            if not (is_fac_hod or is_owner):
+                continue
+
+        fb_rows = [
+            dict(f)
+            for f in conn.execute(
+                """
+                SELECT * FROM idt_alumni_feedback
+                WHERE project_id = ?
+                ORDER BY created_at DESC, id DESC
+                """,
+                (item["id"],),
+            ).fetchall()
+        ]
+        sdgs = [s.strip() for s in (item.get("sdg_tags") or "").split(",") if s.strip()]
+        badges = [b.strip() for b in (item.get("side_badges") or "").split(",") if b.strip()]
+        item["sdg_list"] = sdgs
+        item["badge_list"] = badges
+        item["feedback"] = fb_rows
+        item["feedback_count"] = len(fb_rows)
+        item["has_portfolio"] = bool((item.get("student_usn") or "").upper() in known_usns)
+
+        if item["approval_status"] == "published":
+            all_published.append(item)
+            total_stakeholders += int(item.get("stakeholders_interviewed") or 0)
+            total_feedback += len(fb_rows)
+            for s in sdgs:
+                unique_sdgs.add(s.split("·")[0].strip())
+            if item["side_stage"] != "Step 1 · Problem Discovery":
+                prototype_or_beyond += 1
+
+        visible_projects.append(item)
+
+    filtered = visible_projects
+    if stage and stage.strip() and stage.strip().lower() != "all":
+        st_clean = stage.strip().lower()
+        filtered = [p for p in filtered if p["side_stage"].lower() == st_clean]
+    if club and club.strip() and club.strip().lower() != "all":
+        cl_clean = club.strip().lower()
+        filtered = [p for p in filtered if p["linked_club"].lower() == cl_clean]
+    if query and query.strip():
+        q = query.strip().lower()
+        filtered = [
+            p
+            for p in filtered
+            if q in p["title"].lower()
+            or q in p["problem_statement"].lower()
+            or q in p["student_name"].lower()
+            or q in (p["student_usn"] or "").lower()
+            or q in (p["discovery_code"] or "").lower()
+            or q in (p["field_site"] or "").lower()
+            or q in (p["sdg_tags"] or "").lower()
+        ]
+
+    return {
+        "portal_meta": {
+            "name": "Srinivas Innovation Hub — SIDE Framework",
+            "url": SITMNG_IDT_PORTAL_URL,
+            "motto": "Discover Before You Design",
+            "subtitle": "Social Innovation, Design & Entrepreneurship · Sem 1–2 IDT to Prototype, IP & Venture",
+            "branch_code": "AE — Aeronautical Engineering",
+            "enrollment_example": "SIDESIT26AE001",
+            "accreditations": ["NAAC 'A' Accredited", "IIC 4-Star (MoE)", "SIT Yukti Innovation Cell"],
+            "stages": list(VALID_SIDE_STAGES),
+            "feedback_types": list(VALID_IDT_FEEDBACK_TYPES),
+            "side_badges": list(VALID_SIDE_BADGES),
+        },
+        "summary": {
+            "published_projects": len(all_published),
+            "total_stakeholders": total_stakeholders,
+            "unique_sdgs": len(unique_sdgs),
+            "prototype_or_beyond": prototype_or_beyond,
+            "alumni_notes_count": total_feedback,
+            "pending_count": pending_count if is_fac_hod else 0,
+        },
+        "projects": filtered,
+        "can_submit": bool(user and user.get("global_role") in ("student", "faculty", "hod")),
+        "can_verify": is_fac_hod,
+    }
+
+
+def create_idt_project(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    if not user or user.get("global_role") not in ("student", "faculty", "hod"):
+        raise APIError(403, "Only authenticated SIT Aeronautical students, faculty, or the Head of Department may submit IDT Showcase entries.")
+
+    _require_fields(payload, ["title", "problem_statement", "field_site", "side_stage"])
+    stage = str(payload["side_stage"]).strip()
+    if stage not in VALID_SIDE_STAGES:
+        raise APIError(400, f"Invalid side_stage. Choose from: {', '.join(VALID_SIDE_STAGES)}")
+
+    linked_club = str(payload.get("linked_club", "department")).strip().lower()
+    if linked_club not in (*VALID_CLUBS, "department"):
+        linked_club = "department"
+
+    try:
+        stakeholders = int(payload.get("stakeholders_interviewed") or 5)
+    except (TypeError, ValueError):
+        raise APIError(400, "Stakeholders interviewed must be a whole number.")
+    stakeholders = max(1, min(stakeholders, 50))
+
+    provided_code = str(payload.get("discovery_code", "")).strip().upper()
+    if provided_code:
+        if conn.execute("SELECT 1 FROM idt_projects WHERE UPPER(discovery_code) = ?", (provided_code,)).fetchone():
+            raise APIError(409, f"Discovery code '{provided_code}' is already registered in the Avartan IDT Showcase.")
+        discovery_code = provided_code
+    else:
+        yr = datetime.now().year
+        seq = conn.execute("SELECT COALESCE(MAX(id), 0) AS mid FROM idt_projects").fetchone()["mid"] + 1
+        while True:
+            cand = f"SIDE-{yr}-SIT-AE-{seq:03d}"
+            if not conn.execute("SELECT 1 FROM idt_projects WHERE UPPER(discovery_code) = ?", (cand,)).fetchone():
+                discovery_code = cand
+                break
+            seq += 1
+
+    student_name = str(payload.get("student_name") or user["full_name"]).strip()
+    student_usn = str(payload.get("student_usn") or (user.get("usn") or "")).strip().upper()
+    side_enrollment_id = str(payload.get("side_enrollment_id", "")).strip().upper()
+    semester_label = str(payload.get("semester_label", "Sem 1 · AE")).strip() or "Sem 1 · AE"
+    team_members = str(payload.get("team_members", "")).strip() or student_name
+    sdg_tags = str(payload.get("sdg_tags", "SDG 9 · Industry & Innovation")).strip()
+    prototype_summary = str(payload.get("prototype_summary", "")).strip()
+    side_badges = str(payload.get("side_badges", "Field Explorer, Voice Listener, Verified Proof")).strip()
+    evidence_url = str(payload.get("evidence_url", SITMNG_IDT_PORTAL_URL)).strip() or SITMNG_IDT_PORTAL_URL
+    if not evidence_url.startswith(("https://", "http://")):
+        evidence_url = f"https://{evidence_url}"
+
+    default_img = (
+        "/static/images/club-saosc.jpg"
+        if linked_club == "saosc"
+        else (
+            "/static/images/club-lakshya.jpg"
+            if linked_club == "lakshya"
+            else ("/static/images/club-parallax.jpg" if linked_club == "parallax" else "/static/images/gallery-workshop-flight.jpg")
+        )
+    )
+    image_url = str(payload.get("image_url", "")).strip() or default_img
+
+    approval_status = "published" if auth.is_faculty_or_hod(user) else "pending_hod"
+    verified_by = user["id"] if approval_status == "published" else None
+
+    cur = conn.execute(
+        """
+        INSERT INTO idt_projects (
+            discovery_code, side_enrollment_id, student_user_id, student_name, student_usn,
+            semester_label, team_members, title, problem_statement, field_site,
+            stakeholders_interviewed, sdg_tags, side_stage, linked_club, prototype_summary,
+            side_badges, evidence_url, image_url, approval_status, verified_by, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            discovery_code,
+            side_enrollment_id,
+            user["id"],
+            student_name,
+            student_usn,
+            semester_label,
+            team_members,
+            str(payload["title"]).strip(),
+            str(payload["problem_statement"]).strip(),
+            str(payload["field_site"]).strip(),
+            stakeholders,
+            sdg_tags,
+            stage,
+            linked_club,
+            prototype_summary,
+            side_badges,
+            evidence_url,
+            image_url,
+            approval_status,
+            verified_by,
+            now_ts(),
+        ),
+    )
+    conn.commit()
+    msg = (
+        f"IDT Showcase entry {discovery_code} published for Alumni and Recruiter visibility."
+        if approval_status == "published"
+        else f"IDT Showcase entry {discovery_code} submitted for Head of Department verification prior to public listing."
+    )
+    return {"id": cur.lastrowid, "discovery_code": discovery_code, "approval_status": approval_status, "message": msg}
+
+
+def review_idt_project(conn: sqlite3.Connection, user: dict[str, Any] | None, project_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    if not auth.is_faculty_or_hod(user):
+        raise APIError(403, "Only the Head of Department or Faculty Coordinator may verify and publish IDT Showcase entries.")
+    decision = str(payload.get("approval_status", "")).strip().lower()
+    if decision not in ("published", "declined"):
+        raise APIError(400, "Decision must be published or declined.")
+    row = conn.execute("SELECT id, discovery_code FROM idt_projects WHERE id = ?", (project_id,)).fetchone()
+    if not row:
+        raise APIError(404, "IDT project entry not found.")
+    conn.execute(
+        "UPDATE idt_projects SET approval_status = ?, verified_by = ? WHERE id = ?",
+        (decision, user["id"], project_id),
+    )
+    conn.commit()
+    label = "verified and published on Avartan IDT Showcase" if decision == "published" else "declined"
+    return {"message": f"IDT record {row['discovery_code']} has been {label}."}
+
+
+def submit_idt_alumni_feedback(conn: sqlite3.Connection, user: dict[str, Any] | None, project_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    proj = conn.execute("SELECT id, discovery_code, title FROM idt_projects WHERE id = ? AND approval_status = 'published'", (project_id,)).fetchone()
+    if not proj:
+        raise APIError(404, "Published IDT project not found.")
+
+    _require_fields(payload, ["comment"])
+    fb_type = str(payload.get("feedback_type", "Design Validation")).strip()
+    if fb_type not in VALID_IDT_FEEDBACK_TYPES:
+        fb_type = "Design Validation"
+
+    matched_user = None
+    ident = str(payload.get("alumni_identifier", "")).strip().lower()
+    if ident:
+        matched_user = conn.execute(
+            """
+            SELECT * FROM users
+            WHERE is_active = 1
+              AND (LOWER(COALESCE(alumni_reg_no, '')) = ? OR LOWER(email) = ? OR LOWER(COALESCE(usn, '')) = ?)
+            LIMIT 1
+            """,
+            (ident, ident, ident),
+        ).fetchone()
+        if not matched_user:
+            raise APIError(404, f"No registered alumnus found for '{payload.get('alumni_identifier')}'. Register once to obtain your Avartan Alumni ID.")
+    elif user and not payload.get("alumni_email"):
+        matched_user = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
+    elif payload.get("alumni_email"):
+        matched_user = conn.execute(
+            "SELECT * FROM users WHERE LOWER(email) = ? AND is_active = 1",
+            (str(payload["alumni_email"]).strip().lower(),),
+        ).fetchone()
+
+    if matched_user:
+        alumni_uid = matched_user["id"]
+        alumni_reg_no = matched_user["alumni_reg_no"] or ""
+        alumni_name = matched_user["full_name"]
+        alumni_email = matched_user["email"].lower()
+        batch_int = matched_user["batch_year"]
+        alumni_org = matched_user["company_or_title"] or str(payload.get("alumni_org", "")).strip() or "SIT Aeronautical Engineering Alumnus"
+        linkedin = matched_user["linkedin_url"] or str(payload.get("alumni_linkedin", "")).strip()
+    else:
+        _require_fields(payload, ["alumni_name", "alumni_email", "alumni_org"])
+        alumni_uid = user["id"] if user else None
+        alumni_reg_no = ""
+        alumni_name = str(payload["alumni_name"]).strip()
+        alumni_email = str(payload["alumni_email"]).strip().lower()
+        batch = payload.get("alumni_batch")
+        batch_int = int(batch) if batch not in (None, "") else None
+        alumni_org = str(payload["alumni_org"]).strip()
+        linkedin = str(payload.get("alumni_linkedin", "")).strip()
+
+    if linkedin and not linkedin.startswith(("https://", "http://")):
+        linkedin = f"https://{linkedin}"
+
+    cur = conn.execute(
+        """
+        INSERT INTO idt_alumni_feedback (
+            project_id, alumni_user_id, alumni_reg_no, alumni_name, alumni_email,
+            alumni_batch, alumni_org, alumni_linkedin, feedback_type, comment, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            project_id,
+            alumni_uid,
+            alumni_reg_no,
+            alumni_name,
+            alumni_email,
+            batch_int,
+            alumni_org,
+            linkedin,
+            fb_type,
+            str(payload["comment"]).strip(),
+            now_ts(),
+        ),
+    )
+    conn.commit()
+    return {
+        "id": cur.lastrowid,
+        "alumni_name": alumni_name,
+        "alumni_reg_no": alumni_reg_no,
+        "message": f"Mentorship feedback by {alumni_name} recorded on {proj['discovery_code']}.",
+    }

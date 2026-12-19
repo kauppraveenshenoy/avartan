@@ -276,6 +276,13 @@ class AvartanHandler(BaseHTTPRequestHandler):
             self._send_json(200, api.lookup_alumni(conn, q))
             return
 
+        if path == "/api/idt/projects":
+            stage = (query.get("stage") or [None])[0]
+            club = (query.get("club") or [None])[0]
+            q = (query.get("q") or [None])[0]
+            self._send_json(200, api.get_idt_showcase(conn, user, stage=stage, club=club, query=q))
+            return
+
         if path == "/api/governance/dashboard":
             self._send_json(200, api.get_governance_dashboard(conn, user))
             return
@@ -470,6 +477,20 @@ class AvartanHandler(BaseHTTPRequestHandler):
         m_comp_rcv = re.fullmatch(r"/api/alumni/component-contributions/(\d+)/receive", path)
         if m_comp_rcv:
             self._send_json(200, api.confirm_component_receipt(conn, user, int(m_comp_rcv.group(1)), payload))
+            return
+
+        if path == "/api/idt/projects":
+            self._send_json(201, api.create_idt_project(conn, user, payload))
+            return
+
+        m_idt_app = re.fullmatch(r"/api/idt/projects/(\d+)/approval", path)
+        if m_idt_app:
+            self._send_json(200, api.review_idt_project(conn, user, int(m_idt_app.group(1)), payload))
+            return
+
+        m_idt_fb = re.fullmatch(r"/api/idt/projects/(\d+)/feedback", path)
+        if m_idt_fb:
+            self._send_json(201, api.submit_idt_alumni_feedback(conn, user, int(m_idt_fb.group(1)), payload))
             return
 
         self._send_json(404, {"error": f"Unknown API route: {path}"})

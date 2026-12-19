@@ -1470,6 +1470,21 @@
         <p style="font-size:13px;"><strong>Club Associations:</strong> ${(d.memberships || []).map((m) => `${esc(m.club_short_name)} (${esc(m.club_role)})`).join(" · ")}</p>
         <h3>Department-Verified Engineering Contributions</h3>
         ${itemsHtml || "<p>Active verified member of Avartan technical clubs.</p>"}
+        ${
+          (d.idt_projects || []).length
+            ? `<h3>Innovation &amp; Design Thinking (SITMNG SIDE Framework)</h3>
+               ${d.idt_projects
+                 .map(
+                   (p) => `
+                 <div style="border-left:3px solid #0d9488;padding:8px 14px;margin-bottom:10px;background:#f0fdfa;">
+                   <div style="font-size:11px;color:#0f766e;"><strong>${esc(p.discovery_code)}</strong> · ${esc(p.side_stage)} · ${esc(p.stakeholders_interviewed)} Stakeholders Interviewed</div>
+                   <div style="font-weight:700;font-size:14px;margin:2px 0;">${esc(p.title)}</div>
+                   <div style="font-size:12px;color:#1e293b;">Field Site: ${esc(p.field_site)} — ${esc(p.problem_statement)}</div>
+                 </div>`
+                 )
+                 .join("")}`
+            : ""
+        }
         <div style="margin-top:26px;padding-top:12px;border-top:1px solid #cbd5e1;display:flex;justify-content:space-between;font-size:12px;color:#475569;">
           <div>Verified via Avartan Institutional Registry<br/><strong>${esc(d.verification_authority)}</strong></div>
           <button class="no-print" onclick="window.print()" style="padding:8px 16px;font-weight:700;cursor:pointer;">Print / Save as PDF</button>
@@ -1554,6 +1569,40 @@
           <span class="badge badge-green">Shareable on Resume &amp; LinkedIn</span>
         </div>
         ${timelineHtml}
+
+        ${
+          (dossier.idt_projects || []).length
+            ? `<div style="margin-top:18px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+                  <h4 style="margin:0;">Innovation &amp; Design Thinking — SITMNG SIDE Record (${dossier.idt_projects.length})</h4>
+                  <a href="https://sitmng.ac.in/idt/" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-xs">SITMNG IDT Portal &nearr;</a>
+                </div>
+                ${dossier.idt_projects
+                  .map(
+                    (p) => `
+                  <div class="timeline-item" style="border-left-color:#0d9488;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+                      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                        <span class="asset-tag-pill">${esc(p.discovery_code)}</span>
+                        <span class="badge badge-blue">${esc(p.side_stage)}</span>
+                        <span class="chip">${esc(p.stakeholders_interviewed)} Stakeholders Interviewed</span>
+                      </div>
+                      <span class="badge badge-slate">${esc(p.semester_label)}</span>
+                    </div>
+                    <strong style="display:block;font-size:0.96rem;margin:3px 0;">${esc(p.title)}</strong>
+                    <div style="font-size:0.78rem;color:var(--ink-subtle);margin-bottom:4px;">Field Site: ${esc(p.field_site)}</div>
+                    <p style="margin:0 0 6px;font-size:0.83rem;color:var(--ink-muted);">${esc(p.problem_statement)}</p>
+                    ${
+                      (p.sdg_list || []).length
+                        ? `<div class="chip-row" style="margin-top:4px;">${p.sdg_list.map((s) => `<span class="sdg-pill">${esc(s)}</span>`).join("")}</div>`
+                        : ""
+                    }
+                  </div>`
+                  )
+                  .join("")}
+              </div>`
+            : ""
+        }
 
         <div class="callout callout-info" style="margin:14px 0 0;font-size:0.8rem;">
           <strong>Direct Recruiter Verification URL:</strong> <span class="mono">${esc(shareUrl)}</span><br/>
@@ -2887,6 +2936,268 @@
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // SITMNG SIDE / IDT Project Submission Modal (Students & HOD)
+  // ---------------------------------------------------------------------------
+  function openIdtSubmitModal(user, onSuccess) {
+    const isHod = user && (user.global_role === "hod" || user.global_role === "faculty");
+    openModal({
+      title: "Submit Aeronautical IDT / SIDE Project to Avartan Showcase",
+      wide: true,
+      bodyHtml: `
+        <div class="callout callout-info" style="font-size:0.84rem;">
+          <strong>Srinivas Innovation Hub (SIDE Framework) &rarr; Avartan Public Visibility:</strong>
+          Publish your real-world problem discovery, stakeholder interviews, UN SDG mapping, and working prototype from <a href="https://sitmng.ac.in/idt/" target="_blank" rel="noopener noreferrer" style="color:var(--accent-dark);font-weight:700;">sitmng.ac.in/idt/</a> so alumni mentors and recruiters can review your work.
+          ${isHod ? " As Head of Department, your entry publishes immediately." : " Student submissions are verified by Dr. Praveen Shenoy prior to public listing."}
+        </div>
+        <form id="idt-submit-form" class="form-grid">
+          <div class="form-field full">
+            <label>Project / Problem Discovery Title *</label>
+            <input class="input" name="title" required placeholder="e.g., Monsoon Arecanut Orchard Thermal Stress Scouting Protocol" />
+          </div>
+          <div class="form-field">
+            <label>SITMNG Discovery Receipt Code (Optional)</label>
+            <input class="input mono" name="discovery_code" placeholder="Auto-generated (e.g., SIDE-2026-SIT-AE-007)" />
+          </div>
+          <div class="form-field">
+            <label>SIDE Enrollment ID (Optional)</label>
+            <input class="input mono" name="side_enrollment_id" placeholder="e.g., SIDESIT26AE014" />
+          </div>
+          <div class="form-field">
+            <label>Lead Student Name *</label>
+            <input class="input" name="student_name" required value="${esc(user ? user.full_name : "")}" />
+          </div>
+          <div class="form-field">
+            <label>SIT USN</label>
+            <input class="input mono" name="student_usn" value="${esc(user && user.usn ? user.usn : "")}" placeholder="e.g., 4SN25AE006" />
+          </div>
+          <div class="form-field">
+            <label>Semester &amp; Section *</label>
+            <input class="input" name="semester_label" required value="Sem 1 · AE Sec A" />
+          </div>
+          <div class="form-field">
+            <label>SIDE Pathway Stage *</label>
+            <select class="select" name="side_stage">
+              <option value="Step 1 · Problem Discovery">Step 1 · Problem Discovery (Sem 1)</option>
+              <option value="Step 2 · Working Prototype">Step 2 · Working Prototype (Sem 2)</option>
+              <option value="Step 3 · IP & Research">Step 3 · IP &amp; Research (Patent / Journal)</option>
+              <option value="Step 4 · Venture Track">Step 4 · Venture Track (SIT Yukti / Incubation)</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label>Aligned Avartan Laboratory</label>
+            <select class="select" name="linked_club">
+              <option value="saosc">SAOSC (Drones &amp; RC)</option>
+              <option value="lakshya">Srinivas Lakshya (CubeSats &amp; Rocketry)</option>
+              <option value="parallax">Aero Parallax (AR / VR &amp; Digital Twins)</option>
+              <option value="department">Department of Aeronautical Engineering</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label>Stakeholders Interviewed *</label>
+            <input class="input" type="number" name="stakeholders_interviewed" value="6" min="1" max="50" required />
+          </div>
+          <div class="form-field">
+            <label>Field Observation Site *</label>
+            <input class="input" name="field_site" required placeholder="e.g., Valachil &amp; Bantwal, Mangaluru" />
+          </div>
+          <div class="form-field">
+            <label>Team Members</label>
+            <input class="input" name="team_members" placeholder="Comma-separated student names" />
+          </div>
+          <div class="form-field full">
+            <label>Mapped UN SDGs (comma-separated)</label>
+            <input class="input" name="sdg_tags" value="SDG 9 · Industry & Innovation, SDG 11 · Sustainable Cities" />
+          </div>
+          <div class="form-field full">
+            <label>Observed Real-World Problem Statement (Discover Before You Design) *</label>
+            <textarea class="textarea" name="problem_statement" required placeholder="Describe the real field problem observed through stakeholder conversations and site visits..."></textarea>
+          </div>
+          <div class="form-field full">
+            <label>Prototype Progress / Validation Summary</label>
+            <textarea class="textarea" name="prototype_summary" placeholder="Summarize your Sem 2 prototype, lab testing, Yukti filing, or planned next step..."></textarea>
+          </div>
+          <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
+            <button type="button" class="btn btn-secondary" id="cancel-idt-sub">Cancel</button>
+            <button type="submit" class="btn btn-primary">${isHod ? "Publish to IDT Showcase" : "Submit for HOD Verification"}</button>
+          </div>
+        </form>
+      `,
+      onMount(root) {
+        root.querySelector("#cancel-idt-sub").addEventListener("click", closeModal);
+        root.querySelector("#idt-submit-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          try {
+            const res = await global.AvartanAPI.createIdtProject({
+              title: fd.get("title"),
+              discovery_code: fd.get("discovery_code"),
+              side_enrollment_id: fd.get("side_enrollment_id"),
+              student_name: fd.get("student_name"),
+              student_usn: fd.get("student_usn"),
+              semester_label: fd.get("semester_label"),
+              side_stage: fd.get("side_stage"),
+              linked_club: fd.get("linked_club"),
+              stakeholders_interviewed: Number(fd.get("stakeholders_interviewed") || 5),
+              field_site: fd.get("field_site"),
+              team_members: fd.get("team_members"),
+              sdg_tags: fd.get("sdg_tags"),
+              problem_statement: fd.get("problem_statement"),
+              prototype_summary: fd.get("prototype_summary"),
+            });
+            showToast(res.message, "success");
+            closeModal();
+            if (onSuccess) onSuccess();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      },
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Seamless Alumni Mentorship & Validation Feedback Modal on Student IDT Work
+  // ---------------------------------------------------------------------------
+  function openIdtFeedbackModal(project, user, onSuccess) {
+    let mappedProfile = user
+      ? {
+          alumni_reg_no: user.alumni_reg_no || "",
+          full_name: user.full_name,
+          email: user.email,
+          batch_year: user.batch_year,
+          company_or_title: user.company_or_title || "",
+          linkedin_url: user.linkedin_url || "",
+          identifier: user.alumni_reg_no || user.email,
+        }
+      : null;
+
+    openModal({
+      title: `Alumni Mentorship Feedback — ${project.discovery_code}`,
+      bodyHtml: `
+        <div class="callout callout-info" style="font-size:0.84rem;margin-bottom:14px;">
+          <strong>${esc(project.title)}</strong><br/>
+          <span style="color:var(--ink-muted);">Team: ${esc(project.student_name)}${project.student_usn ? ` (${esc(project.student_usn)})` : ""} · ${esc(project.side_stage)} · ${esc(project.field_site)}</span>
+        </div>
+
+        <div id="idt-fb-identity-slot" style="margin-bottom:14px;"></div>
+
+        <form id="idt-fb-form" class="form-grid">
+          <div class="form-field full">
+            <label>Mentorship Focus *</label>
+            <select class="select" name="feedback_type">
+              <option value="Design Validation">Design Validation</option>
+              <option value="Prototype Mentorship">Prototype Mentorship</option>
+              <option value="Field Testing Advice">Field Testing Advice</option>
+              <option value="IP & Research Guidance">IP &amp; Research Guidance</option>
+              <option value="Industry Connection">Industry Connection</option>
+            </select>
+          </div>
+          <div class="form-field full">
+            <label>Technical Guidance / Industry Feedback for the Student Team *</label>
+            <textarea class="textarea" name="comment" required placeholder="Share domain validation, design trade-offs, test suggestions, or offer a quick review call..."></textarea>
+          </div>
+          <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
+            <button type="button" class="btn btn-secondary" id="cancel-idt-fb">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="btn-submit-idt-fb">Post Alumni Mentorship Note</button>
+          </div>
+        </form>
+      `,
+      onMount(root) {
+        const slot = root.querySelector("#idt-fb-identity-slot");
+        const submitBtn = root.querySelector("#btn-submit-idt-fb");
+
+        function renderIdentity() {
+          if (mappedProfile) {
+            submitBtn.disabled = false;
+            slot.innerHTML = `
+              <div class="mapped-alumni-card">
+                <div>
+                  <div class="mono" style="font-size:0.7rem;color:#0369a1;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;">Verified Profile Mapped</div>
+                  <strong style="font-size:0.96rem;color:var(--ink);">${esc(mappedProfile.full_name)}</strong>
+                  ${mappedProfile.alumni_reg_no ? `<span class="asset-tag-pill" style="margin-left:6px;">${esc(mappedProfile.alumni_reg_no)}</span>` : ""}
+                  <div style="font-size:0.8rem;color:var(--ink-muted);margin-top:2px;">
+                    ${esc(mappedProfile.company_or_title || "SIT Alumni Network")}${mappedProfile.batch_year ? ` · Batch of ${esc(mappedProfile.batch_year)}` : ""}
+                  </div>
+                </div>
+                <div style="display:flex;gap:8px;align-items:center;">
+                  ${mappedProfile.linkedin_url ? `<a href="${esc(mappedProfile.linkedin_url)}" target="_blank" rel="noopener noreferrer" class="social-btn linkedin">LinkedIn Connected</a>` : ""}
+                  ${!user ? `<button type="button" class="btn btn-secondary btn-xs" id="btn-idt-change-alum">Change</button>` : ""}
+                </div>
+              </div>
+            `;
+            const changeBtn = slot.querySelector("#btn-idt-change-alum");
+            if (changeBtn) {
+              changeBtn.addEventListener("click", () => {
+                mappedProfile = null;
+                renderIdentity();
+              });
+            }
+          } else {
+            submitBtn.disabled = true;
+            slot.innerHTML = `
+              <div class="alumni-lookup-box">
+                <div style="font-size:0.82rem;font-weight:700;color:var(--ink);margin-bottom:6px;">Map Your Profile with Avartan Alumni ID, Email, or USN</div>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                  <input class="input mono" id="idt-fb-lookup-input" style="flex:1;min-width:200px;" placeholder="e.g., AVT-ALM-2021-002 or email" />
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-idt-fb-lookup">Map Profile</button>
+                </div>
+                <div style="font-size:0.76rem;color:var(--ink-subtle);margin-top:6px;">
+                  Not registered yet? Use <strong>Register Once (Connect LinkedIn)</strong> on the Alumni Portal to obtain your permanent Avartan Alumni ID.
+                </div>
+              </div>
+            `;
+            const runLookup = async () => {
+              const q = (slot.querySelector("#idt-fb-lookup-input").value || "").trim();
+              if (!q) {
+                showToast("Enter your Avartan Alumni ID, Email, or USN.", "error");
+                return;
+              }
+              try {
+                const res = await global.AvartanAPI.lookupAlumni(q);
+                mappedProfile = { ...res.profile, identifier: res.profile.alumni_reg_no || res.profile.email };
+                showToast(`Profile mapped to ${res.profile.full_name}.`, "success");
+                renderIdentity();
+              } catch (err) {
+                showToast(err.message, "error");
+              }
+            };
+            slot.querySelector("#btn-idt-fb-lookup").addEventListener("click", runLookup);
+            slot.querySelector("#idt-fb-lookup-input").addEventListener("keydown", (ev) => {
+              if (ev.key === "Enter") {
+                ev.preventDefault();
+                runLookup();
+              }
+            });
+          }
+        }
+
+        renderIdentity();
+        root.querySelector("#cancel-idt-fb").addEventListener("click", closeModal);
+        root.querySelector("#idt-fb-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          if (!mappedProfile) {
+            showToast("Please map your Avartan Alumni ID before submitting feedback.", "error");
+            return;
+          }
+          const fd = new FormData(e.target);
+          try {
+            const res = await global.AvartanAPI.submitIdtFeedback(project.id, {
+              alumni_identifier: mappedProfile.identifier,
+              feedback_type: fd.get("feedback_type"),
+              comment: fd.get("comment"),
+            });
+            showToast(res.message, "success");
+            closeModal();
+            if (onSuccess) onSuccess();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      },
+    });
+  }
+
   global.AvartanUI = {
     esc,
     showToast,
@@ -2926,5 +3237,7 @@
     openComponentRequestModal,
     openComponentPledgeModal,
     openConfirmComponentReceiptModal,
+    openIdtSubmitModal,
+    openIdtFeedbackModal,
   };
 })(window);

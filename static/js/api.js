@@ -45,6 +45,17 @@
     reviewComponentRequest: (id, approval_status) => request("POST", `/api/alumni/component-requests/${id}/approval`, { approval_status }),
     pledgeComponent: (id, payload) => request("POST", `/api/alumni/component-requests/${id}/pledge`, payload),
     confirmComponentReceipt: (id, payload) => request("POST", `/api/alumni/component-contributions/${id}/receive`, payload || {}),
+    idtProjects: (params = {}) => {
+      const p = new URLSearchParams();
+      if (params.stage && params.stage !== "all") p.set("stage", params.stage);
+      if (params.club && params.club !== "all") p.set("club", params.club);
+      if (params.q) p.set("q", params.q);
+      const qs = p.toString();
+      return request("GET", qs ? `/api/idt/projects?${qs}` : "/api/idt/projects");
+    },
+    createIdtProject: (payload) => request("POST", "/api/idt/projects", payload),
+    reviewIdtProject: (id, approval_status) => request("POST", `/api/idt/projects/${id}/approval`, { approval_status }),
+    submitIdtFeedback: (id, payload) => request("POST", `/api/idt/projects/${id}/feedback`, payload),
     governanceDashboard: () => request("GET", "/api/governance/dashboard"),
     noDuesReport: (usn) => request("GET", usn ? `/api/reports/no-dues?usn=${encodeURIComponent(usn)}` : "/api/reports/no-dues"),
     annualReport: () => request("GET", "/api/reports/annual"),

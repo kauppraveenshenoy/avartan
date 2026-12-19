@@ -480,6 +480,46 @@ CREATE TABLE IF NOT EXISTS parallax_assets (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS idt_projects (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    discovery_code TEXT NOT NULL UNIQUE,
+    side_enrollment_id TEXT DEFAULT '',
+    student_user_id INTEGER REFERENCES users(id),
+    student_name TEXT NOT NULL,
+    student_usn TEXT DEFAULT '',
+    semester_label TEXT NOT NULL DEFAULT 'Sem 1 · AE',
+    team_members TEXT DEFAULT '',
+    title TEXT NOT NULL,
+    problem_statement TEXT NOT NULL,
+    field_site TEXT NOT NULL,
+    stakeholders_interviewed INTEGER NOT NULL DEFAULT 5,
+    sdg_tags TEXT NOT NULL DEFAULT '',
+    side_stage TEXT NOT NULL DEFAULT 'Step 1 · Problem Discovery',
+    linked_club TEXT NOT NULL DEFAULT 'department',
+    prototype_summary TEXT DEFAULT '',
+    side_badges TEXT DEFAULT '',
+    evidence_url TEXT DEFAULT '',
+    image_url TEXT DEFAULT '',
+    approval_status TEXT NOT NULL DEFAULT 'published' CHECK(approval_status IN ('pending_hod', 'published', 'declined')),
+    verified_by INTEGER REFERENCES users(id),
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS idt_alumni_feedback (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL REFERENCES idt_projects(id) ON DELETE CASCADE,
+    alumni_user_id INTEGER REFERENCES users(id),
+    alumni_reg_no TEXT DEFAULT '',
+    alumni_name TEXT NOT NULL,
+    alumni_email TEXT NOT NULL,
+    alumni_batch INTEGER,
+    alumni_org TEXT NOT NULL,
+    alumni_linkedin TEXT DEFAULT '',
+    feedback_type TEXT NOT NULL DEFAULT 'Design Validation',
+    comment TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -541,6 +581,10 @@ def init_db(db_path: str | Path | None = None, seed: bool = True) -> Path:
                 existing_comp = conn.execute("SELECT COUNT(*) AS cnt FROM component_requests").fetchone()["cnt"]
                 if existing_comp == 0:
                     seed_component_requests(conn)
+                    conn.commit()
+                existing_idt = conn.execute("SELECT COUNT(*) AS cnt FROM idt_projects").fetchone()["cnt"]
+                if existing_idt == 0:
+                    seed_idt_projects(conn)
                     conn.commit()
     finally:
         conn.close()
@@ -1228,6 +1272,7 @@ def seed_data(conn: sqlite3.Connection) -> None:
     )
 
     seed_component_requests(conn)
+    seed_idt_projects(conn)
 
 
 def seed_component_requests(conn: sqlite3.Connection) -> None:
@@ -1410,3 +1455,142 @@ def seed_component_requests(conn: sqlite3.Connection) -> None:
                 )
             if cc_id:
                 conn.execute("UPDATE component_contributions SET inducted_item_id = ? WHERE id = ?", (inv_id, cc_id))
+
+
+def seed_idt_projects(conn: sqlite3.Connection) -> None:
+    """Seed Aeronautical Engineering student projects aligned with the SITMNG SIDE / IDT Framework."""
+    now = datetime.now()
+
+    def ts(days_offset: int = 0) -> str:
+        return (now + timedelta(days=days_offset)).strftime("%Y-%m-%d %H:%M:%S")
+
+    uid = {row["email"]: row["id"] for row in conn.execute("SELECT id, email FROM users").fetchall()}
+    hod_id = uid.get("hod.aero@sitmng.ac.in")
+
+    projects = [
+        (
+            "SIDE-2026-SIT-AE-001", "SIDESIT26AE006", None, "Devika Shetty", "4SN25AE006",
+            "Sem 1 · AE Sec A", "Devika Shetty, Pratham Acharya, Chinmayi Rao",
+            "Monsoon-Resilient Arecanut Orchard Thermal Stress & Blight Scouting Protocol",
+            "Smallholder coastal plantations across Bantwal and Valachil lose 18–25% of annual arecanut yield to rapid post-monsoon fungal blight undetected from ground level across steep terrain. Field conversations with eight farmers and agronomists showed the gap for a low-altitude aerial scouting protocol using campus open-source quadcopters instead of unaffordable commercial survey contracts.",
+            "Bantwal & Valachil Plantation Belt, Dakshina Kannada", 8,
+            "SDG 2 · Zero Hunger, SDG 9 · Industry & Innovation, SDG 15 · Life on Land",
+            "Step 1 · Problem Discovery", "saosc",
+            "Field observation dossier and stakeholder validation report completed on SITMNG SIDE portal; transitioning to SAOSC multi-spectral sensor testbed in Semester 2.",
+            "Field Explorer, Voice Listener, Verified Proof, SDG Champion",
+            "https://sitmng.ac.in/idt/", "/static/images/club-saosc.jpg",
+            "published", hod_id, ts(-19)
+        ),
+        (
+            "SIDE-2026-SIT-AE-002", "SIDESIT25AE018", uid.get("meghana.student@sitmng.ac.in"), "Meghana Bhat", "4SN24AE018",
+            "Sem 2 · AE Sec A", "Meghana Bhat, Vignesh Naik, Harshitha Alva",
+            "Acoustic Stall Warning & Coastal Crosswind Gust Logger for Campus RC Trainers",
+            "Student pilots flying trainer RC aircraft during afternoon coastal sea-breeze transitions frequently enter uncommanded low-altitude stalls because basic telemetry provides no real-time audible angle-of-attack margin at the flight line.",
+            "SIT Aero Open Flight Field & Lab 104, Valachil", 7,
+            "SDG 4 · Quality Education, SDG 9 · Industry & Innovation",
+            "Step 2 · Working Prototype", "saosc",
+            "Working Arduino Nano + differential Pitot micro-sensor bench prototype calibrated in Lab 104, issuing progressive audio stall cues at 85% critical angle of attack during ground-roll trials.",
+            "Field Explorer, Impact Spotter, Voice Listener, Verified Proof",
+            "https://sitmng.ac.in/idt/", "/static/images/gallery-sensors-kit.jpg",
+            "published", hod_id, ts(-15)
+        ),
+        (
+            "SIDE-2026-SIT-AE-003", "SIDESIT24AE008", uid.get("ananya.lakshya@sitmng.ac.in"), "Ananya Rao", "4SN23AE008",
+            "Sem 6 · AE (Lakshya Track)", "Ananya Rao, Pranav Shetty, Aditi Kamath",
+            "Biodegradable Bio-Composite Atmospheric Micro-Sonde Shell for Coastal Profiling",
+            "Expendable weather radiosonde housings descending over coastal waters leave persistent non-degradable foam and plastic debris. Field discussions with six coastal weather observers and fishermen representatives identified the need for biodegradable descent enclosures with predictable aerodynamic drag.",
+            "Panambur Coast & IMD Mangaluru Weather Station", 6,
+            "SDG 13 · Climate Action, SDG 14 · Life Below Water, SDG 9 · Industry & Innovation",
+            "Step 3 · IP & Research", "lakshya",
+            "3D-printed bio-PLA and natural coir-fiber CanSat descent enclosure validated for impact resilience in Srinivas Lakshya Lab 202; technical manuscript prepared for Yukti Innovation Repository and provisional patent disclosure.",
+            "Field Explorer, Impact Spotter, Verified Proof, SDG Champion",
+            "https://sitmng.ac.in/idt/", "/static/images/club-lakshya.jpg",
+            "published", hod_id, ts(-12)
+        ),
+        (
+            "SIDE-2026-SIT-AE-004", "SIDESIT25AE029", uid.get("rohan.parallax@sitmng.ac.in"), "Rohan Kulal", "4SN24AE029",
+            "Sem 4 · AE", "Rohan Kulal, Disha Bhandary, Siddharth Pai",
+            "Mixed-Reality Pre-Flight Turbine & Landing-Gear Inspection Guide for Trainees",
+            "Undergraduate aeronautical and aircraft maintenance trainees struggle to translate 2D structural diagrams into multi-stage compressor and landing-gear inspection sequences due to limited physical access to live turbine hardware.",
+            "Regional AME Hangar Visits & SIT Aero XR Studio (Lab 305)", 8,
+            "SDG 4 · Quality Education, SDG 8 · Decent Work & Growth, SDG 9 · Industry & Innovation",
+            "Step 2 · Working Prototype", "parallax",
+            "Interactive WebXR and Meta Quest 3 guided inspection prototype built inside Aero Parallax Studio highlighting blade-clearance checkpoints, torque sequences, and maintenance safety lockouts.",
+            "Field Explorer, Voice Listener, Impact Spotter, Verified Proof",
+            "https://sitmng.ac.in/idt/", "/static/images/club-parallax.jpg",
+            "published", hod_id, ts(-10)
+        ),
+        (
+            "SIDE-2026-SIT-AE-005", "SIDESIT24AE014", uid.get("karthik.saosc@sitmng.ac.in"), "Karthik Nayak", "4SN23AE014",
+            "Sem 6 · AE (SAOSC Track)", "Karthik Nayak, Shreya Kulkarni, Nikhil Hegde",
+            "Autonomous Monsoon Emergency Medical Micro-Glider for Western Ghats Cutoffs",
+            "Peak monsoon landslides in Dakshina Kannada routinely isolate hill hamlets from urgent diagnostic samples and lightweight medical kits for 12–48 hours. Interviews with eight primary health centre staff and disaster volunteers defined payload, rainproofing, and two-person field launch constraints.",
+            "Netravati Basin & Sullia Rural Health Outposts", 8,
+            "SDG 3 · Good Health & Well-Being, SDG 11 · Sustainable Cities, SDG 13 · Climate Action",
+            "Step 4 · Venture Track", "saosc",
+            "Originated as a Semester 1 SIDE field problem and evolved into the Garuda-X5 ArduPilot fixed-wing demonstrator at SAOSC; shortlisted under SIT Yukti Cell & Srinivas Incubation founder mentoring.",
+            "Field Explorer, Impact Spotter, Voice Listener, Verified Proof, SDG Champion",
+            "https://sitmng.ac.in/idt/", "/static/images/gallery-workshop-flight.jpg",
+            "published", hod_id, ts(-7)
+        ),
+        (
+            "SIDE-2026-SIT-AE-006", "SIDESIT24AE029", uid.get("shreya.saosc@sitmng.ac.in"), "Shreya Kulkarni", "4SN23AE029",
+            "Sem 6 · AE", "Shreya Kulkarni, Karthik Nayak, Varsha Nayak",
+            "Passive Noise-Damping Serrated Rotor Duct for Hospital-Adjacent UAV Operations",
+            "High-frequency multi-rotor blade-tip noise causes community friction during campus flight training and emergency medical UAV approaches near hospitals and residential blocks.",
+            "SIT Campus & Valachil Residential Perimeter, Mangaluru", 6,
+            "SDG 11 · Sustainable Cities, SDG 9 · Industry & Innovation",
+            "Step 2 · Working Prototype", "saosc",
+            "3D-printed serrated shrouded-rotor duct prototype achieving a 6.4 dB hover noise reduction at 10 meters during Lab 104 acoustic bench trials.",
+            "Field Explorer, Voice Listener, Verified Proof",
+            "https://sitmng.ac.in/idt/", "/static/images/flyer-saosc-drone.jpg",
+            "published", hod_id, ts(-4)
+        ),
+    ]
+    conn.executemany(
+        """
+        INSERT INTO idt_projects (
+            discovery_code, side_enrollment_id, student_user_id, student_name, student_usn,
+            semester_label, team_members, title, problem_statement, field_site,
+            stakeholders_interviewed, sdg_tags, side_stage, linked_club, prototype_summary,
+            side_badges, evidence_url, image_url, approval_status, verified_by, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        projects,
+    )
+
+    pid = {r["discovery_code"]: r["id"] for r in conn.execute("SELECT id, discovery_code FROM idt_projects").fetchall()}
+    feedbacks = [
+        (
+            pid["SIDE-2026-SIT-AE-005"], uid.get("sanjana.alumni@uavtech.in"), "AVT-ALM-2021-002",
+            "Sanjana Pai", "sanjana.alumni@uavtech.in", 2021, "Lead GNC Engineer, AeroDynamics India",
+            "https://linkedin.com/in/sanjana-pai-gnc", "Prototype Mentorship",
+            "Strong field validation with primary health centre staff. For Western Ghats rain-gust margins, add a dual Pitot-static heater sleeve and test ArduPlane EKF3 wind estimation at 12 m/s crosswinds; glad to review your telemetry logs.",
+            ts(-5)
+        ),
+        (
+            pid["SIDE-2026-SIT-AE-003"], uid.get("deepak.alumni@aerospace.in"), "AVT-ALM-2019-001",
+            "Deepak M. K.", "deepak.alumni@aerospace.in", 2019, "Founder & Systems Engineer, Lakshya Space",
+            "https://linkedin.com/in/deepak-mk-lakshyaspace", "IP & Research Guidance",
+            "Practical coastal sustainability focus. Recommend running a 48-hour saltwater immersion degradation curve on the coir-reinforced bio-PLA coupons before locking the provisional patent claims.",
+            ts(-8)
+        ),
+        (
+            pid["SIDE-2026-SIT-AE-004"], uid.get("varun.alumni@xrflight.io"), "AVT-ALM-2022-003",
+            "Varun Acharya", "varun.alumni@xrflight.io", 2022, "XR Simulation Architect, SkySim Labs",
+            "https://linkedin.com/in/varun-acharya-xr", "Design Validation",
+            "Well aligned with AME inspection pain points. Adding spatial voice-guided torque callouts and a checklist completion score will make this directly adoptable by regional aviation training academies.",
+            ts(-6)
+        ),
+    ]
+    conn.executemany(
+        """
+        INSERT INTO idt_alumni_feedback (
+            project_id, alumni_user_id, alumni_reg_no, alumni_name, alumni_email, alumni_batch,
+            alumni_org, alumni_linkedin, feedback_type, comment, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        feedbacks,
+    )

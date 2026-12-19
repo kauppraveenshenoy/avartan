@@ -749,6 +749,85 @@ class AvartanPlatformTest(unittest.TestCase):
         self.assertEqual(kiran_honor["components_count"], 1)
         self.assertEqual(kiran_honor["tier"], "Stratosphere Fellow")
 
+    def test_13_sitmng_idt_showcase_and_alumni_feedback(self) -> None:
+        # 1. Public IDT Showcase lists seeded SITMNG SIDE projects & bridges to sitmng.ac.in/idt/
+        st, idt, _ = self._req("GET", "/api/idt/projects")
+        self.assertEqual(st, 200, f"IDT showcase failed: {idt}")
+        self.assertEqual(idt["portal_meta"]["url"], "https://sitmng.ac.in/idt/")
+        self.assertGreaterEqual(idt["summary"]["published_projects"], 6)
+
+        # 2. Alumni Portal exposes Student IDT Glimpse & Recruiter Portfolio links verified IDT record
+        _, portal, _ = self._req("GET", "/api/alumni/portal")
+        self.assertEqual(portal["idt_portal_url"], "https://sitmng.ac.in/idt/")
+        self.assertEqual(len(portal["idt_glimpse"]), 3)
+
+        _, karthik_res, _ = self._req("GET", "/api/contributors/4SN23AE014")
+        self.assertTrue(
+            any(p["discovery_code"] == "SIDE-2026-SIT-AE-005" for p in karthik_res["dossier"].get("idt_projects", [])),
+            f"Expected SIDE-2026-SIT-AE-005 in Karthik's portfolio: {karthik_res['dossier'].get('idt_projects')}",
+        )
+
+        # 3. Student submits an AE IDT discovery -> enters pending_hod until HOD verifies & publishes
+        student_cookie = self._login("meghana.student@sitmng.ac.in")
+        st_sub, created, _ = self._req(
+            "POST",
+            "/api/idt/projects",
+            {
+                "title": "Solar-Powered Runway Wildlife Acoustic Deterrent for Coastal Airstrips",
+                "side_enrollment_id": "SIDESIT26AE018",
+                "semester_label": "Sem 2 · AE Sec A",
+                "side_stage": "Step 2 · Working Prototype",
+                "linked_club": "saosc",
+                "field_site": "Bajpe & Valachil Perimeter, Mangaluru",
+                "stakeholders_interviewed": 6,
+                "sdg_tags": "SDG 9 · Industry & Innovation, SDG 15 · Life on Land",
+                "problem_statement": "Coastal bird activity near training strips increases flight-safety risk during early morning sorties.",
+                "prototype_summary": "Directional ultrasonic + acoustic test unit validated on SIT Aero ground field.",
+            },
+            cookie=student_cookie,
+        )
+        self.assertEqual(st_sub, 201, f"IDT submit failed: {created}")
+        self.assertEqual(created["approval_status"], "pending_hod")
+        proj_id = created["id"]
+
+        # Non-HOD cannot publish pending IDT project (403)
+        st_forbid, _, _ = self._req(
+            "POST",
+            f"/api/idt/projects/{proj_id}/approval",
+            {"approval_status": "published"},
+            cookie=student_cookie,
+        )
+        self.assertEqual(st_forbid, 403)
+
+        # HOD verifies & publishes
+        hod_cookie = self._login("hod.aero@sitmng.ac.in")
+        st_pub, _, _ = self._req(
+            "POST",
+            f"/api/idt/projects/{proj_id}/approval",
+            {"approval_status": "published"},
+            cookie=hod_cookie,
+        )
+        self.assertEqual(st_pub, 200)
+
+        # 4. Alumnus posts mentorship feedback using ONLY permanent Avartan Alumni ID (zero re-entry)
+        st_fb, fb_res, _ = self._req(
+            "POST",
+            f"/api/idt/projects/{proj_id}/feedback",
+            {
+                "alumni_identifier": "AVT-ALM-2021-002",
+                "feedback_type": "Field Testing Advice",
+                "comment": "Log acoustic attenuation at 50 m and 100 m in humid coastal air before finalizing transducer selection.",
+            },
+        )
+        self.assertEqual(st_fb, 201, f"Alumni IDT feedback failed: {fb_res}")
+        self.assertEqual(fb_res["alumni_name"], "Sanjana Pai")
+        self.assertEqual(fb_res["alumni_reg_no"], "AVT-ALM-2021-002")
+
+        _, idt_after, _ = self._req("GET", "/api/idt/projects")
+        found = next(p for p in idt_after["projects"] if p["id"] == proj_id)
+        self.assertEqual(found["feedback_count"], 1)
+        self.assertEqual(found["feedback"][0]["alumni_reg_no"], "AVT-ALM-2021-002")
+
 
 if __name__ == "__main__":
     unittest.main()
