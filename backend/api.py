@@ -27,6 +27,29 @@ VALID_CONTRIBUTION_TYPES = (
     "Industry Problem Statement",
 )
 VALID_DELIVERY_MODES = ("On-Campus at SIT", "Live Online", "Hybrid")
+VALID_COMPONENT_CATEGORIES = (
+    "Sensor",
+    "Actuator",
+    "Avionics & Flight Controller",
+    "Telemetry & RF",
+    "Propulsion & Test Instrumentation",
+    "XR & Computing Hardware",
+    "Structural & Airframe",
+)
+VALID_DISPATCH_METHODS = (
+    "Direct Courier Shipment",
+    "Vendor Direct Delivery",
+    "In-Person Campus Delivery",
+)
+DEPARTMENT_SHIPPING_ADDRESS = {
+    "recipient": "Dr. Praveen Shenoy, Professor & Head of Department",
+    "department": "Department of Aeronautical Engineering",
+    "institution": "Srinivas Institute of Technology",
+    "street": "Valachil, Merlapadavu",
+    "city_pin": "Mangaluru — 574143, Karnataka, India",
+    "contact_email": "hod.aero@sitmng.ac.in",
+    "instruction": "Please mention the Club Name and Request Reference Code (e.g., AVT-COMP-001) on the shipping label for direct laboratory receipt and formal recognition.",
+}
 
 
 class APIError(Exception):
@@ -97,6 +120,10 @@ def get_bootstrap(conn: sqlite3.Connection, user: dict[str, Any] | None, host_cl
             "SELECT COUNT(*) AS cnt FROM expertise_needs WHERE club_slug = ? AND status = 'open'",
             (slug,),
         ).fetchone()["cnt"]
+        club_dict["open_component_requests"] = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM component_requests WHERE club_slug = ? AND approval_status = 'published' AND status IN ('open', 'pledged', 'partially_received')",
+            (slug,),
+        ).fetchone()["cnt"]
         clubs.append(club_dict)
 
     stats = {
@@ -118,6 +145,12 @@ def get_bootstrap(conn: sqlite3.Connection, user: dict[str, Any] | None, host_cl
         ).fetchone()["cnt"],
         "rd_collaborations_active": conn.execute(
             "SELECT COUNT(*) AS cnt FROM alumni_rd_collaborations WHERE status IN ('discussion_scheduled', 'active_collab', 'completed')"
+        ).fetchone()["cnt"],
+        "open_component_requests": conn.execute(
+            "SELECT COUNT(*) AS cnt FROM component_requests WHERE approval_status = 'published' AND status IN ('open', 'pledged', 'partially_received')"
+        ).fetchone()["cnt"],
+        "received_component_contributions": conn.execute(
+            "SELECT COUNT(*) AS cnt FROM component_contributions WHERE status = 'received'"
         ).fetchone()["cnt"],
     }
 
@@ -145,7 +178,7 @@ def get_bootstrap(conn: sqlite3.Connection, user: dict[str, Any] | None, host_cl
             "college": "Srinivas Institute of Technology, Mangaluru",
             "hod": "Dr. Praveen Shenoy",
             "domain": "avartan.in",
-            "non_monetary_policy": "Strictly Zero Monetary Contributions — Alumni contribute exclusively through workshops, tech talks, project reviews, and mentorship.",
+            "non_monetary_policy": "Direct In-Kind & Academic Mentorship Charter — Alumni contribute directly through laboratory components, technical workshops, career opportunities, and collaborative R&D, with no monetary transactions.",
         },
         "user": user,
         "clubs": clubs,
@@ -1038,7 +1071,7 @@ def submit_alumni_contribution(conn: sqlite3.Connection, user: dict[str, Any] | 
     conn.commit()
     return {
         "id": cur.lastrowid,
-        "message": "Thank you! Your non-monetary workshop/tech talk proposal has been sent to the HOD & Faculty Coordinator for scheduling.",
+        "message": "Your workshop proposal has been submitted to the Head of Department for scheduling.",
     }
 
 
@@ -1194,7 +1227,7 @@ def volunteer_for_need(conn: sqlite3.Connection, user: dict[str, Any] | None, ne
         ),
     )
     conn.commit()
-    return {"message": f"Thank you, {alumni_name}! You've been matched to this need and a session proposal has been sent to the HOD for scheduling."}
+    return {"message": f"Thank you, {alumni_name}. Your commitment has been recorded and a session proposal has been submitted to the Head of Department for scheduling."}
 
 
 # ---------------------------------------------------------------------------
@@ -1492,6 +1525,8 @@ def get_governance_dashboard(conn: sqlite3.Connection, user: dict[str, Any] | No
         ]
 
     pending_rd = []
+    pending_component_requests = []
+    pending_component_shipments = []
     if auth.can_approve_alumni(user):
         pending_rd = [
             dict(r)
@@ -1499,6 +1534,34 @@ def get_governance_dashboard(conn: sqlite3.Connection, user: dict[str, Any] | No
                 "SELECT * FROM alumni_rd_collaborations WHERE status IN ('pending_review', 'discussion_scheduled') ORDER BY created_at DESC"
             ).fetchall()
         ]
+        pending_component_requests = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT cr.*, c.short_name AS club_short_name
+                FROM component_requests cr
+                JOIN clubs c ON c.slug = cr.club_slug
+                WHERE cr.approval_status = 'pending_hod'
+                ORDER BY cr.created_at DESC
+                """
+            ).fetchall()
+        ]
+
+    pending_component_shipments = [
+        dict(r)
+        for r in conn.execute(
+            f"""
+            SELECT cc.*, cr.request_code, cr.component_name, cr.project_name, cr.club_slug, cr.unit,
+                   c.short_name AS club_short_name
+            FROM component_contributions cc
+            JOIN component_requests cr ON cr.id = cc.request_id
+            JOIN clubs c ON c.slug = cr.club_slug
+            WHERE cr.club_slug IN ({placeholders}) AND cc.status IN ('pledged', 'in_transit')
+            ORDER BY cc.created_at DESC
+            """,
+            visible_clubs,
+        ).fetchall()
+    ]
 
     roster = [
         dict(r)
@@ -1538,6 +1601,8 @@ def get_governance_dashboard(conn: sqlite3.Connection, user: dict[str, Any] | No
         "pending_alumni": pending_alumni,
         "pending_safety": pending_safety,
         "pending_rd": pending_rd,
+        "pending_component_requests": pending_component_requests,
+        "pending_component_shipments": pending_component_shipments,
         "roster": roster,
         "graduating_batches": graduating_batches,
         "is_hod": auth.is_hod(user),
@@ -1609,7 +1674,7 @@ def update_member_role(conn: sqlite3.Connection, user: dict[str, Any] | None, me
     if payload.get("revoke"):
         conn.execute("UPDATE club_memberships SET status = 'revoked' WHERE id = ?", (membership_id,))
         conn.commit()
-        return {"message": "Member access revoked cleanly."}
+        return {"message": "Member access has been revoked."}
 
     new_role = str(payload.get("club_role", "")).strip()
     if new_role not in ("club_lead", "custodian", "member", "faculty_coordinator"):
@@ -1652,7 +1717,7 @@ def execute_batch_handover(conn: sqlite3.Connection, user: dict[str, Any] | None
         names = ", ".join(f"{r['borrower_name']} ({r['borrower_usn']}: {r['cnt']} items)" for r in open_loans)
         raise APIError(
             409,
-            f"Cannot complete handover cleanly — unreturned lab hardware held by: {names}. Clear No-Dues first or confirm force handover.",
+            f"Unable to complete batch handover — unreturned laboratory hardware is held by: {names}. Clear No-Dues first or confirm override handover.",
         )
 
     # Transition students -> verified alumni & convert active memberships -> alumni_mentor (graduated)
@@ -1823,17 +1888,32 @@ def get_annual_report(conn: sqlite3.Connection) -> dict[str, Any]:
         ).fetchall()
     ]
     alumni_jobs_count = conn.execute("SELECT COUNT(*) AS cnt FROM alumni_job_openings").fetchone()["cnt"]
+    alumni_components = [
+        dict(r)
+        for r in conn.execute(
+            """
+            SELECT cc.alumni_name, cc.alumni_batch, cc.alumni_org, cc.quantity_pledged, cc.received_at,
+                   cr.request_code, cr.component_name, cr.project_name, cr.unit, c.short_name AS club_short_name
+            FROM component_contributions cc
+            JOIN component_requests cr ON cr.id = cc.request_id
+            JOIN clubs c ON c.slug = cr.club_slug
+            WHERE cc.status = 'received'
+            ORDER BY cc.received_at DESC, cc.id DESC
+            """
+        ).fetchall()
+    ]
 
     return {
         "generated_at": now_ts(),
         "institution": "Srinivas Institute of Technology, Mangaluru",
         "department": "Department of Aeronautical Engineering",
         "hod": "Dr. Praveen Shenoy",
-        "non_monetary_note": "All alumni engagements recorded below represent voluntary academic and industry mentorship (workshops, technical lectures, career opportunities, and collaborative R&D).",
+        "non_monetary_note": "All alumni engagements recorded below represent voluntary academic, mentorship, and direct in-kind component contributions (laboratory hardware, technical workshops, career opportunities, and collaborative R&D) with no financial transactions.",
         "clubs": clubs_summary,
         "alumni_sessions": alumni_sessions,
         "alumni_rd_collaborations": rd_collabs,
         "alumni_jobs_count": alumni_jobs_count,
+        "alumni_component_contributions": alumni_components,
     }
 
 
@@ -2140,10 +2220,10 @@ def upload_media_file(user: dict[str, Any] | None, payload: dict[str, Any]) -> d
 # ---------------------------------------------------------------------------
 
 def _compute_honour_roll(conn: sqlite3.Connection) -> list[dict[str, Any]]:
-    """Aggregate every alumnus's non-monetary impact across Workshops, Careers & R&D into 4 aerospace tiers."""
+    """Aggregate alumni contributions across Components, Workshops, Careers & R&D into 4 departmental tiers."""
     profiles: dict[str, dict[str, Any]] = {}
 
-    def ensure_entry(email: str, name: str, batch: int | None, org: str) -> dict[str, Any]:
+    def ensure_entry(email: str, name: str, batch: int | None, org: str, linkedin: str = "") -> dict[str, Any]:
         key = email.strip().lower()
         if key not in profiles:
             u_row = conn.execute("SELECT * FROM users WHERE LOWER(email) = ?", (key,)).fetchone()
@@ -2154,8 +2234,10 @@ def _compute_honour_roll(conn: sqlite3.Connection) -> list[dict[str, Any]]:
                 "organization": (u_row["company_or_title"] if u_row and u_row["company_or_title"] else org),
                 "usn": u_row["usn"] if u_row else "",
                 "avatar_url": (u_row["avatar_url"] if u_row else "") or "",
-                "linkedin_url": (u_row["linkedin_url"] if u_row else "") or "",
+                "linkedin_url": (u_row["linkedin_url"] if u_row and u_row["linkedin_url"] else linkedin) or "",
                 "instagram_url": (u_row["instagram_url"] if u_row else "") or "",
+                "components_count": 0,
+                "component_items": [],
                 "workshops_count": 0,
                 "jobs_count": 0,
                 "rd_count": 0,
@@ -2165,13 +2247,33 @@ def _compute_honour_roll(conn: sqlite3.Connection) -> list[dict[str, Any]]:
                 "awarded_by": "Dr. Praveen Shenoy, Professor & Head of Department",
                 "awarded_at": today_str(),
             }
+        elif linkedin and not profiles[key]["linkedin_url"]:
+            profiles[key]["linkedin_url"] = linkedin
         return profiles[key]
 
-    # Seed all registered alumni users so active contributors show up cleanly
+    # Seed all registered alumni users so active contributors appear consistently
     for u in conn.execute("SELECT * FROM users WHERE global_role = 'alumni' AND is_active = 1").fetchall():
-        ensure_entry(u["email"], u["full_name"], u["batch_year"], u["company_or_title"])
+        ensure_entry(u["email"], u["full_name"], u["batch_year"], u["company_or_title"], u["linkedin_url"] or "")
 
-    # 1. Approved / Completed Workshops & Tech Talks (+2 pts each)
+    # 1. Verified Received In-Kind Component Contributions (+3 weight each)
+    for cc in conn.execute(
+        """
+        SELECT cc.*, cr.component_name, cr.project_name, cr.unit, cr.request_code, c.short_name AS club_short_name
+        FROM component_contributions cc
+        JOIN component_requests cr ON cr.id = cc.request_id
+        JOIN clubs c ON c.slug = cr.club_slug
+        WHERE cc.status = 'received'
+        ORDER BY cc.received_at DESC, cc.id DESC
+        """
+    ).fetchall():
+        p = ensure_entry(cc["alumni_email"], cc["alumni_name"], cc["alumni_batch"], cc["alumni_org"], cc["alumni_linkedin"] or "")
+        p["components_count"] += 1
+        p["component_items"].append(
+            f"{cc['component_name']} (×{cc['quantity_pledged']} {cc['unit']} for {cc['club_short_name']})"
+        )
+        p["highlights"].append(f"Component Contributed ({cc['club_short_name']}): {cc['component_name']}")
+
+    # 2. Approved / Completed Workshops & Technical Lectures (+2 weight each)
     for w in conn.execute(
         "SELECT * FROM alumni_contributions WHERE status IN ('approved', 'completed')"
     ).fetchall():
@@ -2179,22 +2281,22 @@ def _compute_honour_roll(conn: sqlite3.Connection) -> list[dict[str, Any]]:
         p["workshops_count"] += 1
         p["highlights"].append(f"{w['contribution_type']}: {w['title']}")
 
-    # 2. Career / Internship Openings (+1 pt each)
+    # 3. Career / Internship Openings (+1 weight each)
     for j in conn.execute("SELECT * FROM alumni_job_openings").fetchall():
         p = ensure_entry(j["alumni_email"], j["alumni_name"], j["alumni_batch"], j["company"])
         p["jobs_count"] += 1
         p["highlights"].append(f"Career Opening ({j['role_type']}): {j['title']} at {j['company']}")
 
-    # 3. R&D & SIT Collaborations (+3 pts each for active/completed/scheduled, +1 for pending)
+    # 4. R&D & Academic Collaborations (+3 weight each for active/completed/scheduled)
     for r in conn.execute(
         "SELECT * FROM alumni_rd_collaborations WHERE status != 'declined'"
     ).fetchall():
         p = ensure_entry(r["alumni_email"], r["alumni_name"], r["alumni_batch"], r["organization"])
         if r["status"] in ("discussion_scheduled", "active_collab", "completed"):
             p["rd_count"] += 1
-            p["highlights"].append(f"SIT R&D ({r['collab_type']}): {r['title']}")
+            p["highlights"].append(f"Academic R&D ({r['collab_type']}): {r['title']}")
 
-    # 4. Special HOD Distinctions / Citations
+    # 5. Direct HOD Distinctions / Citations
     for h in conn.execute("SELECT * FROM alumni_honors").fetchall():
         p = ensure_entry(h["alumni_email"], h["alumni_name"], None, "")
         p["hod_distinction"] = h["distinction_title"]
@@ -2204,15 +2306,15 @@ def _compute_honour_roll(conn: sqlite3.Connection) -> list[dict[str, Any]]:
 
     roll = []
     for p in profiles.values():
-        score = p["workshops_count"] * 2 + p["jobs_count"] * 1 + p["rd_count"] * 3
-        pillars = sum(1 for x in (p["workshops_count"], p["jobs_count"], p["rd_count"]) if x > 0)
+        score = p["components_count"] * 3 + p["workshops_count"] * 2 + p["jobs_count"] * 1 + p["rd_count"] * 3
+        pillars = sum(1 for x in (p["components_count"], p["workshops_count"], p["jobs_count"], p["rd_count"]) if x > 0)
         if score == 0 and not p["hod_distinction"]:
             continue
 
         if p["hod_distinction"]:
             tier = p["hod_distinction"]
             tier_key = "laureate" if "laureate" in tier.lower() or "karman" in tier.lower() or "kármán" in tier.lower() else "patron"
-        elif score >= 7:
+        elif score >= 8:
             tier = "Kármán Laureate"
             tier_key = "laureate"
         elif score >= 5 and pillars >= 2:
@@ -2227,6 +2329,9 @@ def _compute_honour_roll(conn: sqlite3.Connection) -> list[dict[str, Any]]:
 
         if not p["citation_note"]:
             parts = []
+            if p["components_count"]:
+                n = p["components_count"]
+                parts.append(f"{n} direct laboratory {'component contribution' if n == 1 else 'component contributions'}")
             if p["workshops_count"]:
                 n = p["workshops_count"]
                 parts.append(f"{n} technical {'workshop' if n == 1 else 'workshops'}")
@@ -2236,9 +2341,9 @@ def _compute_honour_roll(conn: sqlite3.Connection) -> list[dict[str, Any]]:
             if p["rd_count"]:
                 n = p["rd_count"]
                 parts.append(f"{n} collaborative R&D {'initiative' if n == 1 else 'initiatives'}")
-            joined = ", ".join(parts) or "mentorship to SIT Aeronautical students"
+            joined = ", ".join(parts) or "mentorship to SIT Aeronautical Engineering students"
             p["citation_note"] = (
-                f"Conferred the honour of {tier} in appreciation of voluntary academic and industry mentorship to the "
+                f"Conferred the distinction of {tier} in appreciation of voluntary academic, mentorship, and in-kind laboratory support to the "
                 f"Department of Aeronautical Engineering, Srinivas Institute of Technology, Mangaluru — "
                 f"contributing {joined}."
             )
@@ -2254,6 +2359,73 @@ def _compute_honour_roll(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     return roll
 
 
+def _list_component_requests(conn: sqlite3.Connection, user: dict[str, Any] | None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    is_fac = auth.is_faculty_or_hod(user)
+    rows = conn.execute(
+        """
+        SELECT cr.*, c.short_name AS club_short_name, c.name AS club_name, c.accent_color, c.location AS club_location
+        FROM component_requests cr
+        JOIN clubs c ON c.slug = cr.club_slug
+        ORDER BY
+            CASE cr.approval_status WHEN 'pending_hod' THEN 0 ELSE 1 END,
+            CASE cr.status WHEN 'open' THEN 1 WHEN 'pledged' THEN 2 WHEN 'partially_received' THEN 3 ELSE 4 END,
+            CASE cr.priority WHEN 'Essential' THEN 1 WHEN 'High Priority' THEN 2 ELSE 3 END,
+            cr.created_at DESC
+        """
+    ).fetchall()
+
+    requests_out: list[dict[str, Any]] = []
+    for r in rows:
+        rd = dict(r)
+        is_requester = bool(user and rd.get("requested_by_user_id") == user["id"])
+        if rd["approval_status"] != "published" and not is_fac and not is_requester:
+            continue
+        contribs = [
+            dict(c)
+            for c in conn.execute(
+                """
+                SELECT cc.*, u.avatar_url AS user_avatar_url, u.linkedin_url AS user_linkedin_url
+                FROM component_contributions cc
+                LEFT JOIN users u ON LOWER(u.email) = LOWER(cc.alumni_email)
+                WHERE cc.request_id = ?
+                ORDER BY CASE cc.status WHEN 'received' THEN 1 WHEN 'in_transit' THEN 2 ELSE 3 END, cc.created_at DESC
+                """,
+                (rd["id"],),
+            ).fetchall()
+        ]
+        for c in contribs:
+            c["avatar_url"] = c.pop("user_avatar_url", "") or ""
+            if not c.get("alumni_linkedin"):
+                c["alumni_linkedin"] = c.get("user_linkedin_url") or ""
+            c.pop("user_linkedin_url", None)
+        rd["contributions"] = contribs
+        rd["remaining_qty"] = max(0, int(rd["quantity_needed"]) - int(rd["quantity_pledged"]))
+        rd["can_confirm_receipt"] = auth.can_manage_inventory(user, rd["club_slug"])
+        requests_out.append(rd)
+
+    patrons = [
+        dict(p)
+        for p in conn.execute(
+            """
+            SELECT cc.*, cr.request_code, cr.component_name, cr.project_name, cr.category, cr.unit,
+                   c.short_name AS club_short_name, c.accent_color,
+                   u.avatar_url AS user_avatar_url, u.linkedin_url AS user_linkedin_url
+            FROM component_contributions cc
+            JOIN component_requests cr ON cr.id = cc.request_id
+            JOIN clubs c ON c.slug = cr.club_slug
+            LEFT JOIN users u ON LOWER(u.email) = LOWER(cc.alumni_email)
+            WHERE cc.status = 'received'
+            ORDER BY cc.received_at DESC, cc.id DESC
+            """
+        ).fetchall()
+    ]
+    for p in patrons:
+        p["avatar_url"] = p.pop("user_avatar_url", "") or ""
+        p["linkedin_url"] = p.get("alumni_linkedin") or p.pop("user_linkedin_url", "") or ""
+        p.pop("user_linkedin_url", None)
+    return requests_out, patrons
+
+
 def get_alumni_portal(conn: sqlite3.Connection, user: dict[str, Any] | None) -> dict[str, Any]:
     # 1. Career & Internship Openings
     user_usn = (user.get("usn") or "").upper() if user else ""
@@ -2267,7 +2439,7 @@ def get_alumni_portal(conn: sqlite3.Connection, user: dict[str, Any] | None) -> 
     jobs = []
     for r in conn.execute(
         """
-        SELECT j.*, COALESCE(c.short_name, 'All Aero Clubs') AS target_club_label,
+        SELECT j.*, COALESCE(c.short_name, 'All Aeronautical Labs') AS target_club_label,
                (SELECT COUNT(*) FROM job_interests ji WHERE ji.job_id = j.id) AS interest_count
         FROM alumni_job_openings j
         LEFT JOIN clubs c ON c.slug = j.target_club
@@ -2277,7 +2449,6 @@ def get_alumni_portal(conn: sqlite3.Connection, user: dict[str, Any] | None) -> 
         jd = dict(r)
         jd["skills_list"] = [s.strip() for s in (jd.get("skills_required") or "").split(",") if s.strip()]
         jd["has_applied"] = jd["id"] in applied_job_ids
-        # Show student applicants (with USN links to Recruiter Portfolio!) to HOD or the posting alumnus
         if auth.is_faculty_or_hod(user) or (user and user.get("email", "").lower() == jd["alumni_email"].lower()):
             jd["applicants"] = [
                 dict(a)
@@ -2290,10 +2461,10 @@ def get_alumni_portal(conn: sqlite3.Connection, user: dict[str, Any] | None) -> 
             jd["applicants"] = []
         jobs.append(jd)
 
-    # 2. R&D & SIT Collaborations (Direct line to Dr. Praveen Shenoy)
+    # 2. R&D & Academic Collaborations (Direct line to Dr. Praveen Shenoy)
     rd_rows = conn.execute(
         """
-        SELECT r.*, COALESCE(c.short_name, 'Department-Wide (SIT Aero)') AS target_lab_label
+        SELECT r.*, COALESCE(c.short_name, 'Department-Wide (SIT Aeronautical)') AS target_lab_label
         FROM alumni_rd_collaborations r
         LEFT JOIN clubs c ON c.slug = r.target_lab
         ORDER BY CASE r.status
@@ -2307,17 +2478,31 @@ def get_alumni_portal(conn: sqlite3.Connection, user: dict[str, Any] | None) -> 
     rd_collabs = []
     for r in rd_rows:
         rd = dict(r)
-        # Publicly showcase active/scheduled/completed collaborations; show pending to HOD or submitting alumnus
         if rd["status"] in ("active_collab", "discussion_scheduled", "completed") or auth.is_faculty_or_hod(user) or (
             user and user.get("email", "").lower() == rd["alumni_email"].lower()
         ):
             rd_collabs.append(rd)
 
-    # 3. Workshops & Lab Needs (reusing existing non-monetary overview)
+    # 3. Workshops & Technical Mentorship
     workshops = get_alumni_overview(conn, user, club_slug=None)
 
-    # 4. Avartan Orbital Honour Roll
+    # 4. Direct In-Kind Component Requests & Recognized Component Patrons
+    component_requests, component_patrons = _list_component_requests(conn, user)
+
+    # 5. Avartan Orbital Honour Roll
     honour_roll = _compute_honour_roll(conn)
+
+    # Determine which clubs the current user can submit component requests for
+    requestable_clubs = []
+    if user:
+        if auth.is_faculty_or_hod(user):
+            requestable_clubs = list(VALID_CLUBS)
+        else:
+            requestable_clubs = [
+                m["club_slug"]
+                for m in user.get("memberships", [])
+                if m["status"] == "active" and m["club_slug"] in VALID_CLUBS
+            ]
 
     return {
         "faculty_incharge": {
@@ -2326,16 +2511,223 @@ def get_alumni_portal(conn: sqlite3.Connection, user: dict[str, Any] | None) -> 
             "email": "hod.aero@sitmng.ac.in",
             "department": "Department of Aeronautical Engineering, Srinivas Institute of Technology, Mangaluru",
         },
+        "shipping_address": DEPARTMENT_SHIPPING_ADDRESS,
+        "requestable_clubs": requestable_clubs,
         "recognition_tiers": [
-            {"key": "mentor", "name": "Flight Mentor", "rule": "1+ verified contribution (workshop, career opening, or design review)", "points": "1–2 pts"},
-            {"key": "fellow", "name": "Stratosphere Fellow", "rule": "3–4 impact points (active R&D collaboration or multiple technical sessions)", "points": "3–4 pts"},
-            {"key": "patron", "name": "Orbital Patron", "rule": "5+ impact points across two or more pillars (Workshops, Careers, R&D)", "points": "5–6 pts"},
-            {"key": "laureate", "name": "Kármán Laureate", "rule": "7+ impact points or direct Departmental Citation by the Head of Department", "points": "7+ pts / HOD Citation"},
+            {"key": "mentor", "name": "Flight Mentor", "rule": "Verified technical workshop, career opening, or design review", "level": "Tier I · Academic Mentor"},
+            {"key": "fellow", "name": "Stratosphere Fellow", "rule": "Direct laboratory component contribution, active R&D collaboration, or multiple technical sessions", "level": "Tier II · Lab & Research Fellow"},
+            {"key": "patron", "name": "Orbital Patron", "rule": "Sustained contributions across two or more pillars (Components, Workshops, Careers, R&D)", "level": "Tier III · Multi-Pillar Patron"},
+            {"key": "laureate", "name": "Kármán Laureate", "rule": "Distinguished multi-pillar service or direct Departmental Citation by the Head of Department", "level": "Tier IV · Highest Distinction"},
         ],
+        "component_requests": component_requests,
+        "component_patrons": component_patrons,
         "jobs": jobs,
         "rd_collaborations": rd_collabs,
         "workshops": workshops,
         "honour_roll": honour_roll,
+    }
+
+
+def create_component_request(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    _require_fields(payload, ["club_slug", "project_name", "component_name", "category", "specifications", "quantity_needed"])
+    slug = str(payload["club_slug"]).strip().lower()
+    if slug not in VALID_CLUBS:
+        raise APIError(400, "Invalid club selected.")
+    if not auth.is_club_member(user, slug):
+        raise APIError(403, f"Only authenticated {slug.upper()} members, custodians, faculty, or the Head of Department may submit component requests.")
+
+    cat = str(payload["category"]).strip()
+    if cat not in VALID_COMPONENT_CATEGORIES:
+        raise APIError(400, f"Invalid category. Choose from: {', '.join(VALID_COMPONENT_CATEGORIES)}")
+
+    priority = str(payload.get("priority", "Standard")).strip()
+    if priority not in ("Essential", "High Priority", "Standard"):
+        priority = "Standard"
+
+    try:
+        qty = int(payload["quantity_needed"])
+    except (TypeError, ValueError):
+        raise APIError(400, "Quantity required must be a whole number.")
+    if qty < 1 or qty > 200:
+        raise APIError(400, "Quantity required must be between 1 and 200.")
+
+    ref_url = str(payload.get("reference_url", "")).strip()
+    if ref_url and not ref_url.startswith(("https://", "http://")):
+        ref_url = f"https://{ref_url}"
+
+    # Auto-generate sequential reference code (AVT-COMP-007, etc.)
+    max_id = conn.execute("SELECT COALESCE(MAX(id), 0) AS mid FROM component_requests").fetchone()["mid"]
+    req_code = f"AVT-COMP-{max_id + 1:03d}"
+
+    # HOD, Faculty, Club Leads & Custodians publish directly; regular student members route through HOD approval
+    approval_status = "published" if auth.can_manage_inventory(user, slug) else "pending_hod"
+
+    cur = conn.execute(
+        """
+        INSERT INTO component_requests (
+            request_code, club_slug, project_name, component_name, category, manufacturer_model,
+            specifications, reference_url, quantity_needed, quantity_pledged, quantity_received,
+            unit, priority, needed_by, requested_by_user_id, requested_by_name, requested_by_usn,
+            approval_status, status, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, 'open', ?)
+        """,
+        (
+            req_code,
+            slug,
+            str(payload["project_name"]).strip(),
+            str(payload["component_name"]).strip(),
+            cat,
+            str(payload.get("manufacturer_model", "")).strip(),
+            str(payload["specifications"]).strip(),
+            ref_url,
+            qty,
+            str(payload.get("unit", "units")).strip() or "units",
+            priority,
+            str(payload.get("needed_by", "")).strip(),
+            user["id"],
+            user["full_name"],
+            user.get("usn") or "",
+            approval_status,
+            now_ts(),
+        ),
+    )
+    conn.commit()
+    msg = (
+        f"Component request {req_code} published to the Avartan Alumni Portal."
+        if approval_status == "published"
+        else f"Component request {req_code} submitted for Head of Department verification prior to alumni publication."
+    )
+    return {"id": cur.lastrowid, "request_code": req_code, "approval_status": approval_status, "message": msg}
+
+
+def review_component_request_approval(conn: sqlite3.Connection, user: dict[str, Any] | None, request_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    if not auth.is_faculty_or_hod(user):
+        raise APIError(403, "Only the Head of Department or Faculty Coordinator may approve component requests.")
+    decision = str(payload.get("approval_status", "")).strip().lower()
+    if decision not in ("published", "declined"):
+        raise APIError(400, "Decision must be published or declined.")
+    row = conn.execute("SELECT id, request_code FROM component_requests WHERE id = ?", (request_id,)).fetchone()
+    if not row:
+        raise APIError(404, "Component request not found.")
+    conn.execute("UPDATE component_requests SET approval_status = ? WHERE id = ?", (decision, request_id))
+    conn.commit()
+    action_label = "published to the Alumni Portal" if decision == "published" else "declined"
+    return {"message": f"Component request {row['request_code']} has been {action_label}."}
+
+
+def pledge_component_contribution(conn: sqlite3.Connection, user: dict[str, Any] | None, request_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    req = conn.execute("SELECT * FROM component_requests WHERE id = ? AND approval_status = 'published'", (request_id,)).fetchone()
+    if not req:
+        raise APIError(404, "Published component request not found.")
+    if req["status"] == "received":
+        raise APIError(400, "This component request has already been fulfilled.")
+
+    _require_fields(payload, ["alumni_name", "alumni_email", "alumni_org", "quantity_pledged", "dispatch_method"])
+    if not payload.get("in_kind_confirmed"):
+        raise APIError(400, "Please confirm that this contribution is a direct in-kind component shipment with no monetary transaction.")
+
+    method = str(payload["dispatch_method"]).strip()
+    if method not in VALID_DISPATCH_METHODS:
+        raise APIError(400, f"Invalid dispatch_method. Choose from: {', '.join(VALID_DISPATCH_METHODS)}")
+
+    remaining = max(0, int(req["quantity_needed"]) - int(req["quantity_pledged"]))
+    if remaining <= 0:
+        raise APIError(400, "All required units for this request have already been pledged.")
+
+    try:
+        qty = int(payload["quantity_pledged"])
+    except (TypeError, ValueError):
+        raise APIError(400, "Quantity pledged must be a whole number.")
+    if qty < 1 or qty > remaining:
+        raise APIError(400, f"Quantity pledged must be between 1 and {remaining}.")
+
+    batch = payload.get("alumni_batch")
+    batch_int = int(batch) if batch not in (None, "") else (user.get("batch_year") if user else None)
+    tracking = str(payload.get("courier_tracking", "")).strip()
+    linkedin = str(payload.get("alumni_linkedin", "")).strip()
+    if linkedin and not linkedin.startswith(("https://", "http://")):
+        linkedin = f"https://{linkedin}"
+
+    contrib_status = "in_transit" if tracking else "pledged"
+    cur = conn.execute(
+        """
+        INSERT INTO component_contributions (
+            request_id, alumni_user_id, alumni_name, alumni_email, alumni_batch, alumni_org,
+            alumni_linkedin, quantity_pledged, dispatch_method, courier_tracking, expected_delivery_date,
+            notes, status, in_kind_confirmed, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+        """,
+        (
+            request_id,
+            user["id"] if user else None,
+            str(payload["alumni_name"]).strip(),
+            str(payload["alumni_email"]).strip().lower(),
+            batch_int,
+            str(payload["alumni_org"]).strip(),
+            linkedin,
+            qty,
+            method,
+            tracking,
+            str(payload.get("expected_delivery_date", "")).strip(),
+            str(payload.get("notes", "")).strip(),
+            contrib_status,
+            now_ts(),
+        ),
+    )
+
+    new_pledged = int(req["quantity_pledged"]) + qty
+    new_req_status = "pledged" if int(req["quantity_received"]) == 0 else "partially_received"
+    conn.execute(
+        "UPDATE component_requests SET quantity_pledged = ?, status = ? WHERE id = ?",
+        (new_pledged, new_req_status, request_id),
+    )
+    conn.commit()
+    return {
+        "id": cur.lastrowid,
+        "request_code": req["request_code"],
+        "message": f"Component pledge recorded for {req['request_code']}. Please include {req['request_code']} on the shipping label addressed to Dr. Praveen Shenoy, Department of Aeronautical Engineering, SIT Valachil.",
+    }
+
+
+def confirm_component_receipt(conn: sqlite3.Connection, user: dict[str, Any] | None, contribution_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    row = conn.execute(
+        """
+        SELECT cc.*, cr.club_slug, cr.request_code, cr.quantity_needed, cr.quantity_received, cr.component_name
+        FROM component_contributions cc
+        JOIN component_requests cr ON cr.id = cc.request_id
+        WHERE cc.id = ?
+        """,
+        (contribution_id,),
+    ).fetchone()
+    if not row:
+        raise APIError(404, "Component contribution record not found.")
+    if not auth.can_manage_inventory(user, row["club_slug"]):
+        raise APIError(403, "Only the Head of Department, Faculty Coordinator, or Club Custodian may confirm component receipt.")
+    if row["status"] == "received":
+        raise APIError(400, "This component shipment has already been verified as received.")
+
+    ack = str(payload.get("recognition_message", "")).strip() or (
+        f"Received in good condition at the Department of Aeronautical Engineering, SIT Mangaluru, and inducted for {row['club_slug'].upper()} project use."
+    )
+    conn.execute(
+        """
+        UPDATE component_contributions
+        SET status = 'received', received_at = ?, verified_by = ?, recognition_message = ?
+        WHERE id = ?
+        """,
+        (today_str(), user["id"], ack, contribution_id),
+    )
+    new_received = int(row["quantity_received"]) + int(row["quantity_pledged"])
+    new_req_status = "received" if new_received >= int(row["quantity_needed"]) else "partially_received"
+    conn.execute(
+        "UPDATE component_requests SET quantity_received = ?, status = ? WHERE id = ?",
+        (new_received, new_req_status, row["request_id"]),
+    )
+    conn.commit()
+    return {
+        "message": f"Receipt confirmed for {row['component_name']} ({row['request_code']}). {row['alumni_name']} is now recognized on the Component Patrons Showcase and Avartan Honour Roll.",
     }
 
 
@@ -2379,7 +2771,7 @@ def create_alumni_job(conn: sqlite3.Connection, user: dict[str, Any] | None, pay
         ),
     )
     conn.commit()
-    return {"id": cur.lastrowid, "message": f"Career opening '{payload['title']}' at {payload['company']} published—and credited to your Avartan Orbital Honour profile!"}
+    return {"id": cur.lastrowid, "message": f"Career opening '{payload['title']}' at {payload['company']} has been published and recorded on your Avartan Honour Roll profile."}
 
 
 def apply_alumni_job(conn: sqlite3.Connection, user: dict[str, Any] | None, job_id: int, payload: dict[str, Any]) -> dict[str, Any]:
@@ -2401,7 +2793,7 @@ def apply_alumni_job(conn: sqlite3.Connection, user: dict[str, Any] | None, job_
     except sqlite3.IntegrityError:
         raise APIError(409, f"USN {usn} has already submitted interest for this opening.")
 
-    return {"message": f"Interest submitted for '{job['title']}' with your Avartan Verified Portfolio ({usn}) linked for {job['alumni_name']}!"}
+    return {"message": f"Interest submitted for '{job['title']}' with your Department-Verified Portfolio ({usn}) linked for {job['alumni_name']}."}
 
 
 def update_alumni_job_status(conn: sqlite3.Connection, user: dict[str, Any] | None, job_id: int, payload: dict[str, Any]) -> dict[str, Any]:
@@ -2507,4 +2899,4 @@ def confer_alumni_honor(conn: sqlite3.Connection, user: dict[str, Any] | None, p
         ),
     )
     conn.commit()
-    return {"message": f"Official '{payload['distinction_title']}' Citation conferred upon {payload['alumni_name']}!"}
+    return {"message": f"Official '{payload['distinction_title']}' Citation conferred upon {payload['alumni_name']}."}

@@ -315,7 +315,7 @@ class AvartanHandler(BaseHTTPRequestHandler):
 
         if path == "/api/auth/logout":
             auth.delete_session(conn, self._get_session_token())
-            self._send_json(200, {"message": "Signed out cleanly."}, clear_cookie=True)
+            self._send_json(200, {"message": "You have been signed out."}, clear_cookie=True)
             return
 
         if path == "/api/inventory/items":
@@ -446,6 +446,25 @@ class AvartanHandler(BaseHTTPRequestHandler):
 
         if path == "/api/alumni/honors":
             self._send_json(201, api.confer_alumni_honor(conn, user, payload))
+            return
+
+        if path == "/api/alumni/component-requests":
+            self._send_json(201, api.create_component_request(conn, user, payload))
+            return
+
+        m_comp_app = re.fullmatch(r"/api/alumni/component-requests/(\d+)/approval", path)
+        if m_comp_app:
+            self._send_json(200, api.review_component_request_approval(conn, user, int(m_comp_app.group(1)), payload))
+            return
+
+        m_comp_plg = re.fullmatch(r"/api/alumni/component-requests/(\d+)/pledge", path)
+        if m_comp_plg:
+            self._send_json(201, api.pledge_component_contribution(conn, user, int(m_comp_plg.group(1)), payload))
+            return
+
+        m_comp_rcv = re.fullmatch(r"/api/alumni/component-contributions/(\d+)/receive", path)
+        if m_comp_rcv:
+            self._send_json(200, api.confirm_component_receipt(conn, user, int(m_comp_rcv.group(1)), payload))
             return
 
         self._send_json(404, {"error": f"Unknown API route: {path}"})

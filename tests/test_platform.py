@@ -567,6 +567,117 @@ class AvartanPlatformTest(unittest.TestCase):
         self.assertGreaterEqual(sanjana["jobs_count"], 2)
         self.assertGreaterEqual(sanjana["rd_count"], 2)
 
+    def test_12_alumni_component_contribution_and_recognition(self) -> None:
+        # 1. Verify Alumni Portal exposes shipping address, open component requests, and verified patrons
+        st, portal, _ = self._req("GET", "/api/alumni/portal")
+        self.assertEqual(st, 200)
+        self.assertIn("shipping_address", portal)
+        self.assertIn("574143", portal["shipping_address"]["city_pin"])
+        self.assertGreaterEqual(len(portal["component_requests"]), 4)
+        self.assertGreaterEqual(len(portal["component_patrons"]), 2)
+
+        # 2. Non-member student is blocked from submitting a SAOSC component request
+        outsider_cookie = self._login("meghana.student@sitmng.ac.in")
+        st_forbid, _, _ = self._req(
+            "POST",
+            "/api/alumni/component-requests",
+            {
+                "club_slug": "saosc",
+                "project_name": "Unauthorized Build",
+                "component_name": "Test Sensor",
+                "category": "Sensor",
+                "specifications": "3.3V I2C",
+                "quantity_needed": 1,
+            },
+            cookie=outsider_cookie,
+        )
+        self.assertEqual(st_forbid, 403)
+
+        # 3. Standard SAOSC member submits a request -> enters pending_hod until HOD verifies & publishes
+        member_cookie = self._login("shreya.saosc@sitmng.ac.in")
+        st_req, created_req, _ = self._req(
+            "POST",
+            "/api/alumni/component-requests",
+            {
+                "club_slug": "saosc",
+                "project_name": "Garuda-X5 Redundant Power Monitor",
+                "component_name": "Mauch PL-200 Hall Effect Current Sensor",
+                "category": "Sensor",
+                "manufacturer_model": "Mauch HS-200-HV",
+                "specifications": "Up to 200A Hall-effect current sensor, 2S-14S LiPo, Pixhawk 6C JST-GH cable included.",
+                "quantity_needed": 2,
+                "unit": "units",
+                "priority": "Essential",
+            },
+            cookie=member_cookie,
+        )
+        self.assertEqual(st_req, 201, f"Member component request failed: {created_req}")
+        self.assertEqual(created_req["approval_status"], "pending_hod")
+        req_id = created_req["id"]
+
+        # HOD verifies & publishes request to the Alumni Portal
+        hod_cookie = self._login("hod.aero@sitmng.ac.in")
+        st_app, _, _ = self._req(
+            "POST",
+            f"/api/alumni/component-requests/{req_id}/approval",
+            {"approval_status": "published"},
+            cookie=hod_cookie,
+        )
+        self.assertEqual(st_app, 200)
+
+        # 4. Alumnus pledge without in-kind confirmation is rejected (400)
+        st_bad_plg, _, _ = self._req(
+            "POST",
+            f"/api/alumni/component-requests/{req_id}/pledge",
+            {
+                "alumni_name": "Kiran Rao",
+                "alumni_email": "kiran.rao@aero-alumni.in",
+                "alumni_batch": 2018,
+                "alumni_org": "Senior Avionics Architect, Bharat UAV Systems",
+                "quantity_pledged": 2,
+                "dispatch_method": "Direct Courier Shipment",
+                "in_kind_confirmed": False,
+            },
+        )
+        self.assertEqual(st_bad_plg, 400)
+
+        # 5. Valid in-kind component pledge with courier tracking -> succeeds (201)
+        st_plg, pledged, _ = self._req(
+            "POST",
+            f"/api/alumni/component-requests/{req_id}/pledge",
+            {
+                "alumni_name": "Kiran Rao",
+                "alumni_email": "kiran.rao@aero-alumni.in",
+                "alumni_batch": 2018,
+                "alumni_org": "Senior Avionics Architect, Bharat UAV Systems",
+                "alumni_linkedin": "https://linkedin.com/in/kiran-rao-avionics",
+                "quantity_pledged": 2,
+                "dispatch_method": "Direct Courier Shipment",
+                "courier_tracking": "DTDC #Z9928172",
+                "expected_delivery_date": "2027-01-12",
+                "in_kind_confirmed": True,
+            },
+        )
+        self.assertEqual(st_plg, 201, f"Alumni pledge failed: {pledged}")
+        contrib_id = pledged["id"]
+
+        # 6. HOD confirms physical receipt at SIT Valachil -> donor recognized on Patrons Wall & Honour Roll!
+        st_rcv, rcv_res, _ = self._req(
+            "POST",
+            f"/api/alumni/component-contributions/{contrib_id}/receive",
+            {"recognition_message": "Verified and inducted into SAOSC Lab 104 by Dr. Praveen Shenoy."},
+            cookie=hod_cookie,
+        )
+        self.assertEqual(st_rcv, 200, f"Receipt confirmation failed: {rcv_res}")
+
+        _, portal_final, _ = self._req("GET", "/api/alumni/portal")
+        patrons_emails = [p["alumni_email"] for p in portal_final["component_patrons"]]
+        self.assertIn("kiran.rao@aero-alumni.in", patrons_emails)
+
+        kiran_honor = next(h for h in portal_final["honour_roll"] if h["email"] == "kiran.rao@aero-alumni.in")
+        self.assertEqual(kiran_honor["components_count"], 1)
+        self.assertEqual(kiran_honor["tier"], "Stratosphere Fellow")
+
 
 if __name__ == "__main__":
     unittest.main()

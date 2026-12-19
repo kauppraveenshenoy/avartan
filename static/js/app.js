@@ -60,7 +60,9 @@
     galleryFilter: "All",
     eventFilter: "All",
     memberSearch: "",
-    alumniSubtab: "honours", // 'honours' | 'jobs' | 'rd' | 'workshops'
+    alumniSubtab: "components", // 'components' | 'honours' | 'jobs' | 'rd' | 'workshops'
+    compClubFilter: "all",
+    compStatusFilter: "all",
     jobFilter: "All",
     noDuesQuery: "",
     bootstrap: null,
@@ -146,8 +148,8 @@
   function applyTheme(ctx) {
     document.documentElement.setAttribute("data-club", ctx);
     const titles = {
-      hub: "Avartan — Dept. of Aeronautical Engineering, SIT",
-      saosc: "SAOSC · saosc.avartan.in — Open-Source Drones & RC Lab",
+      hub: "Avartan — Department of Aeronautical Engineering, SIT Mangaluru",
+      saosc: "SAOSC · saosc.avartan.in — Open-Source Drones & RC Laboratory",
       lakshya: "Srinivas Lakshya Innovation Centre · lakshya.avartan.in",
       parallax: "Aero Parallax · parallax.avartan.in — AR/VR in Aerospace",
     };
@@ -566,7 +568,7 @@
 
     const brandName = isHub ? "Avartan" : club.short_name;
     const brandSub = isHub
-      ? "Dept. of Aeronautical Engineering · SIT Mangaluru"
+      ? "Department of Aeronautical Engineering · SIT Mangaluru"
       : `${club.name} · ${club.subdomain}`;
 
     let navItems = [];
@@ -582,7 +584,7 @@
         club.requires_vault_login
           ? state.clubData.inventory.locked
             ? "Lab Vault"
-            : "Lab Vault · Open"
+            : "Lab Inventory"
           : "XR Inventory";
       navItems = [
         { id: "overview", label: "About" },
@@ -595,7 +597,7 @@
     }
 
     if (userCanGovern(user)) {
-      navItems.push({ id: "governance", label: user.global_role === "hod" ? "HOD Center" : "Governance" });
+      navItems.push({ id: "governance", label: "Governance" });
     }
 
     return `
@@ -684,9 +686,9 @@
     return `
       <div class="section-header">
         <div>
-          <div class="section-kicker">VISUAL SHOWCASE FOR RECRUITERS &amp; ALUMNI</div>
-          <h2 class="section-title">Lab Spaces, Sensors, Workshops &amp; Team Gallery</h2>
-          <p class="section-desc">Real equipment, student teams, and hands-on laboratory highlights—click any photo to inspect full screen.</p>
+          <div class="section-kicker">LABORATORY &amp; EQUIPMENT GALLERY</div>
+          <h2 class="section-title">Laboratories, Sensors, Workshops &amp; Team Gallery</h2>
+          <p class="section-desc">Laboratory facilities, serialized instrumentation, workshops, and project teams. Select any photograph to view in full resolution.</p>
         </div>
         <div class="toolbar-group">
           ${canUpload && clubSlug !== "hub" ? `<button type="button" class="btn btn-primary btn-sm" id="btn-upload-photo">+ Upload Photo</button>` : ""}
@@ -855,9 +857,9 @@
     return `
       <div class="section-header">
         <div>
-          <div class="section-kicker">MISSION EVOLUTION · 2019 — 2026</div>
+          <div class="section-kicker">DEPARTMENTAL MILESTONES · 2019 — 2026</div>
           <h2 class="section-title">Avartan Aeronautical Trajectory</h2>
-          <p class="section-desc">Scrub or play through how SIT Aeronautical Engineering's student labs evolved from open-source RC trainers to sounding rockets, AR/VR digital twins, and the Avartan Alumni Portal.</p>
+          <p class="section-desc">Explore how the Department of Aeronautical Engineering's student laboratories evolved from open-source RC trainers to sounding rockets, AR/VR digital twins, and the Avartan Alumni Portal.</p>
         </div>
         <button type="button" class="btn btn-primary btn-sm" id="btn-timeline-play">
           ${state.timelinePlaying ? "❚❚ Pause Evolution" : "▶ Play Evolution"}
@@ -932,7 +934,7 @@
             <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>Avartan · ${esc(inst.college)}</div>
             <h1>Orbital Cycle of <span class="hero-accent-word">Aeronautical Discovery</span> &amp; Mentorship</h1>
             <p>
-              Uniting <strong>SAOSC</strong>, <strong>Srinivas Lakshya Innovation Centre</strong>, and <strong>Aero Parallax</strong>—verified student portfolios, serialized hardware vaults, and non-monetary alumni mentorship.
+              Uniting <strong>SAOSC</strong>, <strong>Srinivas Lakshya Innovation Centre</strong>, and <strong>Aero Parallax</strong>—verified student portfolios, serialized hardware vaults, direct alumni component support, and technical mentorship.
             </p>
             <div class="hero-actions">
               <button type="button" class="btn btn-hero" data-tab="alumni">Explore Alumni Portal</button>
@@ -944,7 +946,7 @@
             <div class="hero-meta-title">DEPARTMENT OVERVIEW</div>
             <div class="hero-meta-row"><span>Head of Department</span><strong>${esc(inst.hod)}</strong></div>
             <div class="hero-meta-row"><span>Active Lab Centers</span><strong>${stats.clubs_count} Subdomains</strong></div>
-            <div class="hero-meta-row"><span>Alumni Charter</span><strong>Knowledge &amp; Mentorship</strong></div>
+            <div class="hero-meta-row"><span>Alumni Charter</span><strong>Components &amp; Mentorship</strong></div>
           </div>
         </div>
       </section>
@@ -1042,9 +1044,9 @@
 
         <div class="section-header">
           <div>
-            <div class="section-kicker">WORKSHOPS &amp; GALLERY</div>
-            <h2 class="section-title">Recent Flyers &amp; Lab Moments</h2>
-            <p class="section-desc">Highlights from hands-on technical camps, inter-college challenges, and lab testing benches.</p>
+            <div class="section-kicker">WORKSHOPS, COMPETITIONS &amp; GALLERY</div>
+            <h2 class="section-title">Recent Flyers, Brochures &amp; Laboratory Highlights</h2>
+            <p class="section-desc">Documentation from technical workshops, inter-college competitions, and laboratory test benches.</p>
           </div>
         </div>
 
@@ -1078,7 +1080,7 @@
           <div>
             <div class="section-kicker">ALUMNI NETWORK</div>
             <h2 class="section-title">Avartan Alumni Portal</h2>
-            <p class="section-desc">Careers &amp; internships, R&amp;D collaborations with Dr. Praveen Shenoy, technical workshops, and Orbital Honours.</p>
+            <p class="section-desc">Direct laboratory component contributions, career opportunities, academic R&amp;D with Dr. Praveen Shenoy, technical workshops, and Avartan Honours.</p>
           </div>
           <button type="button" class="btn btn-primary btn-sm" data-tab="alumni">Open Alumni Portal &rarr;</button>
         </div>
@@ -1144,23 +1146,23 @@
     return `
       <div class="charter-banner reveal">
         <div class="charter-content">
-          <span class="charter-badge">Knowledge &amp; Mentorship Charter · Non-Monetary</span>
-          <h3>Share Industry Expertise with SIT Aeronautical Labs</h3>
+          <span class="charter-badge">Direct In-Kind &amp; Mentorship Charter</span>
+          <h3>Support SIT Aeronautical Laboratories with Components &amp; Expertise</h3>
           <p>
-            Avartan's Alumni Circle does not solicit financial contributions. Alumni support SAOSC, Srinivas Lakshya, and Aero Parallax through hands-on workshops, technical lectures, design reviews, career referrals, and collaborative R&amp;D.
+            Avartan operates with no monetary transactions. Alumni directly strengthen SAOSC, Srinivas Lakshya Innovation Centre, and Aero Parallax by shipping requested project components to the department, leading technical workshops, sharing career opportunities, and collaborating on research.
           </p>
           <div class="charter-pillars">
+            <span class="charter-pillar">Direct Component Support</span>
             <span class="charter-pillar">Career &amp; Internship Openings</span>
             <span class="charter-pillar">R&amp;D with Dr. Praveen Shenoy</span>
-            <span class="charter-pillar">Workshops &amp; Tech Talks</span>
             <span class="charter-pillar">Avartan Orbital Honours</span>
           </div>
           <div class="toolbar-group" style="margin-top:8px;">
-            <button type="button" class="btn btn-hero" data-open-alumni-proposal="${esc(targetClub)}">Propose Workshop / Tech Talk</button>
+            <button type="button" class="btn btn-hero" data-open-alumni-proposal="${esc(targetClub)}">Propose Workshop / Lecture</button>
             ${
               targetClub === "hub"
                 ? `<button type="button" class="btn btn-hero-ghost" data-tab="alumni">Open Alumni Portal &rarr;</button>`
-                : `<button type="button" class="btn btn-hero-ghost" data-switch-hub-tab="alumni">Visit Alumni Portal &rarr;</button>`
+                : `<button type="button" class="btn btn-hero-ghost" data-switch-hub-tab="alumni">View Component Requests &rarr;</button>`
             }
           </div>
         </div>
@@ -1172,9 +1174,9 @@
   }
 
   // ---------------------------------------------------------------------------
-  // EXCLUSIVE MAIN-DOMAIN ALUMNI PORTAL (avartan.in ONLY!)
-  // Pillars: 1) Orbital Honour Wall  2) Career & Internship Board
-  //          3) Direct R&D Desk (Dr. Praveen Shenoy)  4) Workshops (Non-Monetary)
+  // MAIN-DOMAIN ALUMNI PORTAL (avartan.in)
+  // Pillars: 1) Component Contributions  2) Orbital Honour Wall
+  //          3) Career & Internships     4) R&D Desk  5) Workshops & Mentorship
   // ---------------------------------------------------------------------------
   function renderMainDomainAlumniPortal() {
     const data = state.alumniPortalData;
@@ -1188,15 +1190,269 @@
     const honours = data.honour_roll || [];
     const tiers = data.recognition_tiers || [];
     const fac = data.faculty_incharge;
+    const ship = data.shipping_address || {};
+    const compReqs = data.component_requests || [];
+    const compPatrons = data.component_patrons || [];
+    const requestableClubs = data.requestable_clubs || [];
+    const openCompCount = compReqs.filter((r) => r.approval_status === "published" && r.status !== "received").length;
 
     let pillarHtml = "";
-    if (state.alumniSubtab === "honours") {
+    if (state.alumniSubtab === "components") {
+      const clubFilters = [
+        { key: "all", label: "All Laboratories" },
+        { key: "saosc", label: "SAOSC" },
+        { key: "lakshya", label: "Srinivas Lakshya" },
+        { key: "parallax", label: "Aero Parallax" },
+      ];
+      const statusFilters = [
+        { key: "all", label: "All Statuses" },
+        { key: "open", label: "Open Requests" },
+        { key: "transit", label: "Pledged / In Transit" },
+        { key: "received", label: "Received" },
+      ];
+      const filteredReqs = compReqs.filter((r) => {
+        const clubOk = state.compClubFilter === "all" || r.club_slug === state.compClubFilter;
+        const statusOk =
+          state.compStatusFilter === "all" ||
+          (state.compStatusFilter === "open" && r.status === "open") ||
+          (state.compStatusFilter === "transit" && (r.status === "pledged" || r.status === "partially_received")) ||
+          (state.compStatusFilter === "received" && r.status === "received");
+        return clubOk && statusOk;
+      });
+
+      pillarHtml = `
+        <div class="shipping-address-card animate-in">
+          <div>
+            <span class="charter-badge" style="margin-bottom:8px;">Direct In-Kind Component Contributions</span>
+            <h3 style="margin:0 0 8px;color:#fff;font-size:1.32rem;">Ship Project Components Directly to SIT Laboratories</h3>
+            <p style="margin:0 0 12px;color:rgba(226,232,240,0.88);font-size:0.87rem;line-height:1.6;">
+              Student teams across <strong>SAOSC</strong>, <strong>Srinivas Lakshya Innovation Centre</strong>, and <strong>Aero Parallax</strong> publish verified hardware requirements with full technical specifications below. Alumni may order or ship components directly to the department address—with no financial transaction handled through the platform. Every received contribution is formally recognized on the <strong>Alumni Component Patrons Showcase</strong> and the <strong>Avartan Orbital Honour Wall</strong>.
+            </p>
+            <div class="toolbar-group">
+              <button type="button" class="btn btn-hero btn-sm" id="btn-copy-shipping-addr">Copy Delivery Address</button>
+              ${
+                requestableClubs.length
+                  ? `<button type="button" class="btn btn-hero-ghost btn-sm" id="btn-open-comp-request">+ Submit Component Request</button>`
+                  : ""
+              }
+            </div>
+          </div>
+          <div class="shipping-address-box">
+            <div class="mono" style="font-size:0.68rem;color:#7dd3fc;letter-spacing:0.09em;text-transform:uppercase;font-weight:700;margin-bottom:6px;">Official Departmental Delivery Address</div>
+            <div style="font-size:0.88rem;color:#ffffff;line-height:1.6;">
+              <strong>${esc(ship.recipient)}</strong><br/>
+              ${esc(ship.department)}<br/>
+              ${esc(ship.institution)}<br/>
+              ${esc(ship.street)}, ${esc(ship.city_pin)}
+            </div>
+            <div class="mono" style="font-size:0.73rem;color:#fde68a;margin-top:10px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.12);line-height:1.45;">
+              ${esc(ship.instruction)}
+            </div>
+            <div class="mono" style="font-size:0.72rem;color:#bae6fd;margin-top:6px;">
+              Coordination Email: ${esc(ship.contact_email)}
+            </div>
+          </div>
+        </div>
+
+        <div class="section-header">
+          <div>
+            <div class="section-kicker">VERIFIED STUDENT PROJECT REQUIREMENTS</div>
+            <h2 class="section-title">Active Laboratory Component Requests</h2>
+            <p class="section-desc">Inspect full electrical, mechanical, and interface specifications below and pledge direct shipment to Srinivas Institute of Technology.</p>
+          </div>
+          ${
+            requestableClubs.length
+              ? `<button type="button" class="btn btn-primary btn-sm" id="btn-open-comp-request-head">+ Request Project Component</button>`
+              : ""
+          }
+        </div>
+
+        <div class="toolbar" style="margin-bottom:18px;">
+          <div class="toolbar-group">
+            ${clubFilters
+              .map(
+                (f) => `<button type="button" class="btn btn-xs ${state.compClubFilter === f.key ? "btn-primary" : "btn-secondary"}" data-comp-club-filter="${esc(f.key)}">${esc(f.label)}</button>`
+              )
+              .join("")}
+          </div>
+          <div class="toolbar-group">
+            ${statusFilters
+              .map(
+                (f) => `<button type="button" class="btn btn-xs ${state.compStatusFilter === f.key ? "btn-primary" : "btn-secondary"}" data-comp-status-filter="${esc(f.key)}">${esc(f.label)}</button>`
+              )
+              .join("")}
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-bottom:34px;">
+          ${
+            filteredReqs.length
+              ? filteredReqs
+                  .map((r, idx) => {
+                    const pct = r.quantity_needed > 0 ? Math.min(100, Math.round((r.quantity_received / r.quantity_needed) * 100)) : 0;
+                    const pledgedPct = r.quantity_needed > 0 ? Math.min(100, Math.round((r.quantity_pledged / r.quantity_needed) * 100)) : 0;
+                    const priorityCls = r.priority === "Essential" ? "badge-red" : r.priority === "High Priority" ? "badge-amber" : "badge-slate";
+                    return `
+                  <div class="card card-hover reveal" style="--delay:${(idx % 6) * 55}ms;display:flex;flex-direction:column;justify-content:space-between;gap:12px;border-top:3px solid ${esc(r.accent_color || "var(--accent)")};">
+                    <div>
+                      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+                        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                          <span class="asset-tag-pill">${esc(r.request_code)}</span>
+                          <span class="badge badge-slate" style="color:${esc(r.accent_color)}">${esc(r.club_short_name)}</span>
+                          <span class="badge ${priorityCls}">${esc(r.priority)}</span>
+                        </div>
+                        ${r.approval_status === "pending_hod" ? UI.statusBadge("pending_hod") : UI.statusBadge(r.status)}
+                      </div>
+
+                      <h3 style="margin:2px 0 4px;font-size:1.08rem;">${esc(r.component_name)}</h3>
+                      <div style="font-size:0.82rem;color:var(--accent-dark);font-weight:600;margin-bottom:4px;">
+                        Project: ${esc(r.project_name)}
+                      </div>
+                      <div class="chip-row" style="margin:6px 0;">
+                        <span class="chip">${esc(r.category)}</span>
+                        ${r.manufacturer_model ? `<span class="chip mono">${esc(r.manufacturer_model)}</span>` : ""}
+                        ${r.needed_by ? `<span class="chip">Target: ${esc(r.needed_by)}</span>` : ""}
+                      </div>
+
+                      <div class="comp-spec-box">
+                        <strong style="display:block;font-size:0.72rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--ink);margin-bottom:4px;">Technical Specifications</strong>
+                        ${esc(r.specifications)}
+                        ${
+                          r.reference_url
+                            ? `<div style="margin-top:6px;"><a href="${esc(r.reference_url)}" target="_blank" rel="noopener noreferrer" style="font-size:0.78rem;font-weight:600;color:var(--accent-dark);">Technical Datasheet / Reference Specification &rarr;</a></div>`
+                            : ""
+                        }
+                      </div>
+
+                      <div style="display:flex;justify-content:space-between;font-size:0.78rem;color:var(--ink-muted);margin-bottom:4px;">
+                        <span>Required: <strong>${r.quantity_needed} ${esc(r.unit)}</strong> · Pledged: <strong>${r.quantity_pledged}</strong> · Received: <strong>${r.quantity_received}</strong></span>
+                        <span class="mono">${pct || pledgedPct}%</span>
+                      </div>
+                      <div class="progress-track" style="margin-bottom:8px;">
+                        <div class="progress-fill" style="width:${Math.max(pct, pledgedPct)}%;background:${pct >= 100 ? "var(--emerald)" : "var(--accent)"};"></div>
+                      </div>
+
+                      <div style="font-size:0.76rem;color:var(--ink-subtle);">
+                        Requested by <strong>${esc(r.requested_by_name)}</strong>${r.requested_by_usn ? ` (<span class="mono">${esc(r.requested_by_usn)}</span>)` : ""} · ${esc(r.club_location || "SIT Mangaluru")}
+                      </div>
+
+                      ${
+                        (r.contributions || []).length
+                          ? `<div style="margin-top:10px;">
+                              ${r.contributions
+                                .map(
+                                  (cc) => `
+                                <div class="comp-shipment-row ${cc.status === "received" ? "received" : ""}">
+                                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                                    <span><strong>${esc(cc.alumni_name)}</strong>${cc.alumni_batch ? ` (Batch ${esc(cc.alumni_batch)})` : ""} · ${cc.quantity_pledged} ${esc(r.unit)}</span>
+                                    ${UI.statusBadge(cc.status)}
+                                  </div>
+                                  <div style="color:var(--ink-muted);margin-top:3px;">
+                                    ${esc(cc.alumni_org)} · ${esc(cc.dispatch_method)}
+                                    ${cc.courier_tracking ? `<br/><span class="mono" style="font-size:0.72rem;">Ref: ${esc(cc.courier_tracking)}</span>` : ""}
+                                    ${cc.status === "received" && cc.received_at ? `<br/><span style="color:var(--emerald);font-weight:600;">Verified Received on ${esc(cc.received_at)}</span>` : ""}
+                                  </div>
+                                  ${
+                                    cc.status !== "received" && r.can_confirm_receipt
+                                      ? `<div style="margin-top:7px;">
+                                          <button type="button" class="btn btn-success btn-xs" data-confirm-comp-receipt="${cc.id}">Confirm Physical Receipt &amp; Recognize</button>
+                                        </div>`
+                                      : ""
+                                  }
+                                </div>`
+                                )
+                                .join("")}
+                            </div>`
+                          : ""
+                      }
+                    </div>
+
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:11px;">
+                      ${
+                        r.approval_status === "pending_hod"
+                          ? isHod
+                            ? `<span style="font-size:0.78rem;color:var(--ink-subtle);">Awaiting HOD verification</span>
+                               <div class="toolbar-group">
+                                 <button type="button" class="btn btn-success btn-xs" data-approve-comp-req="${r.id}">Verify &amp; Publish</button>
+                                 <button type="button" class="btn btn-danger btn-xs" data-decline-comp-req="${r.id}">Decline</button>
+                               </div>`
+                            : `<span style="font-size:0.78rem;color:var(--ink-subtle);">Submitted for Head of Department verification</span>`
+                          : r.status === "received"
+                          ? `<span style="font-size:0.8rem;color:var(--emerald);font-weight:700;">Fulfilled via Direct Alumni Support</span>`
+                          : r.remaining_qty > 0
+                          ? `<span style="font-size:0.78rem;color:var(--ink-subtle);">${r.remaining_qty} ${esc(r.unit)} remaining · Ship directly to SIT</span>
+                             <button type="button" class="btn btn-primary btn-xs" data-pledge-comp="${r.id}">Pledge &amp; Ship Component</button>`
+                          : `<span style="font-size:0.78rem;color:var(--amber);font-weight:600;">Fully Pledged · Awaiting Delivery at SIT</span>`
+                      }
+                    </div>
+                  </div>`;
+                  })
+                  .join("")
+              : `<div class="card empty-state" style="grid-column:1/-1;">No laboratory component requests match the selected filter.</div>`
+          }
+        </div>
+
+        <div class="section-header">
+          <div>
+            <div class="section-kicker">ALUMNI HARDWARE PATRONS · OFFICIAL RECOGNITION</div>
+            <h2 class="section-title">Alumni Component Contributors Wall</h2>
+            <p class="section-desc">Recognizing alumni who directly shipped components and test instrumentation to equip SIT Aeronautical Engineering laboratories—complete with verified departmental citations.</p>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" data-alumni-subtab="honours">View Full Orbital Honour Wall &rarr;</button>
+        </div>
+
+        <div class="grid-3">
+          ${
+            compPatrons.length
+              ? compPatrons
+                  .map(
+                    (p, idx) => `
+                <div class="patron-card reveal" style="--delay:${idx * 60}ms;border-top-color:${esc(p.accent_color || "#0284c7")};">
+                  <div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:10px;">
+                      <span class="badge badge-green">Verified Lab Patron</span>
+                      <span class="mono" style="font-size:0.72rem;color:var(--ink-subtle);">${esc(p.received_at || "")}</span>
+                    </div>
+                    <div class="member-head" style="margin-bottom:12px;">
+                      ${UI.avatarHtml(p.alumni_name, p.avatar_url)}
+                      <div>
+                        <strong style="display:block;font-size:1.04rem;">${esc(p.alumni_name)}</strong>
+                        <div style="font-size:0.8rem;color:var(--ink-muted);">${esc(p.alumni_org)}</div>
+                        ${p.alumni_batch ? `<div class="mono" style="font-size:0.72rem;color:var(--accent-dark);">SIT Batch of ${esc(p.alumni_batch)}</div>` : ""}
+                      </div>
+                    </div>
+                    <div class="patron-hardware-pill">
+                      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">
+                        <span class="mono" style="font-size:0.68rem;color:#7dd3fc;">${esc(p.club_short_name.toUpperCase())} · ${esc(p.request_code)}</span>
+                        <span class="mono" style="font-size:0.7rem;color:#fde68a;">×${p.quantity_pledged} ${esc(p.unit)}</span>
+                      </div>
+                      <strong style="display:block;font-size:0.9rem;color:#ffffff;line-height:1.3;">${esc(p.component_name)}</strong>
+                      <div style="font-size:0.76rem;color:rgba(226,232,240,0.82);margin-top:3px;">Equipped: ${esc(p.project_name)}</div>
+                    </div>
+                    ${
+                      p.recognition_message
+                        ? `<p style="margin:10px 0 0;font-size:0.8rem;color:var(--ink-muted);line-height:1.5;">${esc(p.recognition_message)}</p>`
+                        : ""
+                    }
+                  </div>
+                  <div style="display:flex;flex-direction:column;gap:8px;padding-top:10px;border-top:1px solid var(--border);">
+                    ${UI.socialLinksHtml(p)}
+                    <button type="button" class="btn btn-primary btn-xs" style="width:100%;" data-open-citation="${esc(p.alumni_email)}">View Certificate of Recognition</button>
+                  </div>
+                </div>`
+                  )
+                  .join("")
+              : `<div class="card empty-state" style="grid-column:1/-1;">Alumni who ship verified components to SIT laboratories will be permanently recognized here.</div>`
+          }
+        </div>
+      `;
+    } else if (state.alumniSubtab === "honours") {
       pillarHtml = `
         <div class="section-header">
           <div>
             <div class="section-kicker">ALUMNI RECOGNITION · AVARTAN HONOURS</div>
             <h2 class="section-title">Avartan Orbital Honour Wall</h2>
-            <p class="section-desc">Recognizing alumni who strengthen SIT Aeronautical Engineering through technical workshops, career opportunities, and collaborative R&amp;D—honoured with official HOD-signed digital citations.</p>
+            <p class="section-desc">Recognizing alumni who strengthen SIT Aeronautical Engineering through direct component contributions, technical workshops, career opportunities, and collaborative R&amp;D—honoured with official HOD-signed digital citations.</p>
           </div>
           ${isHod ? `<button type="button" class="btn btn-primary btn-sm" id="btn-confer-honor">+ Confer HOD Distinction Citation</button>` : ""}
         </div>
@@ -1207,7 +1463,7 @@
               (t) => `
             <div class="kpi-card">
               <div style="margin-bottom:6px;"><span class="tier-seal ${esc(t.key)}">${esc(t.name)}</span></div>
-              <div class="mono" style="font-size:0.76rem;color:var(--accent-dark);font-weight:700;margin-bottom:4px;">${esc(t.points)}</div>
+              <div class="mono" style="font-size:0.74rem;color:var(--accent-dark);font-weight:700;margin-bottom:4px;">${esc(t.level || "")}</div>
               <div class="kpi-sub">${esc(t.rule)}</div>
             </div>`
             )
@@ -1225,7 +1481,7 @@
                     <div>
                       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;">
                         <span class="tier-seal ${esc(h.tier_key)}">★ ${esc(h.tier)}</span>
-                        <span class="mono" style="font-size:0.74rem;opacity:0.8;">${h.impact_score} Impact Pts</span>
+                        <span class="mono" style="font-size:0.72rem;opacity:0.82;">${h.pillars_active} ${h.pillars_active === 1 ? "Pillar" : "Pillars"}</span>
                       </div>
                       <div class="member-head" style="margin-bottom:10px;">
                         ${UI.avatarHtml(h.name, h.avatar_url)}
@@ -1236,20 +1492,21 @@
                         </div>
                       </div>
                       <div class="honour-stat-bar">
-                        <div><strong>${h.workshops_count}</strong><span>Workshops</span></div>
-                        <div><strong>${h.jobs_count}</strong><span>Careers</span></div>
-                        <div><strong>${h.rd_count}</strong><span>R&amp;D Collabs</span></div>
+                        <div><strong>${h.components_count || 0}</strong><span>Hardware</span></div>
+                        <div><strong>${h.workshops_count || 0}</strong><span>Workshops</span></div>
+                        <div><strong>${h.jobs_count || 0}</strong><span>Careers</span></div>
+                        <div><strong>${h.rd_count || 0}</strong><span>R&amp;D</span></div>
                       </div>
                       <p style="margin:0;font-size:0.83rem;line-height:1.55;${isDark ? "color:rgba(241,245,249,0.88);" : "color:var(--ink-muted);"}">${esc(h.citation_note)}</p>
                     </div>
                     <div style="display:flex;flex-direction:column;gap:10px;padding-top:12px;border-top:1px solid ${isDark ? "rgba(255,255,255,0.14)" : "var(--border)"};">
                       ${UI.socialLinksHtml(h)}
-                      <button type="button" class="btn ${isDark ? "btn-hero" : "btn-primary"} btn-sm" style="width:100%;" data-open-citation="${esc(h.email)}">View Official Citation &amp; LinkedIn Badge</button>
+                      <button type="button" class="btn ${isDark ? "btn-hero" : "btn-primary"} btn-sm" style="width:100%;" data-open-citation="${esc(h.email)}">View Official Citation &amp; Certificate</button>
                     </div>
                   </div>`;
                   })
                   .join("")
-              : `<div class="card empty-state" style="grid-column:1/-1;">Alumni contributing workshops, career openings, or R&amp;D collaborations are automatically honoured here.</div>`
+              : `<div class="card empty-state" style="grid-column:1/-1;">Alumni contributing laboratory components, workshops, career openings, or R&amp;D collaborations are automatically honoured here.</div>`
           }
         </div>
       `;
@@ -1260,10 +1517,10 @@
         <div class="section-header">
           <div>
             <div class="section-kicker">CAREERS, INTERNSHIPS &amp; ALUMNI REFERRALS</div>
-            <h2 class="section-title">Alumni Job &amp; Internship Board</h2>
-            <p class="section-desc">SIT alumni share open roles and direct referrals; students apply directly with their HOD-verified Avartan Recruiter Portfolio linked via USN.</p>
+            <h2 class="section-title">Alumni Career &amp; Internship Board</h2>
+            <p class="section-desc">SIT alumni share career roles and direct referrals; students apply with their Department-Verified Portfolio linked via USN.</p>
           </div>
-          <button type="button" class="btn btn-primary btn-sm" id="btn-post-alumni-job">+ Post Job / Internship Opening</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-post-alumni-job">+ Post Career / Internship Opening</button>
         </div>
 
         <div class="toolbar-group" style="margin-bottom:18px;">
@@ -1302,7 +1559,7 @@
                     ${
                       (j.applicants || []).length
                         ? `<div style="margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--surface-alt);border:1px solid var(--border);">
-                            <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;color:var(--ink-subtle);margin-bottom:6px;">Interested SIT Students (${j.applicants.length}) — Click USN for Verified Portfolio</div>
+                            <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;color:var(--ink-subtle);margin-bottom:6px;">Interested SIT Students (${j.applicants.length}) — Select USN for Verified Portfolio</div>
                             ${j.applicants
                               .map(
                                 (a) => `
@@ -1336,7 +1593,7 @@
                 </div>`
                   )
                   .join("")
-              : `<div class="card empty-state" style="grid-column:1/-1;">No openings match this filter yet. Alumni can post a role above!</div>`
+              : `<div class="card empty-state" style="grid-column:1/-1;">No career openings match the selected filter.</div>`
           }
         </div>
       `;
@@ -1355,12 +1612,12 @@
             <h3 style="margin:0 0 4px;color:#fff;font-size:1.3rem;">R&amp;D &amp; Industry Collaboration — ${esc(fac.name)}</h3>
             <p style="margin:0;color:rgba(226,232,240,0.88);font-size:0.88rem;max-width:680px;">
               <strong>${esc(fac.title)}</strong> · ${esc(fac.department)}.<br/>
-              Propose joint aerospace prototypes, industry-defined student capstones, wind-tunnel/propulsion testing partnerships, MoUs, or co-authored research papers with SIT Mangaluru.
+              Propose joint aerospace prototypes, industry-defined student capstones, wind-tunnel and propulsion testing partnerships, MoUs, or co-authored research papers with SIT Mangaluru.
             </p>
             <div class="mono" style="font-size:0.78rem;color:#7dd3fc;margin-top:8px;">Direct Desk Email: ${esc(fac.email)}</div>
           </div>
           <div>
-            <button type="button" class="btn btn-hero" id="btn-propose-rd">+ Propose R&amp;D / SIT Collaboration</button>
+            <button type="button" class="btn btn-hero" id="btn-propose-rd">+ Propose R&amp;D Collaboration</button>
           </div>
         </div>
 
@@ -1390,14 +1647,14 @@
                   ${
                     r.faculty_response
                       ? `<div style="font-size:0.82rem;background:var(--emerald-soft);color:#065f46;padding:8px 10px;border-radius:8px;margin-bottom:10px;">
-                          <strong>Dr. Praveen Shenoy (Faculty In-Charge):</strong> ${esc(r.faculty_response)}
+                          <strong>Dr. Praveen Shenoy (Head of Department):</strong> ${esc(r.faculty_response)}
                         </div>`
                       : ""
                   }
                   ${
                     isHod && r.status !== "completed" && r.status !== "declined"
                       ? `<div class="toolbar-group" style="padding-top:8px;border-top:1px solid var(--border);">
-                          ${r.status === "pending_review" ? `<button type="button" class="btn btn-secondary btn-xs" data-review-rd="${r.id}" data-decision="discussion_scheduled">Schedule Call</button>` : ""}
+                          ${r.status === "pending_review" ? `<button type="button" class="btn btn-secondary btn-xs" data-review-rd="${r.id}" data-decision="discussion_scheduled">Schedule Discussion</button>` : ""}
                           ${r.status !== "active_collab" ? `<button type="button" class="btn btn-success btn-xs" data-review-rd="${r.id}" data-decision="active_collab">Activate Collaboration</button>` : `<button type="button" class="btn btn-primary btn-xs" data-review-rd="${r.id}" data-decision="completed">Mark Completed</button>`}
                         </div>`
                       : ""
@@ -1405,7 +1662,7 @@
                 </div>`
                   )
                   .join("")
-              : `<div class="card empty-state" style="grid-column:1/-1;">No R&amp;D collaboration proposals yet. Click above to connect directly with Dr. Praveen Shenoy.</div>`
+              : `<div class="card empty-state" style="grid-column:1/-1;">No R&amp;D collaboration proposals recorded yet. Use the button above to connect directly with Dr. Praveen Shenoy.</div>`
           }
         </div>
       `;
@@ -1420,18 +1677,20 @@
         <div class="container hero-inner animate-in">
           <div class="hero-copy">
             <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>SIT Aeronautical Alumni Portal · avartan.in</div>
-            <h1>Avartan <span class="hero-accent-word">Alumni Portal</span> — Careers, R&amp;D &amp; Honours</h1>
+            <h1>Avartan <span class="hero-accent-word">Alumni Portal</span> — Components, Careers, R&amp;D &amp; Honours</h1>
             <p>
-              A dedicated portal for SIT Aeronautical alumni to share job and internship openings, collaborate with <strong>Dr. Praveen Shenoy</strong> on R&amp;D, lead technical workshops, and receive official <strong>Avartan Honours</strong>—focused purely on academic and professional mentorship.
+              A unified portal for SIT Aeronautical Engineering alumni to ship requested project components directly to student laboratories, share career opportunities, collaborate with <strong>Dr. Praveen Shenoy</strong> on R&amp;D, conduct technical workshops, and receive official <strong>Avartan Honours</strong>.
             </p>
             <div class="hero-actions">
-              <button type="button" class="btn btn-hero" id="btn-hero-post-job">+ Post Job / Internship</button>
+              <button type="button" class="btn btn-hero" id="btn-hero-comp-tab">Contribute a Component</button>
+              <button type="button" class="btn btn-hero-ghost" id="btn-hero-post-job">+ Post Career Opening</button>
               <button type="button" class="btn btn-hero-ghost" id="btn-hero-propose-rd">Propose R&amp;D Collaboration</button>
             </div>
           </div>
           <div class="hero-meta-panel">
-            <div class="hero-meta-title">ALUMNI IMPACT</div>
-            <div class="hero-meta-row"><span>Honoured Alumni</span><strong>${honours.length} Fellows</strong></div>
+            <div class="hero-meta-title">ALUMNI ENGAGEMENT</div>
+            <div class="hero-meta-row"><span>Component Requests</span><strong>${openCompCount} Open</strong></div>
+            <div class="hero-meta-row"><span>Recognized Alumni</span><strong>${honours.length} Honourees</strong></div>
             <div class="hero-meta-row"><span>Open Career Roles</span><strong>${jobs.filter((j) => j.status === "open").length} Active</strong></div>
             <div class="hero-meta-row"><span>Head of Department</span><strong>Dr. Praveen Shenoy</strong></div>
           </div>
@@ -1440,21 +1699,25 @@
 
       <div class="container page-body page-transition">
         <div class="portal-pillar-tabs">
+          <button type="button" class="portal-pillar-btn ${state.alumniSubtab === "components" ? "active" : ""}" data-alumni-subtab="components">
+            <strong>Component Support (${openCompCount})</strong>
+            <small>Direct Hardware &amp; Donor Wall</small>
+          </button>
           <button type="button" class="portal-pillar-btn ${state.alumniSubtab === "honours" ? "active" : ""}" data-alumni-subtab="honours">
             <strong>★ Orbital Honour Wall (${honours.length})</strong>
-            <small>4 Aerospace Tiers &amp; LinkedIn Citations</small>
+            <small>Departmental Distinctions</small>
           </button>
           <button type="button" class="portal-pillar-btn ${state.alumniSubtab === "jobs" ? "active" : ""}" data-alumni-subtab="jobs">
             <strong>Career &amp; Internships (${jobs.filter((j) => j.status === "open").length})</strong>
-            <small>Alumni Openings &amp; Direct Referrals</small>
+            <small>Openings &amp; Alumni Referrals</small>
           </button>
           <button type="button" class="portal-pillar-btn ${state.alumniSubtab === "rd" ? "active" : ""}" data-alumni-subtab="rd">
-            <strong>R&amp;D &amp; SIT Collabs (${rds.length})</strong>
-            <small>Research &amp; Academic Desk</small>
+            <strong>R&amp;D Collaborations (${rds.length})</strong>
+            <small>Academic &amp; Research Desk</small>
           </button>
           <button type="button" class="portal-pillar-btn ${state.alumniSubtab === "workshops" ? "active" : ""}" data-alumni-subtab="workshops">
             <strong>Workshops &amp; Talks (${(data.workshops.upcoming_sessions || []).length})</strong>
-            <small>Technical Workshops &amp; Lab Needs</small>
+            <small>Technical Sessions &amp; Needs</small>
           </button>
         </div>
 
@@ -1468,17 +1731,25 @@
     const upcoming = alumniData.upcoming_sessions || [];
     const pending = alumniData.pending_proposals || [];
     const impact = alumniData.impact_wall || [];
+    const canRequestComp =
+      targetClub !== "hub" &&
+      state.clubData &&
+      state.clubData.permissions &&
+      state.clubData.permissions.is_club_member;
 
     const inner = `
         ${embedded ? "" : renderNonMonetaryBanner(targetClub)}
 
         <div class="section-header">
           <div>
-            <div class="section-kicker">CURRENT LAB EXPERTISE REQUESTS</div>
-            <h2 class="section-title">Lab Expertise Needs Board</h2>
-            <p class="section-desc">Concrete non-monetary areas where our student clubs want alumni guidance right now. Volunteer with one click.</p>
+            <div class="section-kicker">CURRENT LABORATORY EXPERTISE REQUESTS</div>
+            <h2 class="section-title">Laboratory Expertise Needs Board</h2>
+            <p class="section-desc">Focused technical areas where student laboratories welcome alumni workshops, design reviews, and technical mentorship.</p>
           </div>
-          ${canPostNeed && targetClub !== "hub" ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-post-need">+ Post Lab Expertise Need</button>` : ""}
+          <div class="toolbar-group">
+            ${canRequestComp ? `<button type="button" class="btn btn-primary btn-sm" data-request-club-component="${esc(targetClub)}">+ Request Project Component</button>` : ""}
+            ${canPostNeed && targetClub !== "hub" ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-post-need">+ Post Lab Expertise Need</button>` : ""}
+          </div>
         </div>
 
         <div class="grid-3">
@@ -1503,7 +1774,7 @@
                   <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;justify-content:space-between;align-items:center;">
                     ${
                       n.status === "open"
-                        ? `<span style="font-size:0.78rem;color:var(--ink-subtle);">No funding required</span>
+                        ? `<span style="font-size:0.78rem;color:var(--ink-subtle);">Voluntary Academic Session</span>
                            <button type="button" class="btn btn-primary btn-xs" data-volunteer-need="${n.id}">Volunteer to Conduct</button>`
                         : `<span style="font-size:0.8rem;color:var(--emerald);font-weight:700;">Matched: ${esc(n.matched_alumni_name)}</span>`
                     }
@@ -1511,13 +1782,13 @@
                 </div>`
                   )
                   .join("")
-              : `<div class="card empty-state">No open expertise requests for this filter yet.</div>`
+              : `<div class="card empty-state">No open expertise requests for this filter.</div>`
           }
         </div>
 
         <div class="section-header">
           <div>
-            <h2 class="section-title">Upcoming Approved Workshops &amp; Tech Talks</h2>
+            <h2 class="section-title">Upcoming Approved Workshops &amp; Technical Lectures</h2>
             <p class="section-desc">Approved by the Head of Department and open for student registration.</p>
           </div>
           <button type="button" class="btn btn-primary btn-sm" data-open-alumni-proposal="${esc(targetClub)}">+ Propose New Session</button>
@@ -1549,13 +1820,13 @@
                     <span style="font-size:0.82rem;color:var(--ink-subtle);">Seats filled: <strong>${s.registered_count} / ${s.max_seats}</strong></span>
                     <div class="toolbar-group">
                       ${canApprove ? `<button type="button" class="btn btn-secondary btn-xs" data-complete-alumni="${s.id}">Mark Completed</button>` : ""}
-                      ${s.is_registered ? `<span class="badge badge-green">Seat Confirmed</span>` : `<button type="button" class="btn btn-primary btn-xs" data-rsvp-session="${s.id}">RSVP Seat</button>`}
+                      ${s.is_registered ? `<span class="badge badge-green">Seat Confirmed</span>` : `<button type="button" class="btn btn-primary btn-xs" data-rsvp-session="${s.id}">Register Seat</button>`}
                     </div>
                   </div>
                 </div>`
                   )
                   .join("")
-              : `<div class="card empty-state">No upcoming approved sessions yet. Propose one above!</div>`
+              : `<div class="card empty-state">No upcoming approved sessions scheduled. Alumni may submit a new session proposal above.</div>`
           }
         </div>
 
@@ -1602,7 +1873,7 @@
         <div class="section-header">
           <div>
             <h2 class="section-title">Alumni Impact Wall</h2>
-            <p class="section-desc">Recognizing SIT Aeronautical alumni who gave back through workshops, tech talks, and pre-competition reviews.</p>
+            <p class="section-desc">Recognizing SIT Aeronautical Engineering alumni who contributed technical workshops, lectures, and design reviews.</p>
           </div>
         </div>
         <div class="grid-2">
@@ -2238,7 +2509,7 @@
           <div>
             <div class="section-kicker">FLYERS, BROCHURES &amp; ACHIEVEMENTS</div>
             <h2 class="section-title">${esc(club.short_name)} Workshops, Competitions &amp; Brochures</h2>
-            <p class="section-desc">Official event flyers, downloadable brochures, student training camps, and inter-college competition results—click any poster to inspect or print.</p>
+            <p class="section-desc">Official event flyers, downloadable brochures, student technical workshops, and inter-college competition results. Select any poster to inspect or print.</p>
           </div>
           ${permissions.is_club_member ? `<button type="button" class="btn btn-primary btn-sm" id="btn-add-event-media">+ Upload Flyer / Brochure / Event</button>` : ""}
         </div>
@@ -2279,18 +2550,18 @@
                 <div class="card">
                   <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:6px;">
                     <span class="badge badge-blue">${esc(s.contribution_type)}</span>
-                    <span class="badge badge-green">Free · Alumni-Led</span>
+                    <span class="badge badge-green">Alumni-Led Session</span>
                   </div>
                   <h3 style="margin:4px 0 6px;font-size:1.05rem;">${esc(s.title)}</h3>
                   <p style="margin:0 0 10px;font-size:0.86rem;color:var(--ink-muted);">${esc(s.abstract)}</p>
                   <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--border);padding-top:10px;">
                     <span class="mono" style="font-size:0.78rem;">${esc(s.proposed_date)} · ${esc(s.delivery_mode)}</span>
-                    ${s.is_registered ? `<span class="badge badge-green">Registered</span>` : `<button type="button" class="btn btn-primary btn-xs" data-rsvp-session="${s.id}">RSVP Seat</button>`}
+                    ${s.is_registered ? `<span class="badge badge-green">Registered</span>` : `<button type="button" class="btn btn-primary btn-xs" data-rsvp-session="${s.id}">Register Seat</button>`}
                   </div>
                 </div>`
                   )
                   .join("")
-              : `<div class="card empty-state" style="grid-column:1/-1;">Alumni can propose a free hands-on workshop anytime via the Alumni tab.</div>`
+              : `<div class="card empty-state" style="grid-column:1/-1;">Alumni may propose hands-on technical workshops and lectures via the Alumni tab.</div>`
           }
         </div>
       </div>
@@ -2392,7 +2663,7 @@
               authorizedDemos.length
                 ? `<details class="minimal-trial-details">
                     <summary>
-                      <span>Evaluation &amp; Demo Access for ${esc(club.short_name)} (pw: <code class="mono">avartan2026</code>)</span>
+                      <span>Faculty &amp; Student Preview Accounts for ${esc(club.short_name)} (password: <code class="mono">avartan2026</code>)</span>
                       <span class="mono">+</span>
                     </summary>
                     <div class="minimal-trial-list">
@@ -2454,6 +2725,7 @@
             </select>
           </div>
           <div class="toolbar-group">
+            ${permissions.is_club_member ? `<button type="button" class="btn btn-secondary btn-sm" data-request-club-component="${esc(club.slug)}">+ Request Component from Alumni</button>` : ""}
             <button type="button" class="btn btn-secondary btn-sm" id="btn-print-all-qr">Print QR Sticker Sheet</button>
             ${canManage ? `<button type="button" class="btn btn-primary btn-sm" id="btn-add-item">+ Register Hardware &amp; Serials</button>` : ""}
           </div>
@@ -2581,7 +2853,7 @@
                     </tr>`
                       )
                       .join("")
-                  : `<tr><td colspan="6" class="empty-state">All lab hardware is safely checked in!</td></tr>`
+                  : `<tr><td colspan="6" class="empty-state">All laboratory hardware is currently accounted for in storage.</td></tr>`
               }
             </tbody>
           </table>
@@ -2651,8 +2923,8 @@
         <div class="card" style="margin-bottom:18px;background:var(--surface-alt);">
           <div class="toolbar" style="margin-bottom:0;">
             <div>
-              <strong style="display:block;font-size:0.96rem;">10-Second QR / Serial Number Terminal</strong>
-              <span style="font-size:0.82rem;color:var(--ink-muted);">Scan a QR sticker or enter an asset tag / serial number (e.g., <code class="mono">${club.slug === "saosc" ? "SAOSC-FC-01 or SN-PX6C-25-001" : club.slug === "lakshya" ? "LAK-DAQ-01 or SN-LDAQ-25-001" : "PAR-VR-01"}</code>).</span>
+              <strong style="display:block;font-size:0.96rem;">QR &amp; Serial Number Asset Lookup</strong>
+              <span style="font-size:0.82rem;color:var(--ink-muted);">Scan a QR label or enter an asset tag or serial number (e.g., <code class="mono">${club.slug === "saosc" ? "SAOSC-FC-01 or SN-PX6C-25-001" : club.slug === "lakshya" ? "LAK-DAQ-01 or SN-LDAQ-25-001" : "PAR-VR-01"}</code>).</span>
             </div>
             <form id="qr-lookup-form" class="toolbar-group">
               <input class="input input-inline mono" name="tag" placeholder="Scan / Type Tag or Serial #…" required />
@@ -2689,9 +2961,9 @@
         ${heroOrbitSVG()}
         <div class="container hero-inner animate-in">
           <div class="hero-copy">
-            <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>Institutional Governance · SIT Aeronautical Engineering</div>
-            <h1>${g.is_hod ? "HOD Command Center — <span class=\"hero-accent-word\">Dr. Praveen Shenoy</span>" : "Club Governance &amp; <span class=\"hero-accent-word\">Custodian Console</span>"}</h1>
-            <p>Unified oversight across ${g.visible_clubs.map((c) => c.toUpperCase()).join(", ")}: overdue escalations, selective inductions, R&amp;D &amp; alumni approvals, batch handover, and No-Dues clearance.</p>
+            <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>Institutional Governance · Department of Aeronautical Engineering</div>
+            <h1>${g.is_hod ? "Department Governance Center — <span class=\"hero-accent-word\">Dr. Praveen Shenoy</span>" : "Laboratory Governance &amp; <span class=\"hero-accent-word\">Custodian Console</span>"}</h1>
+            <p>Unified oversight across ${g.visible_clubs.map((c) => c.toUpperCase()).join(", ")}: overdue escalations, component requests and alumni deliveries, selective inductions, R&amp;D approvals, batch handover, and No-Dues clearance.</p>
             <div class="hero-actions">
               <button type="button" class="btn btn-hero" id="btn-annual-report">Generate NAAC/NBA Report</button>
               <a class="btn btn-hero-ghost" href="/api/reports/no-dues?format=csv" download>Download No-Dues CSV</a>
@@ -2773,6 +3045,45 @@
             }
           </div>
         </div>
+
+        ${
+          (g.pending_component_requests || []).length || (g.pending_component_shipments || []).length
+            ? `<div class="card" style="margin-bottom:22px;border-left:4px solid var(--emerald);">
+                <h3 style="margin:0 0 10px;">Alumni Component Requests &amp; Incoming Shipments</h3>
+                ${(g.pending_component_requests || [])
+                  .map(
+                    (cr) => `
+                  <div class="feed-item" style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;">
+                    <div>
+                      <span class="asset-tag-pill">${esc(cr.request_code)}</span>
+                      <span class="badge badge-amber" style="margin-left:6px;">Pending Verification</span>
+                      <strong style="display:block;margin-top:4px;">${esc(cr.component_name)} (×${cr.quantity_needed} ${esc(cr.unit)})</strong>
+                      <small style="color:var(--ink-muted)">${esc(cr.club_short_name)} · Project: ${esc(cr.project_name)} · Requested by ${esc(cr.requested_by_name)}</small>
+                    </div>
+                    <div class="toolbar-group">
+                      <button type="button" class="btn btn-success btn-xs" data-approve-comp-req="${cr.id}">Verify &amp; Publish</button>
+                      <button type="button" class="btn btn-danger btn-xs" data-decline-comp-req="${cr.id}">Decline</button>
+                    </div>
+                  </div>`
+                  )
+                  .join("")}
+                ${(g.pending_component_shipments || [])
+                  .map(
+                    (sh) => `
+                  <div class="feed-item" style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;">
+                    <div>
+                      <span class="asset-tag-pill">${esc(sh.request_code)}</span>
+                      <span class="badge badge-blue" style="margin-left:6px;">${esc(sh.status === "in_transit" ? "In Transit" : "Pledged")}</span>
+                      <strong style="display:block;margin-top:4px;">${esc(sh.component_name)} (×${sh.quantity_pledged} ${esc(sh.unit)}) — ${esc(sh.club_short_name)}</strong>
+                      <small style="color:var(--ink-muted)">Contributed by <strong>${esc(sh.alumni_name)}</strong> (${esc(sh.alumni_org)}) · ${esc(sh.dispatch_method)}${sh.courier_tracking ? ` · Ref: ${esc(sh.courier_tracking)}` : ""}</small>
+                    </div>
+                    <button type="button" class="btn btn-success btn-xs" data-confirm-comp-receipt="${sh.id}">Confirm Receipt &amp; Recognize</button>
+                  </div>`
+                  )
+                  .join("")}
+              </div>`
+            : ""
+        }
 
         ${
           (g.pending_rd || []).length
@@ -2861,8 +3172,8 @@
 
         <div class="section-header">
           <div>
-            <h2 class="section-title">Semester-End Lab Clearance ("No-Dues") Report</h2>
-            <p class="section-desc">Instant check across SAOSC, Lakshya, and Aero Parallax before semester exams or graduation.</p>
+            <h2 class="section-title">Semester-End Laboratory Clearance (No-Dues) Report</h2>
+            <p class="section-desc">Comprehensive clearance verification across SAOSC, Srinivas Lakshya Innovation Centre, and Aero Parallax prior to semester examinations or graduation.</p>
           </div>
           <div class="toolbar-group">
             <input class="input input-inline" id="nodues-search" value="${esc(state.noDuesQuery)}" placeholder="Filter by USN or Name…" />
@@ -2927,7 +3238,7 @@
                     ? `<div class="card" style="border-top:4px solid var(--ink);">
                         <h3 style="margin:0 0 6px;">Annual Batch Handover (Institutional Continuity)</h3>
                         <p style="margin:0 0 12px;font-size:0.85rem;color:var(--ink-muted);">
-                          When a final-year batch graduates, execute one-click handover: verifies Lab No-Dues, revokes student custodian privileges cleanly, and automatically transitions graduates into <strong>Verified Alumni Mentors</strong> tagged with their club!
+                          When a final-year cohort graduates, execute the annual handover to verify Laboratory No-Dues, revoke student custodian privileges, and transition graduates into <strong>Verified Alumni Mentors</strong> associated with their respective laboratory.
                         </p>
                         <form id="batch-handover-form" class="form-grid">
                           <div class="form-field">
@@ -2989,7 +3300,7 @@
                 <button type="button" class="footer-link-btn" data-switch-hub-tab="contributors">Verified Student Portfolios</button>
                 <button type="button" class="footer-link-btn" data-open-alumni-proposal="hub">Propose Workshop or Tech Talk</button>
                 <button type="button" class="footer-link-btn" data-switch-hub-apply="1">Apply for Club Membership</button>
-                <span style="font-size:0.78rem;color:#6ee7b7;margin-top:4px;">Knowledge &amp; Mentorship Charter · Non-Monetary Alumni Network</span>
+                <span style="font-size:0.78rem;color:#6ee7b7;margin-top:4px;">Direct Component Support &amp; Mentorship Alumni Network</span>
               </div>
             </div>
           </div>
@@ -3292,7 +3603,7 @@
           onSwitchAccount: () => UI.openAuthModal(state.bootstrap.demo_accounts, () => loadAllAndRender()),
           onSignOut: async () => {
             await API.logout();
-            UI.showToast("Signed out cleanly.", "info");
+            UI.showToast("You have been signed out.", "info");
             if (state.tab === "governance") state.tab = "overview";
             await loadAllAndRender();
           },
@@ -3311,7 +3622,7 @@
     if (logoutBtn) {
       logoutBtn.addEventListener("click", async () => {
         await API.logout();
-        UI.showToast("Signed out cleanly.", "info");
+        UI.showToast("You have been signed out.", "info");
         if (state.tab === "governance") state.tab = "overview";
         await loadAllAndRender();
       });
@@ -3424,11 +3735,122 @@
       uploadPhotoBtn.addEventListener("click", () => UI.openUploadPhotoModal(state.context, () => loadAllAndRender()));
     }
 
-    // Exclusive Main-Domain Alumni Portal bindings (Subtabs, Jobs, R&D, Citations & HOD Honors)
+    // Main-Domain Alumni Portal bindings (Subtabs, Component Support, Jobs, R&D, Citations & HOD Honors)
     document.querySelectorAll("[data-alumni-subtab]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.alumniSubtab = btn.getAttribute("data-alumni-subtab");
         render();
+      });
+    });
+
+    const heroCompBtn = document.getElementById("btn-hero-comp-tab");
+    if (heroCompBtn) {
+      heroCompBtn.addEventListener("click", () => {
+        state.alumniSubtab = "components";
+        render();
+        const card = document.querySelector(".shipping-address-card");
+        if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
+
+    const copyAddrBtn = document.getElementById("btn-copy-shipping-addr");
+    if (copyAddrBtn && state.alumniPortalData && state.alumniPortalData.shipping_address) {
+      copyAddrBtn.addEventListener("click", async () => {
+        const text = UI.formatShippingAddressText(state.alumniPortalData.shipping_address);
+        try {
+          await navigator.clipboard.writeText(text);
+          UI.showToast("Department shipping address copied to clipboard.", "success");
+        } catch (_) {
+          window.prompt("Copy the Department of Aeronautical Engineering shipping address:", text);
+        }
+      });
+    }
+
+    document.querySelectorAll("[data-comp-club-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.compClubFilter = btn.getAttribute("data-comp-club-filter");
+        render();
+      });
+    });
+
+    document.querySelectorAll("[data-comp-status-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.compStatusFilter = btn.getAttribute("data-comp-status-filter");
+        render();
+      });
+    });
+
+    [document.getElementById("btn-open-comp-request"), document.getElementById("btn-open-comp-request-head")]
+      .filter(Boolean)
+      .forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const allowed = (state.alumniPortalData && state.alumniPortalData.requestable_clubs) || [];
+          UI.openComponentRequestModal(user, allowed[0] || "saosc", allowed, async () => {
+            state.alumniSubtab = "components";
+            await loadAllAndRender();
+          });
+        });
+      });
+
+    document.querySelectorAll("[data-request-club-component]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const clubSlug = btn.getAttribute("data-request-club-component") || state.context;
+        UI.openComponentRequestModal(user, clubSlug, [clubSlug], async () => {
+          await loadAllAndRender();
+        });
+      });
+    });
+
+    document.querySelectorAll("[data-pledge-comp]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = Number(btn.getAttribute("data-pledge-comp"));
+        const req = state.alumniPortalData && (state.alumniPortalData.component_requests || []).find((x) => x.id === id);
+        if (req) {
+          UI.openComponentPledgeModal(req, state.alumniPortalData.shipping_address, user, () => loadAllAndRender());
+        }
+      });
+    });
+
+    document.querySelectorAll("[data-approve-comp-req]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          const res = await API.reviewComponentRequest(Number(btn.getAttribute("data-approve-comp-req")), "published");
+          UI.showToast(res.message, "success");
+          await loadAllAndRender();
+        } catch (err) {
+          UI.showToast(err.message, "error");
+        }
+      });
+    });
+
+    document.querySelectorAll("[data-decline-comp-req]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          const res = await API.reviewComponentRequest(Number(btn.getAttribute("data-decline-comp-req")), "declined");
+          UI.showToast(res.message, "info");
+          await loadAllAndRender();
+        } catch (err) {
+          UI.showToast(err.message, "error");
+        }
+      });
+    });
+
+    document.querySelectorAll("[data-confirm-comp-receipt]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const note = window.prompt(
+          "Departmental acknowledgement note from Dr. Praveen Shenoy / Laboratory Custodian:",
+          "Received in good condition at the Department of Aeronautical Engineering, SIT Mangaluru, and inducted for student project use."
+        );
+        if (note === null) return;
+        try {
+          const res = await API.confirmComponentReceipt(Number(btn.getAttribute("data-confirm-comp-receipt")), {
+            recognition_message: note,
+          });
+          UI.showToast(res.message, "success");
+          await loadAllAndRender();
+        } catch (err) {
+          UI.showToast(err.message, "error");
+        }
       });
     });
 

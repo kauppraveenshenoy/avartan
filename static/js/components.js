@@ -85,19 +85,38 @@
 
   function statusBadge(status) {
     const s = String(status || "");
-    if (["Good", "Flight Ready", "approved", "CLEARED", "Confirmed", "Completed", "returned", "matched", "Cleared", "Cleared for Assembly"].includes(s)) {
-      return `<span class="badge badge-green">${esc(s)}</span>`;
+    const labelMap = {
+      received: "Received & Verified",
+      in_transit: "In Transit",
+      pledged: "Pledged",
+      partially_received: "Partially Received",
+      pending_hod: "Pending HOD Verification",
+      published: "Published",
+      open: "Open",
+      approved: "Approved",
+      completed: "Completed",
+      pending: "Pending Review",
+      declined: "Declined",
+      matched: "Matched",
+      returned: "Returned",
+      issued: "Issued",
+      consumed: "Consumed",
+      damaged_return: "Damaged Return",
+    };
+    const label = labelMap[s] || s;
+    if (["Good", "Flight Ready", "approved", "CLEARED", "Confirmed", "Completed", "returned", "matched", "Cleared", "Cleared for Assembly", "received", "published"].includes(s)) {
+      return `<span class="badge badge-green">${esc(label)}</span>`;
     }
-    if (["Needs Calibration", "pending", "Queued", "Printing", "PENDING RETURN", "In Maintenance", "open", "Design Phase", "Field Drop Testing", "Static Fire Qualified"].includes(s)) {
-      return `<span class="badge badge-amber">${esc(s)}</span>`;
+    if (["Needs Calibration", "pending", "Queued", "Printing", "PENDING RETURN", "In Maintenance", "Design Phase", "Field Drop Testing", "Static Fire Qualified", "pledged", "in_transit", "partially_received", "pending_hod"].includes(s)) {
+      return `<span class="badge badge-amber">${esc(label)}</span>`;
     }
     if (["Damaged", "damaged_return", "declined", "rejected", "flagged", "HOLD — OVERDUE", "HOLD — DAMAGED ITEM"].includes(s)) {
-      return `<span class="badge badge-red">${esc(s)}</span>`;
+      return `<span class="badge badge-red">${esc(label)}</span>`;
     }
-    if (["issued", "consumed", "completed"].includes(s)) {
-      return `<span class="badge badge-blue">${esc(s)}</span>`;
+    if (["issued", "consumed", "completed", "open"].includes(s)) {
+      return `<span class="badge badge-blue">${esc(label)}</span>`;
     }
-    return `<span class="badge badge-slate">${esc(s)}</span>`;
+    return `<span class="badge badge-slate">${esc(label)}</span>`;
   }
 
   function defaultDueDate(daysAhead = 7) {
@@ -570,11 +589,11 @@
   // ---------------------------------------------------------------------------
   function openAlumniProposalModal(user, defaultClub, onSuccess) {
     openModal({
-      title: "Propose a Workshop, Tech Talk or Design Review (Non-Monetary)",
+      title: "Propose a Technical Workshop, Lecture or Design Review",
       wide: true,
       bodyHtml: `
         <div class="callout callout-info" style="margin-bottom:14px;">
-          <strong>Academic &amp; Mentorship Charter:</strong> Avartan alumni engagement is dedicated purely to knowledge sharing, technical workshops, guest lectures, and student mentorship without financial solicitation.
+          <strong>Academic &amp; Mentorship Charter:</strong> Avartan alumni engagement focuses on technical workshops, guest lectures, direct laboratory component support, and student mentorship without financial solicitation.
         </div>
         <form id="alumni-proposal-form" class="form-grid">
           <div class="form-field">
@@ -647,7 +666,7 @@
           <div class="form-field full">
             <label class="checkbox-card">
               <input type="checkbox" name="non_monetary_confirmed" checked required />
-              <span><strong>Non-Monetary Pledge:</strong> I confirm this contribution is purely voluntary knowledge-sharing (workshop, tech talk, design review, or mentorship) with zero monetary solicitation or sponsorship obligation.</span>
+              <span><strong>Academic Mentorship Confirmation:</strong> I confirm this contribution is a voluntary technical session or design review with no monetary transaction involved.</span>
             </label>
           </div>
           <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
@@ -694,7 +713,7 @@
   // ---------------------------------------------------------------------------
   function openVolunteerNeedModal(need, user, onSuccess) {
     openModal({
-      title: `Volunteer to Help ${need.club_short_name} (Non-Monetary)`,
+      title: `Volunteer Technical Mentorship — ${need.club_short_name}`,
       bodyHtml: `
         <div class="callout">
           <strong>${esc(need.title)}</strong> (${esc(need.contribution_type)})<br/>
@@ -798,7 +817,7 @@
           </div>
           <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
             <button type="button" class="btn btn-secondary" id="cancel-rsvp">Cancel</button>
-            <button type="submit" class="btn btn-primary">Confirm Free Seat</button>
+            <button type="submit" class="btn btn-primary">Confirm Registration</button>
           </div>
         </form>
       `,
@@ -868,7 +887,7 @@
 
           <details class="minimal-trial-details">
             <summary>
-              <span>Evaluation &amp; Demo Access (password: <code class="mono">avartan2026</code>)</span>
+              <span>Faculty &amp; Student Preview Accounts (password: <code class="mono">avartan2026</code>)</span>
               <span class="mono">+</span>
             </summary>
             <div class="minimal-trial-list">${trialRows}</div>
@@ -909,7 +928,7 @@
             <div class="form-field full">
               <label class="checkbox-card">
                 <input type="checkbox" name="non_monetary_pledge" checked required />
-                <span>I confirm participation is strictly <strong>non-monetary</strong> (workshops, career referrals, and R&amp;D mentorship only).</span>
+                <span>I confirm participation aligns with Avartan's institutional charter (direct laboratory component contributions, technical workshops, career opportunities, and academic R&amp;D — no financial transactions).</span>
               </label>
             </div>
             <div class="form-field full">
@@ -974,7 +993,7 @@
               password: fd.get("password"),
               non_monetary_pledge: fd.get("non_monetary_pledge") === "on",
             });
-            showToast(`Welcome to Avartan Alumni Circle, ${res.user.full_name}!`, "success");
+            showToast(`Welcome to the Avartan Alumni Network, ${res.user.full_name}.`, "success");
             closeModal();
             if (onAuthChange) onAuthChange();
           } catch (err) {
@@ -1135,10 +1154,10 @@
 
   function openPostNeedModal(clubSlug, onSuccess) {
     openModal({
-      title: `Post Alumni Expertise Need (Non-Monetary) — ${clubSlug.toUpperCase()}`,
+      title: `Post Laboratory Expertise Request — ${clubSlug.toUpperCase()}`,
       bodyHtml: `
         <div class="callout callout-info">
-          Request specific technical guidance, workshops, or design reviews from Avartan alumni. <strong>No monetary requests permitted.</strong>
+          Request technical workshops, lectures, or design reviews from Avartan alumni. For physical hardware or sensors, use the <strong>Component Contributions</strong> request form.
         </div>
         <form id="post-need-form" class="form-grid">
           <div class="form-field full">
@@ -1230,6 +1249,18 @@
       )
       .join("");
 
+    const compRows = (report.alumni_component_contributions || [])
+      .map(
+        (c) => `
+      <tr>
+        <td><strong>${esc(c.component_name)}</strong><br/><small class="mono">${esc(c.request_code)} · ${esc(c.club_short_name)} (${esc(c.project_name)})</small></td>
+        <td>${esc(c.alumni_name)} ${c.alumni_batch ? `(${esc(c.alumni_batch)})` : ""}<br/><small>${esc(c.alumni_org)}</small></td>
+        <td>${esc(c.quantity_pledged)} ${esc(c.unit)}</td>
+        <td class="mono">${esc(c.received_at || "—")}</td>
+      </tr>`
+      )
+      .join("");
+
     openModal({
       title: "NAAC / NBA Annual Technical Clubs Activity Summary",
       wide: true,
@@ -1242,11 +1273,18 @@
         <h4 style="margin:0 0 8px;">Club Subdomains Operational Summary</h4>
         <div class="table-wrap" style="margin-bottom:18px;">
           <table>
-            <thead><tr><th>Club / Subdomain</th><th>Selected Members</th><th>Tracked SKUs</th><th>Logbook Txns</th><th>Milestones</th><th>Alumni Sessions</th></tr></thead>
+            <thead><tr><th>Club / Subdomain</th><th>Selected Members</th><th>Tracked SKUs</th><th>Logbook Entries</th><th>Milestones</th><th>Alumni Sessions</th></tr></thead>
             <tbody>${clubRows}</tbody>
           </table>
         </div>
-        <h4 style="margin:0 0 8px;">Verified Non-Monetary Alumni Workshops &amp; Tech Talks</h4>
+        <h4 style="margin:0 0 8px;">Verified Alumni In-Kind Component Contributions (${(report.alumni_component_contributions || []).length})</h4>
+        <div class="table-wrap" style="margin-bottom:18px;">
+          <table>
+            <thead><tr><th>Component &amp; Project</th><th>Alumnus &amp; Organization</th><th>Qty</th><th>Received</th></tr></thead>
+            <tbody>${compRows || `<tr><td colspan="4" class="muted">No verified component deliveries recorded yet.</td></tr>`}</tbody>
+          </table>
+        </div>
+        <h4 style="margin:0 0 8px;">Verified Alumni Workshops &amp; Technical Lectures</h4>
         <div class="table-wrap" style="margin-bottom:18px;">
           <table>
             <thead><tr><th>Session</th><th>Alumnus &amp; Organization</th><th>Date</th><th>Status</th></tr></thead>
@@ -1469,7 +1507,7 @@
         root.querySelector("#btn-copy-recruiter-link").addEventListener("click", async () => {
           try {
             await navigator.clipboard.writeText(shareUrl);
-            showToast("Recruiter portfolio link copied to clipboard!", "success");
+            showToast("Portfolio verification link copied to clipboard.", "success");
           } catch (_) {
             window.prompt("Copy this Recruiter Verification Link for your Resume or LinkedIn:", shareUrl);
           }
@@ -1883,7 +1921,7 @@
       wide: true,
       bodyHtml: `
         <div class="callout callout-info">
-          <strong>Zero Fees · Direct Opportunity:</strong> Posting verified internships, full-time openings, or referrals connects you directly to students with HOD-verified Avartan Recruiter Portfolios—and earns credit on the <strong>Avartan Orbital Honour Wall</strong>.
+          <strong>Direct Alumni Opportunity:</strong> Sharing internships, full-time openings, or referrals connects you directly with students holding Department-Verified Portfolios and is recognized on the <strong>Avartan Orbital Honour Wall</strong>.
         </div>
         <form id="post-job-form" class="form-grid">
           <div class="form-field">
@@ -1978,7 +2016,7 @@
       bodyHtml: `
         <div class="callout callout-info">
           <strong>${esc(job.company)}</strong> · ${esc(job.role_type)} · ${esc(job.location_mode)}<br/>
-          Posted by SIT Alumnus <strong>${esc(job.alumni_name)}</strong>. Submitting your USN automatically attaches your <strong>HOD-Verified Avartan Recruiter Portfolio</strong>!
+          Shared by SIT Alumnus <strong>${esc(job.alumni_name)}</strong>. Submitting your USN automatically attaches your <strong>Department-Verified Portfolio</strong>.
         </div>
         <form id="apply-job-form" class="form-grid">
           <div class="form-field">
@@ -1994,8 +2032,8 @@
             <input class="input" type="email" name="email" required value="${esc(user ? user.email : "")}" />
           </div>
           <div class="form-field full">
-            <label>Brief Pitch &amp; Relevant Club Projects</label>
-            <textarea class="textarea" name="note" placeholder="Highlight your SAOSC / Lakshya / Parallax builds, competitions, or sensors worked on..."></textarea>
+            <label>Statement of Interest &amp; Relevant Laboratory Projects</label>
+            <textarea class="textarea" name="note" placeholder="Highlight your SAOSC, Srinivas Lakshya, or Aero Parallax projects, competitions, and laboratory instrumentation experience..."></textarea>
           </div>
           <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
             <button type="button" class="btn btn-secondary" id="cancel-japp">Cancel</button>
@@ -2134,8 +2172,13 @@
           </div>
           <p style="font-size:16px;line-height:1.7;max-width:650px;margin:0 auto 18px;color:#1e293b;">${esc(h.citation_note)}</p>
           <div style="font-family:-apple-system,sans-serif;font-size:12px;color:#0f766e;font-weight:700;">
-            Verified Contribution: ${h.workshops_count} Workshop(s) · ${h.jobs_count} Career Opening(s) · ${h.rd_count} SIT R&amp;D Collaboration(s)
+            Verified Contribution: ${h.components_count || 0} Laboratory Component(s) · ${h.workshops_count || 0} Workshop(s) · ${h.jobs_count || 0} Career Opening(s) · ${h.rd_count || 0} R&amp;D Collaboration(s)
           </div>
+          ${
+            (h.component_items || []).length
+              ? `<div style="font-family:-apple-system,sans-serif;font-size:11.5px;color:#334155;margin-top:8px;"><strong>Components Contributed:</strong> ${esc(h.component_items.join(" · "))}</div>`
+              : ""
+          }
           <div class="sig">
             <div><strong>${esc(h.awarded_by)}</strong><br/>Department of Aeronautical Engineering, SIT Mangaluru</div>
             <div style="text-align:right;">Date: <strong>${esc(h.awarded_at)}</strong><br/><button class="no-print" onclick="window.print()" style="margin-top:6px;padding:7px 14px;font-weight:700;cursor:pointer;">Print / Save Citation PDF</button></div>
@@ -2146,7 +2189,7 @@
   }
 
   function openOfficialCitationModal(h) {
-    const shareText = `Honoured to receive the "${h.tier}" Citation from Avartan — Department of Aeronautical Engineering, Srinivas Institute of Technology, Mangaluru (signed by Dr. Praveen Shenoy) for non-monetary alumni mentorship, student career referrals & R&D collaboration!`;
+    const shareText = `Honoured to receive the "${h.tier}" Citation from Avartan — Department of Aeronautical Engineering, Srinivas Institute of Technology, Mangaluru (signed by Dr. Praveen Shenoy) for alumni mentorship, laboratory component support, student career referrals, and academic R&D collaboration.`;
     const linkedinShareUrl = `https://www.linkedin.com/feed/?shareActive=true&mini=true&text=${encodeURIComponent(shareText)}`;
 
     openModal({
@@ -2155,23 +2198,31 @@
       bodyHtml: `
         <div class="citation-frame">
           <div class="mono" style="font-size:0.7rem;letter-spacing:0.12em;text-transform:uppercase;color:#0369a1;font-weight:700;">
-            AVARTAN · DEPT. OF AERONAUTICAL ENGINEERING · SRINIVAS INSTITUTE OF TECHNOLOGY, MANGALURU
+            AVARTAN · DEPARTMENT OF AERONAUTICAL ENGINEERING · SRINIVAS INSTITUTE OF TECHNOLOGY, MANGALURU
           </div>
           <div style="margin:12px 0;">
             <span class="tier-seal ${esc(h.tier_key)}">★ ${esc(h.tier)}</span>
           </div>
-          <div style="font-size:0.84rem;color:var(--ink-subtle);font-style:italic;">Proudly Conferred Upon</div>
+          <div style="font-size:0.84rem;color:var(--ink-subtle);font-style:italic;">Conferred Upon</div>
           <h2 style="margin:4px 0 2px;font-size:1.75rem;color:var(--ink);">${esc(h.name)}</h2>
           <div style="font-size:0.86rem;color:var(--ink-muted);margin-bottom:14px;">
             ${h.batch_year ? `SIT Batch of ${esc(h.batch_year)} · ` : ""}${esc(h.organization)}
           </div>
-          <p style="margin:0 auto 16px;max-width:620px;font-size:0.94rem;color:var(--ink);line-height:1.68;">
+          <p style="margin:0 auto 14px;max-width:620px;font-size:0.94rem;color:var(--ink);line-height:1.68;">
             ${esc(h.citation_note)}
           </p>
+          ${
+            (h.component_items || []).length
+              ? `<div style="margin:0 auto 14px;max-width:600px;padding:9px 14px;border-radius:10px;background:rgba(14,165,233,0.08);border:1px solid rgba(14,165,233,0.25);font-size:0.8rem;color:var(--ink);">
+                  <strong style="color:var(--accent-dark);">Direct Laboratory Components Contributed:</strong> ${esc(h.component_items.join(" · "))}
+                </div>`
+              : ""
+          }
           <div class="chip-row" style="justify-content:center;margin-bottom:18px;">
-            <span class="badge badge-blue">${h.workshops_count} Workshop(s) / Tech Talk(s)</span>
-            <span class="badge badge-green">${h.jobs_count} Career Opening(s)</span>
-            <span class="badge badge-amber">${h.rd_count} SIT R&amp;D Collaboration(s)</span>
+            <span class="badge badge-green">${h.components_count || 0} Laboratory Component(s)</span>
+            <span class="badge badge-blue">${h.workshops_count || 0} Workshop(s) / Lecture(s)</span>
+            <span class="badge badge-slate">${h.jobs_count || 0} Career Opening(s)</span>
+            <span class="badge badge-amber">${h.rd_count || 0} R&amp;D Collaboration(s)</span>
           </div>
           <div style="border-top:1px solid var(--border);padding-top:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;text-align:left;font-size:0.8rem;">
             <div>
@@ -2256,6 +2307,270 @@
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // Alumni Direct Component Contribution Modals (Request & Pledge Shipment)
+  // ---------------------------------------------------------------------------
+  function formatShippingAddressText(addr, refCode = "") {
+    if (!addr) return "";
+    const lines = [
+      addr.recipient,
+      addr.department,
+      addr.institution,
+      addr.street,
+      addr.city_pin,
+    ];
+    if (refCode) lines.push(`Reference: ${refCode}`);
+    return lines.join("\n");
+  }
+
+  function openComponentRequestModal(user, defaultClub, allowedClubs, onSuccess) {
+    const clubsMeta = [
+      { slug: "saosc", label: "SAOSC — Drones & RC Aircraft" },
+      { slug: "lakshya", label: "Srinivas Lakshya Innovation Centre — Rockets & CubeSats" },
+      { slug: "parallax", label: "Aero Parallax — AR/VR Studio" },
+    ];
+    const permitted = (allowedClubs && allowedClubs.length) ? clubsMeta.filter((c) => allowedClubs.includes(c.slug)) : clubsMeta;
+    const selectedClub = defaultClub && permitted.some((c) => c.slug === defaultClub) ? defaultClub : permitted[0].slug;
+
+    openModal({
+      title: "Submit Laboratory Component Request for Alumni Support",
+      wide: true,
+      bodyHtml: `
+        <div class="callout callout-info">
+          <strong>Direct In-Kind Component Support:</strong> Provide complete technical specifications (model number, voltage, interface, and project purpose) so alumni can source and ship the exact component directly to the Department of Aeronautical Engineering. No monetary requests are permitted.
+        </div>
+        <form id="component-request-form" class="form-grid">
+          <div class="form-field">
+            <label>Requesting Club / Laboratory *</label>
+            <select class="select" name="club_slug" required>
+              ${permitted.map((c) => `<option value="${esc(c.slug)}" ${c.slug === selectedClub ? "selected" : ""}>${esc(c.label)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="form-field">
+            <label>Component Category *</label>
+            <select class="select" name="category" required>
+              <option value="Sensor">Sensor</option>
+              <option value="Actuator">Actuator</option>
+              <option value="Avionics & Flight Controller">Avionics &amp; Flight Controller</option>
+              <option value="Telemetry & RF">Telemetry &amp; RF</option>
+              <option value="Propulsion & Test Instrumentation">Propulsion &amp; Test Instrumentation</option>
+              <option value="XR & Computing Hardware">XR &amp; Computing Hardware</option>
+              <option value="Structural & Airframe">Structural &amp; Airframe</option>
+            </select>
+          </div>
+          <div class="form-field full">
+            <label>Student Project / Mission Name *</label>
+            <input class="input" name="project_name" required placeholder="e.g., Garuda-X5 Autonomous Mapping UAV / Lakshya-SR3 Avionics Bay" />
+          </div>
+          <div class="form-field">
+            <label>Component Name *</label>
+            <input class="input" name="component_name" required placeholder="e.g., u-blox ZED-F9P RTK GNSS Module" />
+          </div>
+          <div class="form-field">
+            <label>Manufacturer &amp; Exact Model / Part Number</label>
+            <input class="input mono" name="manufacturer_model" placeholder="e.g., SparkFun / u-blox ZED-F9P-04B" />
+          </div>
+          <div class="form-field">
+            <label>Quantity Required *</label>
+            <input class="input" type="number" name="quantity_needed" min="1" max="200" value="1" required />
+          </div>
+          <div class="form-field">
+            <label>Unit</label>
+            <input class="input" name="unit" value="units" placeholder="units / kits / pairs / sensors" />
+          </div>
+          <div class="form-field">
+            <label>Priority Level</label>
+            <select class="select" name="priority">
+              <option value="Essential">Essential</option>
+              <option value="High Priority">High Priority</option>
+              <option value="Standard" selected>Standard</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label>Target Needed-By Date</label>
+            <input class="input" type="date" name="needed_by" value="${defaultDueDate(30)}" />
+          </div>
+          <div class="form-field full">
+            <label>Complete Technical Specifications (Voltage, Interface, Range, Compatibility) *</label>
+            <textarea class="textarea" name="specifications" required placeholder="Specify operating voltage, communication bus (I2C/SPI/UART/CAN/USB-C), measurement accuracy, connector type, and compatibility with existing lab hardware..."></textarea>
+          </div>
+          <div class="form-field full">
+            <label>Technical Datasheet or Reference Specification URL (Optional — for exact part verification)</label>
+            <input class="input" name="reference_url" placeholder="https://www.manufacturer.com/datasheet-or-product-spec" />
+          </div>
+          <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
+            <button type="button" class="btn btn-secondary" id="cancel-comp-req">Cancel</button>
+            <button type="submit" class="btn btn-primary">Submit Component Request</button>
+          </div>
+        </form>
+      `,
+      onMount(root) {
+        root.querySelector("#cancel-comp-req").addEventListener("click", closeModal);
+        root.querySelector("#component-request-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          try {
+            const res = await global.AvartanAPI.createComponentRequest({
+              club_slug: fd.get("club_slug"),
+              project_name: fd.get("project_name"),
+              component_name: fd.get("component_name"),
+              category: fd.get("category"),
+              manufacturer_model: fd.get("manufacturer_model"),
+              specifications: fd.get("specifications"),
+              reference_url: fd.get("reference_url"),
+              quantity_needed: Number(fd.get("quantity_needed") || 1),
+              unit: fd.get("unit") || "units",
+              priority: fd.get("priority") || "Standard",
+              needed_by: fd.get("needed_by") || "",
+            });
+            showToast(res.message, "success");
+            closeModal();
+            if (onSuccess) onSuccess();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      },
+    });
+  }
+
+  function openComponentPledgeModal(req, shippingAddress, user, onSuccess) {
+    const remaining = Math.max(1, Number(req.remaining_qty || (req.quantity_needed - req.quantity_pledged) || 1));
+    const addrText = formatShippingAddressText(shippingAddress, `${req.club_short_name} · ${req.request_code}`);
+
+    openModal({
+      title: `Contribute Component Directly — ${req.request_code}`,
+      wide: true,
+      bodyHtml: `
+        <div class="callout callout-info" style="margin-bottom:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+            <div>
+              <strong style="font-size:0.96rem;">${esc(req.component_name)}</strong> (${esc(req.club_short_name)})<br/>
+              <span style="font-size:0.82rem;">Project: <strong>${esc(req.project_name)}</strong> · Remaining Needed: <strong>${remaining} ${esc(req.unit)}</strong></span>
+            </div>
+            <span class="asset-tag-pill">${esc(req.request_code)}</span>
+          </div>
+          <div style="margin-top:8px;font-size:0.82rem;color:var(--ink-muted);border-top:1px solid rgba(2,132,199,0.2);padding-top:8px;">
+            <strong>Specifications:</strong> ${esc(req.specifications)}
+            ${req.manufacturer_model ? `<br/><strong>Model / Part Reference:</strong> <span class="mono">${esc(req.manufacturer_model)}</span>` : ""}
+          </div>
+        </div>
+
+        <div class="shipping-inline-box" style="margin-bottom:16px;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+            <div>
+              <div class="mono" style="font-size:0.68rem;color:#7dd3fc;letter-spacing:0.08em;text-transform:uppercase;font-weight:700;margin-bottom:4px;">Direct Laboratory Shipping Address</div>
+              <div style="font-size:0.85rem;color:#f8fafc;line-height:1.55;">
+                <strong>${esc(shippingAddress.recipient)}</strong><br/>
+                ${esc(shippingAddress.department)}, ${esc(shippingAddress.institution)}<br/>
+                ${esc(shippingAddress.street)}, ${esc(shippingAddress.city_pin)}
+              </div>
+              <div class="mono" style="font-size:0.74rem;color:#fde68a;margin-top:6px;">
+                Parcel Reference Label: ${esc(req.club_short_name)} · ${esc(req.request_code)}
+              </div>
+            </div>
+            <button type="button" class="btn btn-hero-ghost btn-xs" id="btn-copy-modal-addr">Copy Address</button>
+          </div>
+        </div>
+
+        <form id="component-pledge-form" class="form-grid">
+          <div class="form-field">
+            <label>Your Full Name (Alumnus) *</label>
+            <input class="input" name="alumni_name" required value="${esc(user ? user.full_name : "")}" placeholder="e.g., Sanjana Pai" />
+          </div>
+          <div class="form-field">
+            <label>Email Address *</label>
+            <input class="input" type="email" name="alumni_email" required value="${esc(user ? user.email : "")}" placeholder="alumnus@organization.com" />
+          </div>
+          <div class="form-field">
+            <label>SIT Graduation Batch Year</label>
+            <input class="input" type="number" name="alumni_batch" value="${esc(user && user.batch_year ? user.batch_year : "")}" placeholder="e.g., 2021" />
+          </div>
+          <div class="form-field">
+            <label>Designation &amp; Organization *</label>
+            <input class="input" name="alumni_org" required value="${esc(user ? user.company_or_title : "")}" placeholder="e.g., Lead GNC Engineer, AeroDynamics India" />
+          </div>
+          <div class="form-field">
+            <label>LinkedIn Profile URL (Displayed on Recognition Wall)</label>
+            <input class="input" name="alumni_linkedin" value="${esc(user ? user.linkedin_url || "" : "")}" placeholder="https://linkedin.com/in/your-profile" />
+          </div>
+          <div class="form-field">
+            <label>Quantity Contributing (${esc(req.unit)}) *</label>
+            <input class="input" type="number" name="quantity_pledged" min="1" max="${remaining}" value="${remaining}" required />
+          </div>
+          <div class="form-field">
+            <label>Delivery / Dispatch Method *</label>
+            <select class="select" name="dispatch_method" required>
+              <option value="Vendor Direct Delivery">Vendor Direct Delivery (Ordered directly to SIT address)</option>
+              <option value="Direct Courier Shipment">Direct Courier Shipment</option>
+              <option value="In-Person Campus Delivery">In-Person Campus Delivery at SIT Valachil</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label>Expected Delivery Date</label>
+            <input class="input" type="date" name="expected_delivery_date" value="${defaultDueDate(7)}" />
+          </div>
+          <div class="form-field full">
+            <label>Courier / Order Tracking Reference (Optional — may be added when dispatched)</label>
+            <input class="input mono" name="courier_tracking" placeholder="e.g., BlueDart AWB #... or Vendor Order Reference" />
+          </div>
+          <div class="form-field full">
+            <label>Note for the Laboratory Team &amp; Head of Department</label>
+            <textarea class="textarea" name="notes" placeholder="Share any calibration notes, accessories included, or message for the student project team..."></textarea>
+          </div>
+          <div class="form-field full">
+            <label class="checkbox-card">
+              <input type="checkbox" name="in_kind_confirmed" checked required />
+              <span><strong>Direct In-Kind Confirmation:</strong> I confirm that I am shipping or delivering physical laboratory components directly to the Department of Aeronautical Engineering, Srinivas Institute of Technology, with no monetary transaction involved.</span>
+            </label>
+          </div>
+          <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
+            <button type="button" class="btn btn-secondary" id="cancel-comp-plg">Cancel</button>
+            <button type="submit" class="btn btn-primary">Confirm Component Pledge</button>
+          </div>
+        </form>
+      `,
+      onMount(root) {
+        root.querySelector("#cancel-comp-plg").addEventListener("click", closeModal);
+        const copyBtn = root.querySelector("#btn-copy-modal-addr");
+        if (copyBtn) {
+          copyBtn.addEventListener("click", async () => {
+            try {
+              await navigator.clipboard.writeText(addrText);
+              showToast("Department shipping address copied to clipboard.", "success");
+            } catch (_) {
+              window.prompt("Copy the Department of Aeronautical Engineering shipping address:", addrText);
+            }
+          });
+        }
+        root.querySelector("#component-pledge-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          try {
+            const res = await global.AvartanAPI.pledgeComponent(req.id, {
+              alumni_name: fd.get("alumni_name"),
+              alumni_email: fd.get("alumni_email"),
+              alumni_batch: fd.get("alumni_batch"),
+              alumni_org: fd.get("alumni_org"),
+              alumni_linkedin: fd.get("alumni_linkedin"),
+              quantity_pledged: Number(fd.get("quantity_pledged") || 1),
+              dispatch_method: fd.get("dispatch_method"),
+              courier_tracking: fd.get("courier_tracking"),
+              expected_delivery_date: fd.get("expected_delivery_date"),
+              notes: fd.get("notes"),
+              in_kind_confirmed: fd.get("in_kind_confirmed") === "on",
+            });
+            showToast(res.message, "success");
+            closeModal();
+            if (onSuccess) onSuccess();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      },
+    });
+  }
+
   global.AvartanUI = {
     esc,
     showToast,
@@ -2266,6 +2581,7 @@
     defaultDueDate,
     avatarHtml,
     socialLinksHtml,
+    formatShippingAddressText,
     openPrintableQRSheet,
     openAssetQRModal,
     openIssueModal,
@@ -2291,5 +2607,7 @@
     openRdCollabModal,
     openOfficialCitationModal,
     openConferHonorModal,
+    openComponentRequestModal,
+    openComponentPledgeModal,
   };
 })(window);

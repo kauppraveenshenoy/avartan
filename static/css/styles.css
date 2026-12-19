@@ -2114,8 +2114,8 @@ tbody tr:hover {
 
 .portal-pillar-tabs {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
   margin-bottom: 24px;
 }
 
@@ -2511,8 +2511,8 @@ tbody tr:hover {
 
 .honour-stat-bar {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
   padding: 10px 0;
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
@@ -3360,5 +3360,114 @@ tbody tr:hover {
     right: 10px;
     bottom: 10px;
     padding: 10px 12px;
+  }
+}
+
+/* ==========================================================================
+   Alumni Direct Component Contributions, Shipping Card & Donor Recognition
+   ========================================================================== */
+
+.shipping-address-card {
+  background: linear-gradient(125deg, #07152e 0%, #0e2853 60%, #103266 100%);
+  color: #f8fafc;
+  border-radius: var(--radius-lg);
+  padding: 24px 26px;
+  border: 1px solid rgba(125, 211, 252, 0.28);
+  box-shadow: var(--shadow-md);
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr);
+  gap: 22px;
+  align-items: center;
+  margin-bottom: 24px;
+}
+
+.shipping-address-box {
+  background: rgba(4, 13, 30, 0.62);
+  border: 1px solid rgba(125, 211, 252, 0.28);
+  border-radius: var(--radius-md);
+  padding: 16px 18px;
+}
+
+.shipping-inline-box {
+  background: linear-gradient(135deg, #07152e 0%, #0f2b57 100%);
+  border: 1px solid rgba(125, 211, 252, 0.34);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+}
+
+.comp-spec-box {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 11px 13px;
+  font-size: 0.82rem;
+  color: var(--ink-muted);
+  line-height: 1.52;
+  margin: 10px 0 12px;
+}
+
+.comp-shipment-row {
+  background: rgba(248, 250, 252, 0.95);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  padding: 9px 12px;
+  font-size: 0.8rem;
+  margin-top: 8px;
+}
+
+.comp-shipment-row.received {
+  border-left-color: var(--emerald);
+  background: rgba(236, 253, 245, 0.72);
+}
+
+.patron-card {
+  position: relative;
+  border-radius: var(--radius-lg);
+  padding: 20px 22px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--border);
+  border-top: 4px solid #0284c7;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  transition: transform 0.22s ease, box-shadow 0.22s ease;
+}
+
+.patron-card:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-md);
+}
+
+.patron-hardware-pill {
+  background: linear-gradient(130deg, #07152e 0%, #0f2c5c 100%);
+  color: #f8fafc;
+  border-radius: 10px;
+  padding: 11px 13px;
+  border: 1px solid rgba(125, 211, 252, 0.28);
+}
+
+@media (max-width: 1120px) {
+  .portal-pillar-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .shipping-address-card {
+    grid-template-columns: 1fr;
+  }
+  .portal-pillar-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .portal-pillar-tabs {
+    grid-template-columns: 1fr;
   }
 }
