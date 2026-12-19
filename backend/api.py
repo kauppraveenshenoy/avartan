@@ -40,6 +40,14 @@ VALID_DISPATCH_METHODS = (
     "Direct Courier Shipment",
     "Vendor Direct Delivery",
     "In-Person Campus Delivery",
+    "Joint Alumni Co-Pledge (Direct Vendor Procurement)",
+)
+VALID_SHIPMENT_STAGES = ("pledged", "procured", "in_transit", "arrived_sit", "inducted")
+VALID_BADGE_TITLES = (
+    "Equipment Benefactor",
+    "Joint Consortium Patron",
+    "Laboratory Pioneer",
+    "Distinguished Hardware Patron",
 )
 DEPARTMENT_SHIPPING_ADDRESS = {
     "recipient": "Dr. Praveen Shenoy, Professor & Head of Department",
@@ -681,6 +689,7 @@ def get_inventory(
         for item in items:
             item["serial_units"] = serials_by_item.get(item["id"], [])
             item["issued_qty"] = max(0, item["total_qty"] - item["available_qty"])
+            _mask_inventory_donor(item, user)
 
     tx_where = "WHERE t.club_slug = ?" if (slug and slug in VALID_CLUBS) else ""
     tx_params = [slug] if (slug and slug in VALID_CLUBS) else []
@@ -730,6 +739,7 @@ def get_inventory_by_tag(conn: sqlite3.Connection, asset_tag: str, user: dict[st
         raise APIError(403, f"Please sign in as an authorized {row['club_slug'].upper()} member, custodian, faculty, or HOD to inspect serialized hardware.")
 
     item = dict(row)
+    _mask_inventory_donor(item, user)
     item["serial_units"] = [
         dict(s)
         for s in conn.execute(
@@ -2377,6 +2387,49 @@ def upload_media_file(user: dict[str, Any] | None, payload: dict[str, Any]) -> d
 # Exclusive Main-Domain Alumni Portal: Jobs, R&D Desk & Avartan Orbital Honours
 # ---------------------------------------------------------------------------
 
+def _mask_inventory_donor(item: dict[str, Any], user: dict[str, Any] | None) -> None:
+    """Respect donor anonymity inside club inventories for non-HOD viewers."""
+    if item.get("donor_anonymous") and not auth.is_hod(user):
+        batch = item.get("donor_batch")
+        item["donor_name"] = f"Anonymous SIT Alumnus (Batch {batch})" if batch else "Anonymous SIT Alumnus"
+        item["donor_email"] = ""
+        item["donor_reg_no"] = ""
+        item["donor_org"] = "Verified SIT Aeronautical Alumni Network"
+        item["donor_linkedin"] = ""
+
+
+def _mask_contribution(c: dict[str, Any], user: dict[str, Any] | None) -> dict[str, Any]:
+    """Mask anonymous donor details for public viewers while keeping HOD & donor visibility intact."""
+    is_hod = auth.is_hod(user)
+    is_owner = bool(
+        user
+        and (
+            (c.get("alumni_user_id") and c["alumni_user_id"] == user["id"])
+            or (user.get("email") and user["email"].lower() == (c.get("alumni_email") or "").lower())
+        )
+    )
+    anon = bool(c.get("is_anonymous"))
+    c["is_anonymous"] = anon
+    c["can_update_stage"] = bool((is_hod or is_owner) and c.get("status") != "received")
+    if not c.get("shipment_stage"):
+        c["shipment_stage"] = "inducted" if c.get("status") == "received" else ("in_transit" if c.get("status") == "in_transit" else "pledged")
+    batch = c.get("alumni_batch")
+    anon_label = f"Anonymous SIT Alumnus (Batch {batch})" if batch else "Anonymous SIT Alumnus"
+    if anon:
+        if not (is_hod or is_owner):
+            c["alumni_name"] = anon_label
+            c["alumni_email"] = ""
+            c["alumni_reg_no"] = ""
+            c["alumni_org"] = "Verified SIT Aeronautical Alumni Network"
+            c["alumni_linkedin"] = ""
+            if "linkedin_url" in c:
+                c["linkedin_url"] = ""
+            c["avatar_url"] = ""
+        else:
+            c["privacy_note"] = "Publicly Anonymous (visible only to HOD & Donor)"
+    return c
+
+
 def _compute_honour_roll(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     """Aggregate alumni contributions across Components, Workshops, Careers & R&D into 4 departmental tiers."""
     profiles: dict[str, dict[str, Any]] = {}
@@ -2388,14 +2441,20 @@ def _compute_honour_roll(conn: sqlite3.Connection) -> list[dict[str, Any]]:
             profiles[key] = {
                 "email": key,
                 "name": u_row["full_name"] if u_row else name,
+                "alumni_reg_no": (u_row["alumni_reg_no"] if u_row else "") or "",
                 "batch_year": (u_row["batch_year"] if u_row and u_row["batch_year"] else batch),
                 "organization": (u_row["company_or_title"] if u_row and u_row["company_or_title"] else org),
                 "usn": u_row["usn"] if u_row else "",
                 "avatar_url": (u_row["avatar_url"] if u_row else "") or "",
                 "linkedin_url": (u_row["linkedin_url"] if u_row and u_row["linkedin_url"] else linkedin) or "",
                 "instagram_url": (u_row["instagram_url"] if u_row else "") or "",
+                "is_anonymous": False,
                 "components_count": 0,
                 "component_items": [],
+                "badges_of_honour": [],
+                "latest_hod_note": "",
+                "primary_badge": "",
+                "primary_badge_code": "",
                 "workshops_count": 0,
                 "jobs_count": 0,
                 "rd_count": 0,
@@ -2413,7 +2472,7 @@ def _compute_honour_roll(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     for u in conn.execute("SELECT * FROM users WHERE global_role = 'alumni' AND is_active = 1").fetchall():
         ensure_entry(u["email"], u["full_name"], u["batch_year"], u["company_or_title"], u["linkedin_url"] or "")
 
-    # 1. Verified Received In-Kind Component Contributions (+3 weight each)
+    # 1. Verified Received In-Kind Component Contributions (+3 weight each) & Official Badges of Honour
     for cc in conn.execute(
         """
         SELECT cc.*, cr.component_name, cr.project_name, cr.unit, cr.request_code, c.short_name AS club_short_name
@@ -2424,12 +2483,73 @@ def _compute_honour_roll(conn: sqlite3.Connection) -> list[dict[str, Any]]:
         ORDER BY cc.received_at DESC, cc.id DESC
         """
     ).fetchall():
-        p = ensure_entry(cc["alumni_email"], cc["alumni_name"], cc["alumni_batch"], cc["alumni_org"], cc["alumni_linkedin"] or "")
+        is_anon = bool(cc["is_anonymous"])
+        if is_anon:
+            anon_key = f"anonymous-patron-{cc['id']}"
+            batch = cc["alumni_batch"]
+            anon_name = f"Anonymous SIT Alumnus (Batch {batch})" if batch else "Anonymous SIT Alumnus"
+            p = {
+                "email": anon_key,
+                "name": anon_name,
+                "alumni_reg_no": "",
+                "batch_year": batch,
+                "organization": "Verified SIT Aeronautical Alumni Network",
+                "usn": "",
+                "avatar_url": "",
+                "linkedin_url": "",
+                "instagram_url": "",
+                "is_anonymous": True,
+                "components_count": 0,
+                "component_items": [],
+                "badges_of_honour": [],
+                "latest_hod_note": "",
+                "primary_badge": "",
+                "primary_badge_code": "",
+                "workshops_count": 0,
+                "jobs_count": 0,
+                "rd_count": 0,
+                "highlights": [],
+                "hod_distinction": None,
+                "citation_note": "",
+                "awarded_by": "Dr. Praveen Shenoy, Professor & Head of Department",
+                "awarded_at": cc["received_at"] or today_str(),
+            }
+            profiles[anon_key] = p
+        else:
+            p = ensure_entry(cc["alumni_email"], cc["alumni_name"], cc["alumni_batch"], cc["alumni_org"], cc["alumni_linkedin"] or "")
+
         p["components_count"] += 1
-        p["component_items"].append(
-            f"{cc['component_name']} (×{cc['quantity_pledged']} {cc['unit']} for {cc['club_short_name']})"
+        share_note = (
+            f"Joint Consortium Share · ₹{int(cc['pledged_share_inr']):,}"
+            if cc["pledge_type"] == "joint_share" and int(cc["pledged_share_inr"] or 0) > 0
+            else f"×{cc['quantity_pledged']} {cc['unit']}"
         )
+        p["component_items"].append(f"{cc['component_name']} ({share_note} for {cc['club_short_name']})")
         p["highlights"].append(f"Component Contributed ({cc['club_short_name']}): {cc['component_name']}")
+
+        b_title = cc["badge_title"] or ("Joint Consortium Patron" if cc["pledge_type"] == "joint_share" else "Equipment Benefactor")
+        b_code = cc["badge_code"] or cc["hod_receipt_code"] or ""
+        p_note = cc["hod_personal_note"] or cc["recognition_message"] or ""
+        badge_rec = {
+            "badge_title": b_title,
+            "badge_code": b_code,
+            "hod_personal_note": p_note,
+            "component_name": cc["component_name"],
+            "club_short_name": cc["club_short_name"],
+            "request_code": cc["request_code"],
+            "inducted_asset_tag": cc["inducted_asset_tag"] or "",
+            "hod_receipt_code": cc["hod_receipt_code"] or "",
+            "pledge_type": cc["pledge_type"] or "full_unit",
+            "pledged_share_inr": int(cc["pledged_share_inr"] or 0),
+            "received_at": cc["received_at"] or "",
+            "awarded_by": "Dr. Praveen Shenoy, Professor & Head of Department",
+        }
+        p["badges_of_honour"].append(badge_rec)
+        if not p["primary_badge"]:
+            p["primary_badge"] = b_title
+            p["primary_badge_code"] = b_code
+        if p_note and not p["latest_hod_note"]:
+            p["latest_hod_note"] = p_note
 
     # 2. Approved / Completed Workshops & Technical Lectures (+2 weight each)
     for w in conn.execute(
@@ -2556,7 +2676,25 @@ def _list_component_requests(conn: sqlite3.Connection, user: dict[str, Any] | No
             if not c.get("alumni_linkedin"):
                 c["alumni_linkedin"] = c.get("user_linkedin_url") or ""
             c.pop("user_linkedin_url", None)
+            _mask_contribution(c, user)
         rd["contributions"] = contribs
+        rd["allow_joint_pledge"] = bool(rd.get("allow_joint_pledge"))
+        rd["estimated_cost_inr"] = int(rd.get("estimated_cost_inr") or 0)
+        rd["target_contributors"] = max(1, int(rd.get("target_contributors") or 1))
+        joint_pledged_inr = sum(int(c.get("pledged_share_inr") or 0) for c in contribs)
+        rd["joint_pledged_inr"] = joint_pledged_inr
+        rd["joint_remaining_inr"] = max(0, rd["estimated_cost_inr"] - joint_pledged_inr) if rd["estimated_cost_inr"] > 0 else 0
+        rd["joint_contributors_count"] = len(contribs)
+        rd["joint_progress_pct"] = (
+            min(100, round((joint_pledged_inr / rd["estimated_cost_inr"]) * 100))
+            if (rd["allow_joint_pledge"] and rd["estimated_cost_inr"] > 0)
+            else 0
+        )
+        rd["can_co_pledge"] = bool(
+            rd["allow_joint_pledge"]
+            and rd["status"] != "received"
+            and (rd["estimated_cost_inr"] == 0 or rd["joint_remaining_inr"] > 0)
+        )
         rd["remaining_qty"] = max(0, int(rd["quantity_needed"]) - int(rd["quantity_pledged"]))
         rd["can_confirm_receipt"] = auth.is_hod(user)
         requests_out.append(rd)
@@ -2581,6 +2719,7 @@ def _list_component_requests(conn: sqlite3.Connection, user: dict[str, Any] | No
         p["avatar_url"] = p.pop("user_avatar_url", "") or ""
         p["linkedin_url"] = p.get("alumni_linkedin") or p.pop("user_linkedin_url", "") or ""
         p.pop("user_linkedin_url", None)
+        _mask_contribution(p, user)
     return requests_out, patrons
 
 
@@ -2721,6 +2860,16 @@ def create_component_request(conn: sqlite3.Connection, user: dict[str, Any] | No
     max_id = conn.execute("SELECT COALESCE(MAX(id), 0) AS mid FROM component_requests").fetchone()["mid"]
     req_code = f"AVT-COMP-{max_id + 1:03d}"
 
+    allow_joint = 1 if payload.get("allow_joint_pledge") else 0
+    try:
+        estimated_cost = max(0, int(payload.get("estimated_cost_inr") or 0))
+    except (TypeError, ValueError):
+        estimated_cost = 0
+    try:
+        target_contribs = max(1, min(int(payload.get("target_contributors") or (4 if allow_joint else 1)), 25))
+    except (TypeError, ValueError):
+        target_contribs = 4 if allow_joint else 1
+
     # HOD, Faculty, Club Leads & Custodians publish directly; regular student members route through HOD approval
     approval_status = "published" if auth.can_manage_inventory(user, slug) else "pending_hod"
 
@@ -2729,10 +2878,11 @@ def create_component_request(conn: sqlite3.Connection, user: dict[str, Any] | No
         INSERT INTO component_requests (
             request_code, club_slug, project_name, component_name, category, manufacturer_model,
             specifications, reference_url, quantity_needed, quantity_pledged, quantity_received,
-            unit, priority, needed_by, requested_by_user_id, requested_by_name, requested_by_usn,
+            unit, priority, needed_by, allow_joint_pledge, estimated_cost_inr, target_contributors,
+            requested_by_user_id, requested_by_name, requested_by_usn,
             approval_status, status, created_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, 'open', ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)
         """,
         (
             req_code,
@@ -2747,6 +2897,9 @@ def create_component_request(conn: sqlite3.Connection, user: dict[str, Any] | No
             str(payload.get("unit", "units")).strip() or "units",
             priority,
             str(payload.get("needed_by", "")).strip(),
+            allow_joint,
+            estimated_cost,
+            target_contribs,
             user["id"],
             user["full_name"],
             user.get("usn") or "",
@@ -2785,24 +2938,55 @@ def pledge_component_contribution(conn: sqlite3.Connection, user: dict[str, Any]
     if req["status"] == "received":
         raise APIError(400, "This component request has already been fulfilled.")
 
-    _require_fields(payload, ["quantity_pledged", "dispatch_method"])
     if not payload.get("in_kind_confirmed"):
-        raise APIError(400, "Please confirm that this contribution is a direct in-kind component shipment with no monetary transaction.")
+        raise APIError(400, "Please confirm that this contribution is a direct in-kind component shipment or vendor co-procurement with no money collected by the platform.")
 
-    method = str(payload["dispatch_method"]).strip()
-    if method not in VALID_DISPATCH_METHODS:
-        raise APIError(400, f"Invalid dispatch_method. Choose from: {', '.join(VALID_DISPATCH_METHODS)}")
+    allow_joint = bool(req["allow_joint_pledge"])
+    pledge_type = str(payload.get("pledge_type") or ("joint_share" if allow_joint and payload.get("pledged_share_inr") else "full_unit")).strip().lower()
+    if pledge_type not in ("full_unit", "joint_share"):
+        raise APIError(400, "Invalid pledge_type. Choose full_unit or joint_share.")
+    if pledge_type == "joint_share" and not allow_joint:
+        raise APIError(400, "This component request is not configured for joint multi-alumni co-pledging.")
 
-    remaining = max(0, int(req["quantity_needed"]) - int(req["quantity_pledged"]))
-    if remaining <= 0:
-        raise APIError(400, "All required units for this request have already been pledged.")
+    is_anonymous = 1 if payload.get("is_anonymous") else 0
 
-    try:
-        qty = int(payload["quantity_pledged"])
-    except (TypeError, ValueError):
-        raise APIError(400, "Quantity pledged must be a whole number.")
-    if qty < 1 or qty > remaining:
-        raise APIError(400, f"Quantity pledged must be between 1 and {remaining}.")
+    if pledge_type == "joint_share":
+        method = str(payload.get("dispatch_method") or "Joint Alumni Co-Pledge (Direct Vendor Procurement)").strip()
+        if method not in VALID_DISPATCH_METHODS:
+            method = "Joint Alumni Co-Pledge (Direct Vendor Procurement)"
+        try:
+            share_inr = int(payload.get("pledged_share_inr") or 0)
+        except (TypeError, ValueError):
+            raise APIError(400, "Co-pledge share amount must be a whole number in INR.")
+        if share_inr < 1000:
+            raise APIError(400, "Joint co-pledge share must be at least ₹1,000.")
+        est_cost = int(req["estimated_cost_inr"] or 0)
+        already_inr = conn.execute(
+            "SELECT COALESCE(SUM(pledged_share_inr), 0) AS s FROM component_contributions WHERE request_id = ?",
+            (request_id,),
+        ).fetchone()["s"]
+        if est_cost > 0 and already_inr >= est_cost:
+            raise APIError(400, "The full indicative consortium target for this equipment has already been pledged.")
+        if est_cost > 0 and share_inr > (est_cost - already_inr):
+            raise APIError(400, f"Maximum remaining consortium share is ₹{est_cost - already_inr:,}.")
+        qty = 1
+    else:
+        _require_fields(payload, ["quantity_pledged", "dispatch_method"])
+        method = str(payload["dispatch_method"]).strip()
+        if method not in VALID_DISPATCH_METHODS:
+            raise APIError(400, f"Invalid dispatch_method. Choose from: {', '.join(VALID_DISPATCH_METHODS)}")
+
+        remaining = max(0, int(req["quantity_needed"]) - int(req["quantity_pledged"]))
+        if remaining <= 0:
+            raise APIError(400, "All required units for this request have already been pledged.")
+
+        try:
+            qty = int(payload["quantity_pledged"])
+        except (TypeError, ValueError):
+            raise APIError(400, "Quantity pledged must be a whole number.")
+        if qty < 1 or qty > remaining:
+            raise APIError(400, f"Quantity pledged must be between 1 and {remaining}.")
+        share_inr = int(payload.get("pledged_share_inr") or 0)
 
     # Resolve alumnus automatically from Registration ID / Email / USN or signed-in session (zero repetitive entry)
     matched_user = None
@@ -2850,15 +3034,25 @@ def pledge_component_contribution(conn: sqlite3.Connection, user: dict[str, Any]
         linkedin = f"https://{linkedin}"
 
     tracking = str(payload.get("courier_tracking", "")).strip()
-    contrib_status = "in_transit" if tracking else "pledged"
+    if pledge_type == "joint_share":
+        contrib_status = "pledged"
+        ship_stage = "pledged"
+        ship_note = f"Joint Alumni Consortium share (₹{share_inr:,}) confirmed for direct vendor procurement."
+    else:
+        contrib_status = "in_transit" if tracking else "pledged"
+        ship_stage = "in_transit" if tracking else "pledged"
+        ship_note = "Courier tracking reference provided; parcel in transit to SIT Valachil." if tracking else "Component pledge recorded; awaiting procurement or dispatch."
+
+    ts_now = now_ts()
     cur = conn.execute(
         """
         INSERT INTO component_contributions (
             request_id, alumni_user_id, alumni_reg_no, alumni_name, alumni_email, alumni_batch, alumni_org,
-            alumni_linkedin, quantity_pledged, dispatch_method, courier_tracking, expected_delivery_date,
-            notes, status, in_kind_confirmed, created_at
+            alumni_linkedin, pledge_type, quantity_pledged, pledged_share_inr, is_anonymous,
+            dispatch_method, courier_tracking, expected_delivery_date, notes,
+            status, shipment_stage, shipment_updated_at, shipment_note, in_kind_confirmed, created_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
         """,
         (
             request_id,
@@ -2869,30 +3063,126 @@ def pledge_component_contribution(conn: sqlite3.Connection, user: dict[str, Any]
             batch_int,
             alumni_org,
             linkedin,
+            pledge_type,
             qty,
+            share_inr,
+            is_anonymous,
             method,
             tracking,
             str(payload.get("expected_delivery_date", "")).strip(),
             str(payload.get("notes", "")).strip(),
             contrib_status,
-            now_ts(),
+            ship_stage,
+            ts_now,
+            ship_note,
+            ts_now,
         ),
     )
 
-    new_pledged = int(req["quantity_pledged"]) + qty
-    new_req_status = "pledged" if int(req["quantity_received"]) == 0 else "partially_received"
-    conn.execute(
-        "UPDATE component_requests SET quantity_pledged = ?, status = ? WHERE id = ?",
-        (new_pledged, new_req_status, request_id),
-    )
+    if pledge_type == "joint_share":
+        total_joint_inr = conn.execute(
+            "SELECT COALESCE(SUM(pledged_share_inr), 0) AS s FROM component_contributions WHERE request_id = ?",
+            (request_id,),
+        ).fetchone()["s"]
+        est_cost = int(req["estimated_cost_inr"] or 0)
+        new_pledged_qty = int(req["quantity_needed"]) if (est_cost > 0 and total_joint_inr >= est_cost) else int(req["quantity_pledged"])
+        new_req_status = "pledged" if int(req["quantity_received"]) == 0 else "partially_received"
+        conn.execute(
+            "UPDATE component_requests SET quantity_pledged = ?, status = ? WHERE id = ?",
+            (new_pledged_qty, new_req_status, request_id),
+        )
+    else:
+        new_pledged = int(req["quantity_pledged"]) + qty
+        new_req_status = "pledged" if int(req["quantity_received"]) == 0 else "partially_received"
+        conn.execute(
+            "UPDATE component_requests SET quantity_pledged = ?, status = ? WHERE id = ?",
+            (new_pledged, new_req_status, request_id),
+        )
     conn.commit()
-    id_suffix = f" ({alumni_reg_no})" if alumni_reg_no else ""
+    display_ref = "Anonymous SIT Alumnus" if is_anonymous else f"{alumni_name} ({alumni_reg_no})" if alumni_reg_no else alumni_name
+    msg = (
+        f"Joint equipment co-pledge (₹{share_inr:,}) recorded for {display_ref} on {req['request_code']}. Dr. Praveen Shenoy will coordinate direct vendor procurement once the consortium completes."
+        if pledge_type == "joint_share"
+        else f"Component pledge mapped to {display_ref} for {req['request_code']}. Please include {req['request_code']} on the parcel addressed to Dr. Praveen Shenoy, Department of Aeronautical Engineering, SIT Valachil."
+    )
     return {
         "id": cur.lastrowid,
         "request_code": req["request_code"],
-        "alumni_name": alumni_name,
-        "alumni_reg_no": alumni_reg_no,
-        "message": f"Component pledge mapped to {alumni_name}{id_suffix} for {req['request_code']}. Please include {req['request_code']} on the parcel addressed to Dr. Praveen Shenoy, Department of Aeronautical Engineering, SIT Valachil.",
+        "pledge_type": pledge_type,
+        "is_anonymous": bool(is_anonymous),
+        "shipment_stage": ship_stage,
+        "alumni_name": "Anonymous SIT Alumnus" if is_anonymous else alumni_name,
+        "alumni_reg_no": "" if is_anonymous else alumni_reg_no,
+        "message": msg,
+    }
+
+
+def update_component_shipment_stage(
+    conn: sqlite3.Connection,
+    user: dict[str, Any] | None,
+    contribution_id: int,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    row = conn.execute(
+        """
+        SELECT cc.*, cr.request_code, cr.component_name
+        FROM component_contributions cc
+        JOIN component_requests cr ON cr.id = cc.request_id
+        WHERE cc.id = ?
+        """,
+        (contribution_id,),
+    ).fetchone()
+    if not row:
+        raise APIError(404, "Component contribution record not found.")
+    if row["status"] == "received":
+        raise APIError(400, "This shipment has already been authenticated as received and inducted into inventory.")
+
+    is_hod = auth.is_hod(user)
+    is_owner = bool(
+        user
+        and (
+            (row["alumni_user_id"] and row["alumni_user_id"] == user["id"])
+            or (user.get("email") and user["email"].lower() == row["alumni_email"].lower())
+        )
+    )
+    if not (is_hod or is_owner):
+        raise APIError(403, "Only the contributing alumnus or the Head of Department may update shipment status.")
+
+    stage = str(payload.get("shipment_stage", "")).strip().lower()
+    if stage == "inducted":
+        raise APIError(403, "Final inventory induction requires Head of Department password authentication.")
+    if stage not in ("pledged", "procured", "in_transit", "arrived_sit"):
+        raise APIError(400, "Invalid shipment_stage. Choose from: pledged, procured, in_transit, arrived_sit.")
+
+    tracking = str(payload.get("courier_tracking", row["courier_tracking"] or "")).strip()
+    note = str(payload.get("shipment_note", "")).strip() or {
+        "pledged": "Pledge confirmed by alumnus.",
+        "procured": "Order placed with vendor / equipment prepared for dispatch.",
+        "in_transit": "Shipment dispatched and in transit to SIT Valachil, Mangaluru.",
+        "arrived_sit": "Parcel arrived at SIT Aeronautical Engineering Department desk; awaiting HOD inspection.",
+    }[stage]
+    eta = str(payload.get("expected_delivery_date", row["expected_delivery_date"] or "")).strip()
+    legacy_status = "in_transit" if stage in ("in_transit", "arrived_sit") else "pledged"
+
+    conn.execute(
+        """
+        UPDATE component_contributions
+        SET shipment_stage = ?, status = ?, courier_tracking = ?, expected_delivery_date = ?,
+            shipment_note = ?, shipment_updated_at = ?
+        WHERE id = ?
+        """,
+        (stage, legacy_status, tracking, eta, note, now_ts(), contribution_id),
+    )
+    conn.commit()
+    stage_labels = {
+        "pledged": "Pledged",
+        "procured": "Ordered / Dispatched",
+        "in_transit": "In Transit to SIT",
+        "arrived_sit": "Arrived at SIT Department Desk",
+    }
+    return {
+        "shipment_stage": stage,
+        "message": f"Shipment status for {row['request_code']} updated to {stage_labels[stage]}.",
     }
 
 
@@ -2912,7 +3202,7 @@ def confirm_component_receipt(conn: sqlite3.Connection, user: dict[str, Any] | N
         """
         SELECT cc.*, cr.club_slug, cr.request_code, cr.quantity_needed, cr.quantity_received,
                cr.component_name, cr.project_name, cr.category, cr.manufacturer_model,
-               cr.specifications, cr.reference_url, cr.unit,
+               cr.specifications, cr.reference_url, cr.unit, cr.allow_joint_pledge,
                c.short_name AS club_short_name, c.location AS club_location
         FROM component_contributions cc
         JOIN component_requests cr ON cr.id = cc.request_id
@@ -2926,10 +3216,21 @@ def confirm_component_receipt(conn: sqlite3.Connection, user: dict[str, Any] | N
     if row["status"] == "received":
         raise APIError(400, "This component shipment has already been authenticated as received.")
 
+    # For Joint Consortium equipment, authenticate all pending co-sponsors together into one inducted asset
+    is_joint = row["pledge_type"] == "joint_share" or bool(row["allow_joint_pledge"])
+    induct_all = bool(payload.get("induct_entire_consortium", is_joint))
+    if is_joint and induct_all:
+        target_contribs = conn.execute(
+            "SELECT * FROM component_contributions WHERE request_id = ? AND status != 'received' ORDER BY id ASC",
+            (row["request_id"],),
+        ).fetchall()
+    else:
+        target_contribs = [row]
+
     # Generate official HOD Receipt Authentication Code
     yr = datetime.now().year
     auth_seq = conn.execute(
-        "SELECT COUNT(*) AS cnt FROM component_contributions WHERE COALESCE(hod_receipt_code, '') != ''"
+        "SELECT COUNT(DISTINCT hod_receipt_code) AS cnt FROM component_contributions WHERE COALESCE(hod_receipt_code, '') != ''"
     ).fetchone()["cnt"] + 1
     hod_auth_code = f"HOD-AUTH-{yr}-{auth_seq:03d}"
 
@@ -2954,15 +3255,40 @@ def confirm_component_receipt(conn: sqlite3.Connection, user: dict[str, Any] | N
             seq += 1
 
     bin_location = str(payload.get("bin_location", "")).strip() or f"{row['club_location']} — Alumni Contributed Stock"
-    qty = int(row["quantity_pledged"])
+    qty = int(row["quantity_needed"]) if is_joint else int(row["quantity_pledged"])
     default_img = (
         "/static/images/gallery-sensors-kit.jpg"
         if slug == "saosc"
         else ("/static/images/club-lakshya.jpg" if slug == "lakshya" else "/static/images/club-parallax.jpg")
     )
     rec_date = today_str()
+    ts_now = now_ts()
 
-    # Directly induct the received component into the recipient club's serialized inventory vault with permanent donor attribution
+    # Build privacy-respecting donor attribution for the inducted laboratory inventory record
+    all_anon = all(bool(tc["is_anonymous"]) for tc in target_contribs)
+    if len(target_contribs) > 1:
+        public_names = [
+            (f"Anonymous Alumnus (Batch {tc['alumni_batch']})" if tc["alumni_batch"] else "Anonymous Alumnus")
+            if tc["is_anonymous"]
+            else tc["alumni_name"]
+            for tc in target_contribs
+        ]
+        inv_donor_name = f"Joint Alumni Consortium: {', '.join(public_names)}"
+        inv_donor_reg = " · ".join(tc["alumni_reg_no"] for tc in target_contribs if tc["alumni_reg_no"] and not tc["is_anonymous"])
+        inv_donor_email = next((tc["alumni_email"] for tc in target_contribs if not tc["is_anonymous"]), "")
+        inv_donor_batch = next((tc["alumni_batch"] for tc in target_contribs if tc["alumni_batch"]), None)
+        inv_donor_org = " · ".join(dict.fromkeys(tc["alumni_org"] for tc in target_contribs if tc["alumni_org"] and not tc["is_anonymous"])) or "SIT Aeronautical Alumni Consortium"
+        inv_donor_li = next((tc["alumni_linkedin"] for tc in target_contribs if tc["alumni_linkedin"] and not tc["is_anonymous"]), "")
+    else:
+        tc0 = target_contribs[0]
+        inv_donor_name = tc0["alumni_name"]
+        inv_donor_reg = tc0["alumni_reg_no"] or ""
+        inv_donor_email = tc0["alumni_email"]
+        inv_donor_batch = tc0["alumni_batch"]
+        inv_donor_org = tc0["alumni_org"]
+        inv_donor_li = tc0["alumni_linkedin"] or ""
+
+    # Directly induct the received component into the recipient club's serialized inventory vault
     inv_cur = conn.execute(
         """
         INSERT INTO inventory_items (
@@ -2970,9 +3296,9 @@ def confirm_component_receipt(conn: sqlite3.Connection, user: dict[str, Any] | N
             total_qty, available_qty, unit, bin_location, condition_status, specs,
             image_url, datasheet_url, allow_non_member_borrow, requires_faculty_signoff,
             donor_name, donor_email, donor_reg_no, donor_batch, donor_org, donor_linkedin,
-            donor_contribution_id, hod_receipt_code, updated_at
+            donor_contribution_id, hod_receipt_code, donor_anonymous, updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, 'returnable', ?, ?, ?, ?, 'Good', ?, ?, ?, 1, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, 'returnable', ?, ?, ?, ?, 'Good', ?, ?, ?, 1, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             slug,
@@ -2988,15 +3314,16 @@ def confirm_component_receipt(conn: sqlite3.Connection, user: dict[str, Any] | N
             row["specifications"],
             default_img,
             row["reference_url"] or "",
-            row["alumni_name"],
-            row["alumni_email"],
-            row["alumni_reg_no"] or "",
-            row["alumni_batch"],
-            row["alumni_org"],
-            row["alumni_linkedin"] or "",
+            inv_donor_name,
+            inv_donor_email,
+            inv_donor_reg,
+            inv_donor_batch,
+            inv_donor_org,
+            inv_donor_li,
             contribution_id,
             hod_auth_code,
-            now_ts(),
+            1 if all_anon else 0,
+            ts_now,
         ),
     )
     inducted_item_id = inv_cur.lastrowid
@@ -3005,10 +3332,9 @@ def confirm_component_receipt(conn: sqlite3.Connection, user: dict[str, Any] | N
     raw_serials = str(payload.get("serial_numbers", "")).strip()
     parsed_serials = [s.strip() for s in re.split(r"[\n,;]+", raw_serials) if s.strip()] if raw_serials else []
     tag_clean = asset_tag.replace("-", "")
-    donor_tag = f"{row['alumni_name']} ({row['alumni_reg_no']})" if row["alumni_reg_no"] else row["alumni_name"]
+    donor_serial_label = "Anonymous SIT Alumnus" if all_anon else (f"{inv_donor_name} ({inv_donor_reg})" if inv_donor_reg else inv_donor_name)
     for idx in range(1, qty + 1):
         sn = parsed_serials[idx - 1] if (idx - 1) < len(parsed_serials) else f"SN-{tag_clean}-{idx:03d}"
-        # Avoid rare collision if manual serial already exists
         if conn.execute("SELECT 1 FROM inventory_serial_units WHERE serial_number = ?", (sn,)).fetchone():
             sn = f"SN-{tag_clean}-{inducted_item_id}-{idx:03d}"
         conn.execute(
@@ -3021,23 +3347,57 @@ def confirm_component_receipt(conn: sqlite3.Connection, user: dict[str, Any] | N
                 sn,
                 rec_date,
                 rec_date,
-                f"Contributed by {donor_tag} · Authenticated by Dr. Praveen Shenoy ({hod_auth_code})",
+                f"Contributed by {donor_serial_label} · Authenticated by Dr. Praveen Shenoy ({hod_auth_code})",
             ),
         )
 
+    # Issue official Badge of Honour & personalized HOD note to every authenticated donor
+    badge_title = str(payload.get("badge_title", "")).strip()
+    if badge_title not in VALID_BADGE_TITLES:
+        badge_title = "Joint Consortium Patron" if len(target_contribs) > 1 or is_joint else "Equipment Benefactor"
+
+    custom_personal_note = str(payload.get("hod_personal_note", "")).strip()
     ack = str(payload.get("recognition_message", "")).strip() or (
         f"Authenticated as received by Dr. Praveen Shenoy ({hod_auth_code}) and inducted directly into {row['club_short_name']} Inventory as {asset_tag}."
     )
-    conn.execute(
-        """
-        UPDATE component_contributions
-        SET status = 'received', received_at = ?, verified_by = ?, recognition_message = ?,
-            inducted_item_id = ?, inducted_asset_tag = ?, hod_receipt_code = ?
-        WHERE id = ?
-        """,
-        (rec_date, user["id"], ack, inducted_item_id, asset_tag, hod_auth_code, contribution_id),
-    )
-    new_received = int(row["quantity_received"]) + qty
+    badge_seq_base = conn.execute(
+        "SELECT COUNT(*) AS cnt FROM component_contributions WHERE COALESCE(badge_code, '') != ''"
+    ).fetchone()["cnt"]
+
+    issued_badges: list[dict[str, str]] = []
+    for offset, tc in enumerate(target_contribs, start=1):
+        b_code = f"AVT-HON-{yr}-{badge_seq_base + offset:03d}"
+        recipient_greeting = "Dear Alumnus," if tc["is_anonymous"] else f"{tc['alumni_name']},"
+        p_note = custom_personal_note or (
+            f"{recipient_greeting} thank you for equipping {row['club_short_name']} with {row['component_name']}. Your contribution directly strengthens hands-on aeronautical engineering education at Srinivas Institute of Technology."
+        )
+        conn.execute(
+            """
+            UPDATE component_contributions
+            SET status = 'received', shipment_stage = 'inducted', shipment_updated_at = ?,
+                shipment_note = ?, received_at = ?, verified_by = ?, recognition_message = ?,
+                badge_title = ?, badge_code = ?, hod_personal_note = ?,
+                inducted_item_id = ?, inducted_asset_tag = ?, hod_receipt_code = ?
+            WHERE id = ?
+            """,
+            (
+                ts_now,
+                f"Authenticated by Dr. Praveen Shenoy ({hod_auth_code}) and inducted as {asset_tag}.",
+                rec_date,
+                user["id"],
+                ack,
+                badge_title,
+                b_code,
+                p_note,
+                inducted_item_id,
+                asset_tag,
+                hod_auth_code,
+                tc["id"],
+            ),
+        )
+        issued_badges.append({"contribution_id": str(tc["id"]), "badge_code": b_code, "badge_title": badge_title})
+
+    new_received = int(row["quantity_needed"]) if is_joint else (int(row["quantity_received"]) + qty)
     new_req_status = "received" if new_received >= int(row["quantity_needed"]) else "partially_received"
     conn.execute(
         "UPDATE component_requests SET quantity_received = ?, status = ? WHERE id = ?",
@@ -3048,8 +3408,11 @@ def confirm_component_receipt(conn: sqlite3.Connection, user: dict[str, Any] | N
         "asset_tag": asset_tag,
         "inducted_item_id": inducted_item_id,
         "hod_receipt_code": hod_auth_code,
+        "badge_title": badge_title,
+        "badge_code": issued_badges[0]["badge_code"] if issued_badges else "",
+        "issued_badges": issued_badges,
         "club_slug": slug,
-        "message": f"Receipt authenticated ({hod_auth_code}). {row['component_name']} inducted into {row['club_short_name']} Inventory as {asset_tag} with donor credit mapped to {row['alumni_name']}.",
+        "message": f"Receipt authenticated ({hod_auth_code}). {row['component_name']} inducted into {row['club_short_name']} Inventory as {asset_tag}, and '{badge_title}' Badge of Honour awarded with your personalized HOD note.",
     }
 
 

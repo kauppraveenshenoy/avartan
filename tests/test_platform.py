@@ -828,6 +828,144 @@ class AvartanPlatformTest(unittest.TestCase):
         self.assertEqual(found["feedback_count"], 1)
         self.assertEqual(found["feedback"][0]["alumni_reg_no"], "AVT-ALM-2021-002")
 
+    def test_14_joint_consortium_anonymous_shipment_tracker_and_hod_badge(self) -> None:
+        hod_cookie = self._login("hod.aero@sitmng.ac.in")
+
+        # 1. Publish a high-value Joint Alumni Equipment Consortium request (₹1,00,000)
+        st_req, req_res, _ = self._req(
+            "POST",
+            "/api/alumni/component-requests",
+            {
+                "club_slug": "saosc",
+                "project_name": "Subsonic Wind-Tunnel Aerodynamic Force Calibration",
+                "component_name": "6-Component Wind-Tunnel Strain-Gauge Balance Assembly",
+                "category": "Propulsion & Test Instrumentation",
+                "manufacturer_model": "ATI Aero-6C-100",
+                "specifications": "6-axis lift/drag/moment force balance with USB DAQ interface for SIT subsonic tunnel.",
+                "quantity_needed": 1,
+                "unit": "system",
+                "priority": "Essential",
+                "allow_joint_pledge": True,
+                "estimated_cost_inr": 100000,
+                "target_contributors": 2,
+            },
+            cookie=hod_cookie,
+        )
+        self.assertEqual(st_req, 201, f"Joint request creation failed: {req_res}")
+        req_id = req_res["id"]
+
+        # 2. Alumnus 1 (Deepak M. K., public) co-pledges ₹60,000
+        st_p1, p1, _ = self._req(
+            "POST",
+            f"/api/alumni/component-requests/{req_id}/pledge",
+            {
+                "alumni_identifier": "AVT-ALM-2019-001",
+                "pledge_type": "joint_share",
+                "pledged_share_inr": 60000,
+                "is_anonymous": False,
+                "in_kind_confirmed": True,
+            },
+        )
+        self.assertEqual(st_p1, 201, f"Co-pledge 1 failed: {p1}")
+        c1_id = p1["id"]
+
+        # 3. Alumnus 2 (Sanjana Pai, ANONYMOUS) co-pledges remaining ₹40,000
+        st_p2, p2, _ = self._req(
+            "POST",
+            f"/api/alumni/component-requests/{req_id}/pledge",
+            {
+                "alumni_identifier": "AVT-ALM-2021-002",
+                "pledge_type": "joint_share",
+                "pledged_share_inr": 40000,
+                "is_anonymous": True,
+                "in_kind_confirmed": True,
+            },
+        )
+        self.assertEqual(st_p2, 201, f"Anonymous co-pledge 2 failed: {p2}")
+        self.assertTrue(p2["is_anonymous"])
+        self.assertEqual(p2["alumni_name"], "Anonymous SIT Alumnus")
+
+        # Verify public portal masks anonymous alumnus identity while HOD retains internal record
+        _, pub_portal, _ = self._req("GET", "/api/alumni/portal")
+        pub_req = next(r for r in pub_portal["component_requests"] if r["id"] == req_id)
+        self.assertEqual(pub_req["joint_progress_pct"], 100)
+        self.assertEqual(pub_req["joint_contributors_count"], 2)
+        anon_row = next(c for c in pub_req["contributions"] if c["is_anonymous"])
+        self.assertIn("Anonymous SIT Alumnus", anon_row["alumni_name"])
+        self.assertEqual(anon_row["alumni_email"], "")
+        self.assertEqual(anon_row["alumni_reg_no"], "")
+
+        _, hod_portal, _ = self._req("GET", "/api/alumni/portal", cookie=hod_cookie)
+        hod_req = next(r for r in hod_portal["component_requests"] if r["id"] == req_id)
+        hod_anon = next(c for c in hod_req["contributions"] if c["is_anonymous"])
+        self.assertEqual(hod_anon["alumni_name"], "Sanjana Pai")
+        self.assertIn("Publicly Anonymous", hod_anon.get("privacy_note", ""))
+
+        # 4. Live shipment stage tracking: non-owner blocked (403), direct 'inducted' blocked (403), owner succeeds (200)
+        varun_cookie = self._login("varun.alumni@xrflight.io")
+        st_bad_stg, _, _ = self._req(
+            "POST",
+            f"/api/alumni/component-contributions/{c1_id}/stage",
+            {"shipment_stage": "in_transit"},
+            cookie=varun_cookie,
+        )
+        self.assertEqual(st_bad_stg, 403)
+
+        deepak_cookie = self._login("deepak.alumni@aerospace.in")
+        st_bad_ind, _, _ = self._req(
+            "POST",
+            f"/api/alumni/component-contributions/{c1_id}/stage",
+            {"shipment_stage": "inducted"},
+            cookie=deepak_cookie,
+        )
+        self.assertEqual(st_bad_ind, 403)
+
+        st_ok_stg, stg_res, _ = self._req(
+            "POST",
+            f"/api/alumni/component-contributions/{c1_id}/stage",
+            {
+                "shipment_stage": "arrived_sit",
+                "courier_tracking": "ATI Direct Freight #FR-2026-88",
+                "shipment_note": "Delivered to SIT Valachil Aeronautical Department desk.",
+            },
+            cookie=deepak_cookie,
+        )
+        self.assertEqual(st_ok_stg, 200, f"Stage update failed: {stg_res}")
+        self.assertEqual(stg_res["shipment_stage"], "arrived_sit")
+
+        # 5. HOD authenticates consortium receipt, inducts into SAOSC inventory, & awards Badges of Honour + personalized note
+        personal_note = "Thank you for uniting to equip our subsonic wind-tunnel laboratory with a six-component balance."
+        st_rcv, rcv_res, _ = self._req(
+            "POST",
+            f"/api/alumni/component-contributions/{c1_id}/receive",
+            {
+                "hod_password": "avartan2026",
+                "asset_tag": "SAOSC-ALM-088",
+                "bin_location": "Wind-Tunnel Bay 2 — Joint Alumni Consortium",
+                "badge_title": "Joint Consortium Patron",
+                "hod_personal_note": personal_note,
+                "induct_entire_consortium": True,
+            },
+            cookie=hod_cookie,
+        )
+        self.assertEqual(st_rcv, 200, f"Consortium receipt auth failed: {rcv_res}")
+        self.assertEqual(len(rcv_res["issued_badges"]), 2)
+        self.assertTrue(rcv_res["badge_code"].startswith("AVT-HON-"))
+
+        # Check inducted asset credits Deepak + Anonymous Alumnus without exposing Sanjana's name to club members
+        lead_cookie = self._login("karthik.saosc@sitmng.ac.in")
+        st_inv, inv_res, _ = self._req("GET", "/api/inventory/by-tag/SAOSC-ALM-088", cookie=lead_cookie)
+        self.assertEqual(st_inv, 200)
+        self.assertIn("Deepak M. K.", inv_res["item"]["donor_name"])
+        self.assertIn("Anonymous Alumnus", inv_res["item"]["donor_name"])
+        self.assertNotIn("Sanjana", inv_res["item"]["donor_name"])
+
+        # Check Leaderboard (honour_roll) displays Badge of Honour + personalized HOD note for both Deepak & Anonymous Alumnus
+        _, final_portal, _ = self._req("GET", "/api/alumni/portal")
+        anon_honour = next(h for h in final_portal["honour_roll"] if h.get("is_anonymous"))
+        self.assertEqual(anon_honour["primary_badge"], "Joint Consortium Patron")
+        self.assertEqual(anon_honour["latest_hod_note"], personal_note)
+
 
 if __name__ == "__main__":
     unittest.main()

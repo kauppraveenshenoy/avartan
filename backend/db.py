@@ -141,6 +141,7 @@ CREATE TABLE IF NOT EXISTS inventory_items (
     donor_linkedin TEXT DEFAULT '',
     donor_contribution_id INTEGER,
     hod_receipt_code TEXT DEFAULT '',
+    donor_anonymous INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL
 );
 
@@ -368,6 +369,9 @@ CREATE TABLE IF NOT EXISTS component_requests (
     unit TEXT NOT NULL DEFAULT 'units',
     priority TEXT NOT NULL DEFAULT 'Standard' CHECK(priority IN ('Essential', 'High Priority', 'Standard')),
     needed_by TEXT DEFAULT '',
+    allow_joint_pledge INTEGER NOT NULL DEFAULT 0,
+    estimated_cost_inr INTEGER NOT NULL DEFAULT 0,
+    target_contributors INTEGER NOT NULL DEFAULT 1,
     requested_by_user_id INTEGER REFERENCES users(id),
     requested_by_name TEXT NOT NULL,
     requested_by_usn TEXT DEFAULT '',
@@ -386,15 +390,24 @@ CREATE TABLE IF NOT EXISTS component_contributions (
     alumni_batch INTEGER,
     alumni_org TEXT NOT NULL,
     alumni_linkedin TEXT DEFAULT '',
+    pledge_type TEXT NOT NULL DEFAULT 'full_unit' CHECK(pledge_type IN ('full_unit', 'joint_share')),
     quantity_pledged INTEGER NOT NULL DEFAULT 1,
-    dispatch_method TEXT NOT NULL CHECK(dispatch_method IN ('Direct Courier Shipment', 'Vendor Direct Delivery', 'In-Person Campus Delivery')),
+    pledged_share_inr INTEGER NOT NULL DEFAULT 0,
+    is_anonymous INTEGER NOT NULL DEFAULT 0,
+    dispatch_method TEXT NOT NULL CHECK(dispatch_method IN ('Direct Courier Shipment', 'Vendor Direct Delivery', 'In-Person Campus Delivery', 'Joint Alumni Co-Pledge (Direct Vendor Procurement)')),
     courier_tracking TEXT DEFAULT '',
     expected_delivery_date TEXT DEFAULT '',
     notes TEXT DEFAULT '',
     status TEXT NOT NULL DEFAULT 'pledged' CHECK(status IN ('pledged', 'in_transit', 'received')),
+    shipment_stage TEXT NOT NULL DEFAULT 'pledged' CHECK(shipment_stage IN ('pledged', 'procured', 'in_transit', 'arrived_sit', 'inducted')),
+    shipment_updated_at TEXT DEFAULT '',
+    shipment_note TEXT DEFAULT '',
     received_at TEXT DEFAULT '',
     verified_by INTEGER REFERENCES users(id),
     recognition_message TEXT DEFAULT '',
+    badge_title TEXT DEFAULT '',
+    badge_code TEXT DEFAULT '',
+    hod_personal_note TEXT DEFAULT '',
     inducted_item_id INTEGER REFERENCES inventory_items(id),
     inducted_asset_tag TEXT DEFAULT '',
     hod_receipt_code TEXT DEFAULT '',
@@ -545,7 +558,20 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
     _add_col("inventory_items", "donor_linkedin", "TEXT DEFAULT ''")
     _add_col("inventory_items", "donor_contribution_id", "INTEGER")
     _add_col("inventory_items", "hod_receipt_code", "TEXT DEFAULT ''")
+    _add_col("inventory_items", "donor_anonymous", "INTEGER NOT NULL DEFAULT 0")
+    _add_col("component_requests", "allow_joint_pledge", "INTEGER NOT NULL DEFAULT 0")
+    _add_col("component_requests", "estimated_cost_inr", "INTEGER NOT NULL DEFAULT 0")
+    _add_col("component_requests", "target_contributors", "INTEGER NOT NULL DEFAULT 1")
     _add_col("component_contributions", "alumni_reg_no", "TEXT DEFAULT ''")
+    _add_col("component_contributions", "pledge_type", "TEXT NOT NULL DEFAULT 'full_unit'")
+    _add_col("component_contributions", "pledged_share_inr", "INTEGER NOT NULL DEFAULT 0")
+    _add_col("component_contributions", "is_anonymous", "INTEGER NOT NULL DEFAULT 0")
+    _add_col("component_contributions", "shipment_stage", "TEXT NOT NULL DEFAULT 'pledged'")
+    _add_col("component_contributions", "shipment_updated_at", "TEXT DEFAULT ''")
+    _add_col("component_contributions", "shipment_note", "TEXT DEFAULT ''")
+    _add_col("component_contributions", "badge_title", "TEXT DEFAULT ''")
+    _add_col("component_contributions", "badge_code", "TEXT DEFAULT ''")
+    _add_col("component_contributions", "hod_personal_note", "TEXT DEFAULT ''")
     _add_col("component_contributions", "inducted_item_id", "INTEGER REFERENCES inventory_items(id)")
     _add_col("component_contributions", "inducted_asset_tag", "TEXT DEFAULT ''")
     _add_col("component_contributions", "hod_receipt_code", "TEXT DEFAULT ''")
@@ -1301,6 +1327,7 @@ def seed_component_requests(conn: sqlite3.Connection) -> None:
             "u-blox ZED-F9P Multi-Band RTK GNSS Receiver Module", "Sensor", "SparkFun / u-blox ZED-F9P-04B",
             "Dual-band L1/L2 RTK GNSS receiver with 1 cm horizontal accuracy, UART/I2C/SPI interfaces, 3.3V–5V regulated input, and SMA active antenna connector compatible with Pixhawk 6C / ArduPilot 4.5.",
             "https://www.u-blox.com/en/product/zed-f9p-module", 2, 0, 0, "units", "Essential", dstr(30),
+            0, 24000, 1,
             uid.get("karthik.saosc@sitmng.ac.in"), "Karthik Nayak", "4SN23AE014", "published", "open", ts(-4)
         ),
         (
@@ -1308,13 +1335,15 @@ def seed_component_requests(conn: sqlite3.Connection) -> None:
             "Bosch BMP390 Barometric Altimeter & BNO085 9-DOF IMU Kit", "Sensor", "Bosch BMP390 / Hillcrest BNO085",
             "High-precision barometric pressure sensor (±0.03 hPa relative accuracy, ~0.25 m resolution, 1.8V–3.6V I2C/SPI) paired with 9-DOF fused orientation IMU for redundant apogee detection and parachute deployment.",
             "https://www.bosch-sensortec.com/products/environmental-sensors/pressure-sensors/bmp390/", 3, 0, 0, "kits", "Essential", dstr(25),
-            uid.get("ananya.lakshya@sitmng.ac.in"), "Ananya Shetty", "4SN23AE007", "published", "open", ts(-3)
+            0, 14500, 1,
+            uid.get("ananya.lakshya@sitmng.ac.in"), "Ananya Rao", "4SN23AE008", "published", "open", ts(-3)
         ),
         (
             "AVT-COMP-003", "parallax", "Tactile Virtual Jet Engine Maintenance Laboratory",
             "Ultraleap Leap Motion Controller 2 Hand-Tracking Sensor", "XR & Computing Hardware", "Ultraleap LMC-2 (USB-C)",
             "Optical infrared hand-tracking sensor with 160° × 160° field of view, 120 Hz tracking rate, USB-C interface, and OpenXR / Unity XR SDK compatibility for bare-hand turbine disassembly simulations.",
             "https://www.ultraleap.com/product/leap-motion-controller-2/", 2, 0, 0, "units", "High Priority", dstr(35),
+            0, 32000, 1,
             uid.get("rohan.parallax@sitmng.ac.in"), "Rohan Kulal", "4SN24AE029", "published", "open", ts(-2)
         ),
         (
@@ -1322,21 +1351,40 @@ def seed_component_requests(conn: sqlite3.Connection) -> None:
             "Holybro SiK Telemetry Radio V3 (433 MHz, 500 mW Matched Pair)", "Telemetry & RF", "Holybro SiK-V3-433-500",
             "Matched air and ground MAVLink telemetry radio pair operating at 433 MHz, 500 mW transmit power, JST-GH Pixhawk 6C cable included, USB-C ground station module with SMA dipole antennas.",
             "https://docs.holybro.com/radio/sik-telemetry-radio", 2, 1, 0, "pairs", "High Priority", dstr(18),
-            uid.get("shreya.saosc@sitmng.ac.in"), "Shreya Poojary", "4SN24AE032", "published", "pledged", ts(-6)
+            0, 16000, 1,
+            uid.get("shreya.saosc@sitmng.ac.in"), "Shreya Kulkarni", "4SN23AE029", "published", "pledged", ts(-6)
         ),
         (
             "AVT-COMP-005", "lakshya", "Lakshya-SR2 Static-Fire Thrust Characterization Stand",
             "Zemic 100 kg S-Type Alloy Steel Load Cell & Instrumentation Amplifier", "Propulsion & Test Instrumentation", "Zemic H3-C3-100kg-3B",
             "100 kg rated tension/compression S-type load cell with 2.0 mV/V sensitivity, shielded 4-wire cable, M12 mounting threads, paired with high-speed 24-bit amplifier for static-fire thrust-time logging.",
             "", 1, 1, 1, "rig", "Essential", dstr(-12),
-            uid.get("ananya.lakshya@sitmng.ac.in"), "Ananya Shetty", "4SN23AE007", "published", "received", ts(-28)
+            0, 22000, 1,
+            uid.get("ananya.lakshya@sitmng.ac.in"), "Ananya Rao", "4SN23AE008", "published", "received", ts(-28)
         ),
         (
             "AVT-COMP-006", "parallax", "Aero Parallax Quest 3 Tethered CAD Visualization Bench",
             "5 m Active Optical USB-C Link Cable (5 Gbps OpenXR Studio Grade)", "XR & Computing Hardware", "Active Optical USB 3.2 Gen 1 (5m)",
             "Lightweight 5-meter fiber-optic USB-C data and power tether rated at 5 Gbps with right-angle headset connector for uninterrupted RTX 4070 PCVR turbine and airflow visualization.",
             "", 2, 2, 2, "units", "Standard", dstr(-8),
+            0, 12000, 1,
             uid.get("rohan.parallax@sitmng.ac.in"), "Rohan Kulal", "4SN24AE029", "published", "received", ts(-20)
+        ),
+        (
+            "AVT-COMP-007", "saosc", "Department Avionics & PWM Signal Diagnostics Bench",
+            "Tektronix TBS2104B 4-Channel 100 MHz Digital Storage Oscilloscope & Logic Probe Kit", "Propulsion & Test Instrumentation", "Tektronix TBS2104B-EDU",
+            "4-channel 100 MHz bandwidth, 2 GS/s sampling rate, 5M point record length, 9-inch WVGA display with SPI/I2C/UART/CAN protocol decoding for UAV ESC, Pixhawk bus, and propulsion telemetry debugging.",
+            "https://www.tek.com/en/products/oscilloscopes/tbs2000b", 1, 0, 0, "instrument", "Essential", dstr(45),
+            1, 120000, 4,
+            uid.get("karthik.saosc@sitmng.ac.in"), "Karthik Nayak", "4SN23AE014", "published", "pledged", ts(-5)
+        ),
+        (
+            "AVT-COMP-008", "lakshya", "Lakshya High-Rate Solid & Hybrid Motor Thrust Acquisition Rig",
+            "NI USB-6343 High-Speed 500 kS/s Multi-Channel Propulsion DAQ System", "Propulsion & Test Instrumentation", "National Instruments USB-6343",
+            "32 analog input channels (16-bit, 500 kS/s), 4 analog outputs, and 48 digital I/O lines for synchronized chamber pressure, thrust load-cell, and thermocouple static-fire recording.",
+            "https://www.ni.com/en-in/shop/model/usb-6343.html", 1, 1, 1, "system", "Essential", dstr(-5),
+            1, 90000, 2,
+            uid.get("ananya.lakshya@sitmng.ac.in"), "Ananya Rao", "4SN23AE008", "published", "received", ts(-22)
         ),
     ]
     conn.executemany(
@@ -1344,10 +1392,11 @@ def seed_component_requests(conn: sqlite3.Connection) -> None:
         INSERT INTO component_requests (
             request_code, club_slug, project_name, component_name, category, manufacturer_model,
             specifications, reference_url, quantity_needed, quantity_pledged, quantity_received,
-            unit, priority, needed_by, requested_by_user_id, requested_by_name, requested_by_usn,
+            unit, priority, needed_by, allow_joint_pledge, estimated_cost_inr, target_contributors,
+            requested_by_user_id, requested_by_name, requested_by_usn,
             approval_status, status, created_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         requests,
     )
@@ -1358,43 +1407,101 @@ def seed_component_requests(conn: sqlite3.Connection) -> None:
         (
             req_id["AVT-COMP-004"], uid.get("sanjana.alumni@uavtech.in"), "AVT-ALM-2021-002", "Sanjana Pai", "sanjana.alumni@uavtech.in", 2021,
             "Lead GNC Engineer, AeroDynamics India", "https://linkedin.com/in/sanjana-pai-gnc",
-            1, "Vendor Direct Delivery", "BlueDart AWB #409281742 — Ordered directly to SIT Valachil", dstr(4),
+            "full_unit", 1, 8000, 0,
+            "Vendor Direct Delivery", "BlueDart AWB #409281742 — Ordered directly to SIT Valachil", dstr(4),
             "Dispatched 1 matched 433 MHz telemetry pair with reference AVT-COMP-004 marked on the parcel.",
-            "in_transit", "", None, "", None, "", "", 1, ts(-2)
+            "in_transit", "in_transit", ts(-1), "Parcel cleared Bengaluru Hub; out for Mangaluru Valachil campus delivery.",
+            "", None, "", "", "", "", None, "", "", 1, ts(-2)
         ),
         (
             req_id["AVT-COMP-005"], uid.get("deepak.alumni@aerospace.in"), "AVT-ALM-2019-001", "Deepak M. K.", "deepak.alumni@aerospace.in", 2019,
             "Founder & Systems Engineer, Lakshya Space", "https://linkedin.com/in/deepak-mk-lakshyaspace",
-            1, "Direct Courier Shipment", "DTDC Express #D88421094 — Delivered to Lab 202", dstr(-14),
+            "full_unit", 1, 22000, 0,
+            "Direct Courier Shipment", "DTDC Express #D88421094 — Delivered to Lab 202", dstr(-14),
             "Calibrated 100 kg S-type load cell with mounting rod ends contributed for Lakshya-SR2 static-fire tests.",
-            "received", dstr(-13), uid.get("hod.aero@sitmng.ac.in"),
+            "received", "inducted", ts(-13), "Authenticated by Dr. Praveen Shenoy and inducted into Lab 202.",
+            dstr(-13), uid.get("hod.aero@sitmng.ac.in"),
             "Received in excellent condition at the Department of Aeronautical Engineering and inducted into Lab 202.",
+            "Laboratory Pioneer", "AVT-HON-2026-001",
+            "Deepak, your timely contribution of the calibrated 100 kg S-type load cell directly enabled our Lakshya-SR2 propulsion team to validate their thrust-time curves safely. The Department of Aeronautical Engineering deeply appreciates your enduring mentorship.",
             None, "LAK-ALM-001", "HOD-AUTH-2026-001", 1, ts(-18)
         ),
         (
             req_id["AVT-COMP-006"], uid.get("varun.alumni@xrflight.io"), "AVT-ALM-2022-003", "Varun Acharya", "varun.alumni@xrflight.io", 2022,
             "XR Simulation Architect, SkySim Labs", "https://linkedin.com/in/varun-acharya-xr",
-            2, "Vendor Direct Delivery", "Amazon Business Direct Delivery — Ref AVT-COMP-006", dstr(-10),
+            "full_unit", 2, 12000, 0,
+            "Vendor Direct Delivery", "Amazon Business Direct Delivery — Ref AVT-COMP-006", dstr(-10),
             "Contributed 2 active optical link cables directly to Lab 305 for Aero Parallax VR turbine benches.",
-            "received", dstr(-9), uid.get("hod.aero@sitmng.ac.in"),
+            "received", "inducted", ts(-9), "Authenticated by Dr. Praveen Shenoy and inducted into Aero Parallax Lab 305.",
+            dstr(-9), uid.get("hod.aero@sitmng.ac.in"),
             "Verified and inducted into Aero Parallax Studio (Lab 305) by the Head of Department.",
+            "Equipment Benefactor", "AVT-HON-2026-002",
+            "Varun, thank you for equipping our Aero Parallax benches with studio-grade optical link cables. Students now inspect full turbofan CAD assemblies smoothly at full frame rate during lab hours.",
             None, "PAR-ALM-001", "HOD-AUTH-2026-002", 1, ts(-14)
+        ),
+        # AVT-COMP-007: High-Value Joint Alumni Equipment Consortium (2 of 4 seats pitched; ₹60,000 / ₹1,20,000 committed — includes 1 Anonymous Alumnus)
+        (
+            req_id["AVT-COMP-007"], uid.get("deepak.alumni@aerospace.in"), "AVT-ALM-2019-001", "Deepak M. K.", "deepak.alumni@aerospace.in", 2019,
+            "Founder & Systems Engineer, Lakshya Space", "https://linkedin.com/in/deepak-mk-lakshyaspace",
+            "joint_share", 1, 35000, 0,
+            "Joint Alumni Co-Pledge (Direct Vendor Procurement)", "Vendor Quote Ref #TEK-SIT-2026-07 (Co-Sponsor Seat 1)", dstr(22),
+            "Committing ₹35,000 share toward Tektronix TBS2104B direct vendor procurement for SAOSC Lab 104.",
+            "pledged", "procured", ts(-2), "Consortium co-pledge confirmed with vendor proforma quote locked.",
+            "", None, "", "", "", "", None, "", "", 1, ts(-4)
+        ),
+        (
+            req_id["AVT-COMP-007"], uid.get("varun.alumni@xrflight.io"), "AVT-ALM-2022-003", "Varun Acharya", "varun.alumni@xrflight.io", 2022,
+            "XR Simulation Architect, SkySim Labs", "https://linkedin.com/in/varun-acharya-xr",
+            "joint_share", 1, 25000, 1,
+            "Joint Alumni Co-Pledge (Direct Vendor Procurement)", "Vendor Quote Ref #TEK-SIT-2026-07 (Co-Sponsor Seat 2)", dstr(22),
+            "Happy to pitch together with fellow alumni toward the department oscilloscope.",
+            "pledged", "pledged", ts(-1), "Co-pledge registered; awaiting remaining consortium co-sponsors.",
+            "", None, "", "", "", "", None, "", "", 1, ts(-2)
+        ),
+        # AVT-COMP-008: Fulfilled & HOD-Inducted Joint Equipment Consortium (2 co-sponsors both awarded Badges of Honour + Personalized HOD Notes)
+        (
+            req_id["AVT-COMP-008"], uid.get("deepak.alumni@aerospace.in"), "AVT-ALM-2019-001", "Deepak M. K.", "deepak.alumni@aerospace.in", 2019,
+            "Founder & Systems Engineer, Lakshya Space", "https://linkedin.com/in/deepak-mk-lakshyaspace",
+            "joint_share", 1, 50000, 0,
+            "Joint Alumni Co-Pledge (Direct Vendor Procurement)", "NI India Direct Invoice #NI-BLR-88412", dstr(-8),
+            "Joint consortium lead co-pledge for NI USB-6343 Propulsion DAQ.",
+            "received", "inducted", ts(-7), "Delivered directly by National Instruments India and inducted into Lab 202.",
+            dstr(-7), uid.get("hod.aero@sitmng.ac.in"),
+            "Joint Alumni Consortium procurement authenticated and inducted into Lab 202 as LAK-ALM-002.",
+            "Joint Consortium Patron", "AVT-HON-2026-003",
+            "Deepak, anchoring this joint alumni procurement brought industrial-grade 500 kS/s propulsion diagnostics into Lab 202—an instrument no single batch could easily acquire alone.",
+            None, "LAK-ALM-002", "HOD-AUTH-2026-003", 1, ts(-19)
+        ),
+        (
+            req_id["AVT-COMP-008"], uid.get("sanjana.alumni@uavtech.in"), "AVT-ALM-2021-002", "Sanjana Pai", "sanjana.alumni@uavtech.in", 2021,
+            "Lead GNC Engineer, AeroDynamics India", "https://linkedin.com/in/sanjana-pai-gnc",
+            "joint_share", 1, 40000, 0,
+            "Joint Alumni Co-Pledge (Direct Vendor Procurement)", "NI India Direct Invoice #NI-BLR-88412", dstr(-8),
+            "Completing the joint alumni consortium share for Lakshya Lab 202 DAQ.",
+            "received", "inducted", ts(-7), "Delivered directly by National Instruments India and inducted into Lab 202.",
+            dstr(-7), uid.get("hod.aero@sitmng.ac.in"),
+            "Joint Alumni Consortium procurement authenticated and inducted into Lab 202 as LAK-ALM-002.",
+            "Joint Consortium Patron", "AVT-HON-2026-004",
+            "Sanjana, thank you for joining hands with fellow alumni to complete the NI USB-6343 DAQ acquisition. Your generosity directly elevates student propulsion research across multiple graduating cohorts.",
+            None, "LAK-ALM-002", "HOD-AUTH-2026-003", 1, ts(-17)
         ),
     ]
     conn.executemany(
         """
         INSERT INTO component_contributions (
             request_id, alumni_user_id, alumni_reg_no, alumni_name, alumni_email, alumni_batch, alumni_org,
-            alumni_linkedin, quantity_pledged, dispatch_method, courier_tracking, expected_delivery_date,
-            notes, status, received_at, verified_by, recognition_message,
+            alumni_linkedin, pledge_type, quantity_pledged, pledged_share_inr, is_anonymous,
+            dispatch_method, courier_tracking, expected_delivery_date, notes,
+            status, shipment_stage, shipment_updated_at, shipment_note,
+            received_at, verified_by, recognition_message, badge_title, badge_code, hod_personal_note,
             inducted_item_id, inducted_asset_tag, hod_receipt_code, in_kind_confirmed, created_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         comp_contribs,
     )
 
-    # Induct the 2 HOD-verified received alumni components directly into their club inventory vaults with full donor mapping
+    # Induct the 3 HOD-verified received alumni components directly into their club inventory vaults with full donor mapping
     seeded_inducts = [
         (
             "LAK-ALM-001", "lakshya", "Zemic 100 kg S-Type Alloy Steel Load Cell & Instrumentation Amplifier",
@@ -1404,7 +1511,7 @@ def seed_component_requests(conn: sqlite3.Connection) -> None:
             "/static/images/club-lakshya.jpg",
             "Deepak M. K.", "deepak.alumni@aerospace.in", "AVT-ALM-2019-001", 2019,
             "Founder & Systems Engineer, Lakshya Space", "https://linkedin.com/in/deepak-mk-lakshyaspace",
-            "HOD-AUTH-2026-001", dstr(-13),
+            "HOD-AUTH-2026-001", 0, dstr(-13),
         ),
         (
             "PAR-ALM-001", "parallax", "5 m Active Optical USB-C Link Cable (5 Gbps OpenXR Studio Grade)",
@@ -1414,17 +1521,27 @@ def seed_component_requests(conn: sqlite3.Connection) -> None:
             "/static/images/club-parallax.jpg",
             "Varun Acharya", "varun.alumni@xrflight.io", "AVT-ALM-2022-003", 2022,
             "XR Simulation Architect, SkySim Labs", "https://linkedin.com/in/varun-acharya-xr",
-            "HOD-AUTH-2026-002", dstr(-9),
+            "HOD-AUTH-2026-002", 0, dstr(-9),
+        ),
+        (
+            "LAK-ALM-002", "lakshya", "NI USB-6343 High-Speed 500 kS/s Multi-Channel Propulsion DAQ System",
+            "Test Instrumentation", "National Instruments", "NI-USB-6343", 1, "system",
+            "Bay L2 — Joint Alumni Consortium Instrumentation",
+            "32 analog input channels (16-bit, 500 kS/s), 4 analog outputs, and 48 digital I/O lines for synchronized chamber pressure and thrust static-fire recording.",
+            "/static/images/gallery-sensors-kit.jpg",
+            "Joint Alumni Consortium: Deepak M. K. & Sanjana Pai", "deepak.alumni@aerospace.in", "AVT-ALM-2019-001 · AVT-ALM-2021-002", 2019,
+            "Lakshya Space & AeroDynamics India", "https://linkedin.com/in/deepak-mk-lakshyaspace",
+            "HOD-AUTH-2026-003", 0, dstr(-7),
         ),
     ]
     for (
         tag, slug, name, cat, mfg, model, qty, unit, bin_loc, specs, img_url,
-        d_name, d_email, d_reg, d_batch, d_org, d_li, auth_code, rec_date
+        d_name, d_email, d_reg, d_batch, d_org, d_li, auth_code, d_anon, rec_date
     ) in seeded_inducts:
-        cc_row = conn.execute(
+        cc_rows = conn.execute(
             "SELECT id FROM component_contributions WHERE inducted_asset_tag = ?", (tag,)
-        ).fetchone()
-        cc_id = cc_row["id"] if cc_row else None
+        ).fetchall()
+        cc_id = cc_rows[0]["id"] if cc_rows else None
         existing_inv = conn.execute("SELECT id FROM inventory_items WHERE asset_tag = ?", (tag,)).fetchone()
         if not existing_inv:
             cur = conn.execute(
@@ -1434,13 +1551,13 @@ def seed_component_requests(conn: sqlite3.Connection) -> None:
                     total_qty, available_qty, unit, bin_location, condition_status, specs,
                     image_url, datasheet_url, allow_non_member_borrow, requires_faculty_signoff,
                     donor_name, donor_email, donor_reg_no, donor_batch, donor_org, donor_linkedin,
-                    donor_contribution_id, hod_receipt_code, updated_at
+                    donor_contribution_id, hod_receipt_code, donor_anonymous, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, 'returnable', ?, ?, ?, ?, 'Good', ?, ?, '', 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, 'returnable', ?, ?, ?, ?, 'Good', ?, ?, '', 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     slug, tag, name, cat, mfg, model, qty, qty, unit, bin_loc, specs, img_url,
-                    d_name, d_email, d_reg, d_batch, d_org, d_li, cc_id, auth_code, ts(-9),
+                    d_name, d_email, d_reg, d_batch, d_org, d_li, cc_id, auth_code, d_anon, ts(-7),
                 ),
             )
             inv_id = cur.lastrowid
@@ -1453,8 +1570,8 @@ def seed_component_requests(conn: sqlite3.Connection) -> None:
                     """,
                     (inv_id, sn, rec_date, rec_date, f"Contributed by {d_name} ({d_reg}) · Authenticated by Dr. Praveen Shenoy ({auth_code})"),
                 )
-            if cc_id:
-                conn.execute("UPDATE component_contributions SET inducted_item_id = ? WHERE id = ?", (inv_id, cc_id))
+            if cc_rows:
+                conn.execute("UPDATE component_contributions SET inducted_item_id = ? WHERE inducted_asset_tag = ?", (inv_id, tag))
 
 
 def seed_idt_projects(conn: sqlite3.Connection) -> None:

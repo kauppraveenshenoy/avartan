@@ -479,6 +479,11 @@ class AvartanHandler(BaseHTTPRequestHandler):
             self._send_json(200, api.confirm_component_receipt(conn, user, int(m_comp_rcv.group(1)), payload))
             return
 
+        m_comp_stg = re.fullmatch(r"/api/alumni/component-contributions/(\d+)/stage", path)
+        if m_comp_stg:
+            self._send_json(200, api.update_component_shipment_stage(conn, user, int(m_comp_stg.group(1)), payload))
+            return
+
         if path == "/api/idt/projects":
             self._send_json(201, api.create_idt_project(conn, user, payload))
             return

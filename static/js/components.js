@@ -87,7 +87,10 @@
     const s = String(status || "");
     const labelMap = {
       received: "Received & Verified",
-      in_transit: "In Transit",
+      inducted: "HOD Inducted",
+      arrived_sit: "Arrived at SIT Desk",
+      in_transit: "In Transit to SIT",
+      procured: "Ordered / Dispatched",
       pledged: "Pledged",
       partially_received: "Partially Received",
       pending_hod: "Pending HOD Verification",
@@ -104,10 +107,10 @@
       damaged_return: "Damaged Return",
     };
     const label = labelMap[s] || s;
-    if (["Good", "Flight Ready", "approved", "CLEARED", "Confirmed", "Completed", "returned", "matched", "Cleared", "Cleared for Assembly", "received", "published"].includes(s)) {
+    if (["Good", "Flight Ready", "approved", "CLEARED", "Confirmed", "Completed", "returned", "matched", "Cleared", "Cleared for Assembly", "received", "inducted", "published"].includes(s)) {
       return `<span class="badge badge-green">${esc(label)}</span>`;
     }
-    if (["Needs Calibration", "pending", "Queued", "Printing", "PENDING RETURN", "In Maintenance", "Design Phase", "Field Drop Testing", "Static Fire Qualified", "pledged", "in_transit", "partially_received", "pending_hod"].includes(s)) {
+    if (["Needs Calibration", "pending", "Queued", "Printing", "PENDING RETURN", "In Maintenance", "Design Phase", "Field Drop Testing", "Static Fire Qualified", "pledged", "procured", "in_transit", "arrived_sit", "partially_received", "pending_hod"].includes(s)) {
       return `<span class="badge badge-amber">${esc(label)}</span>`;
     }
     if (["Damaged", "damaged_return", "declined", "rejected", "flagged", "HOLD — OVERDUE", "HOLD — DAMAGED ITEM"].includes(s)) {
@@ -2504,6 +2507,20 @@
             <label>Technical Datasheet or Reference Specification URL (Optional — for exact part verification)</label>
             <input class="input" name="reference_url" placeholder="https://www.manufacturer.com/datasheet-or-product-spec" />
           </div>
+          <div class="form-field full">
+            <label class="checkbox-card" style="background:rgba(14,165,233,0.06);border-color:rgba(14,165,233,0.3);">
+              <input type="checkbox" name="allow_joint_pledge" id="chk-allow-joint-pledge" />
+              <span><strong>Enable High-Value Joint Alumni Equipment Consortium:</strong> Allow multiple alumni to pitch together and co-pledge shares toward direct vendor procurement of this high-cost instrument.</span>
+            </label>
+          </div>
+          <div class="form-field hidden" id="field-joint-cost">
+            <label>Indicative Vendor Cost (INR ₹)</label>
+            <input class="input mono" type="number" name="estimated_cost_inr" min="0" step="1000" placeholder="e.g., 120000" />
+          </div>
+          <div class="form-field hidden" id="field-joint-seats">
+            <label>Suggested Co-Sponsoring Alumni Count</label>
+            <input class="input" type="number" name="target_contributors" min="2" max="20" value="4" />
+          </div>
           <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
             <button type="button" class="btn btn-secondary" id="cancel-comp-req">Cancel</button>
             <button type="submit" class="btn btn-primary">Submit Component Request</button>
@@ -2512,10 +2529,18 @@
       `,
       onMount(root) {
         root.querySelector("#cancel-comp-req").addEventListener("click", closeModal);
+        const jointChk = root.querySelector("#chk-allow-joint-pledge");
+        const costField = root.querySelector("#field-joint-cost");
+        const seatsField = root.querySelector("#field-joint-seats");
+        jointChk.addEventListener("change", () => {
+          costField.classList.toggle("hidden", !jointChk.checked);
+          seatsField.classList.toggle("hidden", !jointChk.checked);
+        });
         root.querySelector("#component-request-form").addEventListener("submit", async (e) => {
           e.preventDefault();
           const fd = new FormData(e.target);
           try {
+            const isJoint = fd.get("allow_joint_pledge") === "on";
             const res = await global.AvartanAPI.createComponentRequest({
               club_slug: fd.get("club_slug"),
               project_name: fd.get("project_name"),
@@ -2528,6 +2553,9 @@
               unit: fd.get("unit") || "units",
               priority: fd.get("priority") || "Standard",
               needed_by: fd.get("needed_by") || "",
+              allow_joint_pledge: isJoint,
+              estimated_cost_inr: isJoint ? Number(fd.get("estimated_cost_inr") || 0) : 0,
+              target_contributors: isJoint ? Number(fd.get("target_contributors") || 4) : 1,
             });
             showToast(res.message, "success");
             closeModal();
@@ -2540,8 +2568,40 @@
     });
   }
 
+  function formatINR(num) {
+    const n = Number(num || 0);
+    if (!Number.isFinite(n)) return "₹0";
+    return "₹" + Math.round(n).toLocaleString("en-IN");
+  }
+
+  function honourBadgeCrestSVG(badgeTitle = "Equipment Benefactor", size = 38) {
+    const t = String(badgeTitle || "").toLowerCase();
+    const primary = t.includes("consortium") ? "#0ea5e9" : t.includes("pioneer") ? "#10b981" : "#f59e0b";
+    const secondary = t.includes("consortium") ? "#bae6fd" : t.includes("pioneer") ? "#a7f3d0" : "#fde68a";
+    return `
+      <svg width="${size}" height="${size}" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="crest-${size}-${primary.slice(1)}" x1="0" y1="0" x2="48" y2="48">
+            <stop offset="0%" stop-color="#0a1f44"/>
+            <stop offset="100%" stop-color="#143a73"/>
+          </linearGradient>
+        </defs>
+        <path d="M24 3L41 10.5V23.5C41 33.8 33.7 41.9 24 45C14.3 41.9 7 33.8 7 23.5V10.5L24 3Z" fill="url(#crest-${size}-${primary.slice(1)})" stroke="${primary}" stroke-width="2"/>
+        <path d="M24 7.5L36.5 13V23C36.5 30.8 31.1 37 24 39.6C16.9 37 11.5 30.8 11.5 23V13L24 7.5Z" stroke="${secondary}" stroke-width="0.9" stroke-opacity="0.55"/>
+        <ellipse cx="24" cy="23" rx="10" ry="4.2" transform="rotate(-24 24 23)" stroke="${secondary}" stroke-width="1.2"/>
+        <path d="M24 14.5L26.2 20.2L32.2 20.5L27.4 24.1L29.1 29.8L24 26.5L18.9 29.8L20.6 24.1L15.8 20.5L21.8 20.2L24 14.5Z" fill="${primary}"/>
+      </svg>`;
+  }
+
   function openComponentPledgeModal(req, shippingAddress, user, onSuccess) {
+    const isJoint = Boolean(req.allow_joint_pledge);
     const remaining = Math.max(1, Number(req.remaining_qty || (req.quantity_needed - req.quantity_pledged) || 1));
+    const estCost = Number(req.estimated_cost_inr || 0);
+    const jointPledged = Number(req.joint_pledged_inr || 0);
+    const jointRemaining = Math.max(0, estCost - jointPledged);
+    const suggestedShare = isJoint
+      ? Math.min(jointRemaining || 25000, Math.max(5000, Math.round((estCost || 100000) / Math.max(2, Number(req.target_contributors || 4)))))
+      : 0;
     const addrText = formatShippingAddressText(shippingAddress, `${req.club_short_name} · ${req.request_code}`);
 
     let mappedProfile = user
@@ -2584,15 +2644,30 @@
       `;
     };
 
+    const presets = isJoint
+      ? [
+          Math.min(15000, jointRemaining || 15000),
+          Math.min(25000, jointRemaining || 25000),
+          Math.min(35000, jointRemaining || 35000),
+          jointRemaining || 50000,
+        ].filter((v, i, arr) => v >= 1000 && arr.indexOf(v) === i)
+      : [];
+
     openModal({
-      title: `Contribute Component Directly — ${req.request_code}`,
+      title: isJoint
+        ? `Joint Alumni Equipment Co-Pledge — ${req.request_code}`
+        : `Contribute Component Directly — ${req.request_code}`,
       wide: true,
       bodyHtml: `
         <div class="callout callout-info" style="margin-bottom:14px;">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
             <div>
               <strong style="font-size:0.96rem;">${esc(req.component_name)}</strong> (${esc(req.club_short_name)})<br/>
-              <span style="font-size:0.82rem;">Project: <strong>${esc(req.project_name)}</strong> · Remaining Needed: <strong>${remaining} ${esc(req.unit)}</strong></span>
+              <span style="font-size:0.82rem;">Project: <strong>${esc(req.project_name)}</strong> · ${
+                isJoint
+                  ? `Indicative Vendor Cost: <strong>${formatINR(estCost)}</strong> · Remaining Consortium Balance: <strong>${formatINR(jointRemaining)}</strong>`
+                  : `Remaining Needed: <strong>${remaining} ${esc(req.unit)}</strong>`
+              }</span>
             </div>
             <span class="asset-tag-pill">${esc(req.request_code)}</span>
           </div>
@@ -2601,6 +2676,23 @@
             ${req.manufacturer_model ? `<br/><strong>Model / Part Reference:</strong> <span class="mono">${esc(req.manufacturer_model)}</span>` : ""}
           </div>
         </div>
+
+        ${
+          isJoint
+            ? `<div class="consortium-pool-box" style="margin-bottom:16px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                  <strong style="font-size:0.88rem;color:#0369a1;">Joint Alumni Equipment Consortium (${req.joint_contributors_count || 0} of ${req.target_contributors || 4} co-sponsors joined)</strong>
+                  <span class="mono" style="font-size:0.82rem;font-weight:700;color:#0f172a;">${formatINR(jointPledged)} / ${formatINR(estCost)} (${req.joint_progress_pct || 0}%)</span>
+                </div>
+                <div class="progress-track" style="margin-bottom:8px;">
+                  <div class="progress-fill" style="width:${req.joint_progress_pct || 0}%;background:#0284c7;"></div>
+                </div>
+                <p style="margin:0;font-size:0.79rem;color:var(--ink-muted);line-height:1.5;">
+                  Multiple alumni pitch together toward high-value lab instrumentation. No money is collected by Avartan—once co-pledges reach the vendor estimate, <strong>Dr. Praveen Shenoy</strong> shares the vendor proforma invoice directly with the consortium for direct vendor procurement &amp; delivery to SIT Valachil. Every co-sponsor receives an official <strong>Joint Consortium Patron</strong> Badge of Honour.
+                </p>
+              </div>`
+            : ""
+        }
 
         <div class="shipping-inline-box" style="margin-bottom:16px;">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
@@ -2678,41 +2770,72 @@
           </div>
         </div>
 
-        <!-- Step 2: Delivery & Dispatch Details Only -->
+        <!-- Step 2: Pledge Share / Delivery & Privacy Preference -->
         <form id="component-pledge-form" class="form-grid">
+          ${
+            isJoint
+              ? `<div class="form-field full">
+                  <label>Your Co-Pledge Share Toward Direct Vendor Procurement (INR ₹) *</label>
+                  <div class="share-preset-row">
+                    ${presets
+                      .map(
+                        (amt) =>
+                          `<button type="button" class="btn btn-secondary btn-xs" data-share-preset="${amt}">${
+                            amt === jointRemaining && jointRemaining > 0 ? `Complete Pool (${formatINR(amt)})` : formatINR(amt)
+                          }</button>`
+                      )
+                      .join("")}
+                  </div>
+                  <input class="input mono" type="number" name="pledged_share_inr" id="pledged-share-input" min="1000" ${jointRemaining > 0 ? `max="${jointRemaining}"` : ""} step="500" value="${suggestedShare}" required />
+                </div>
+                <div class="form-field">
+                  <label>Procurement Method *</label>
+                  <select class="select" name="dispatch_method" required>
+                    <option value="Joint Alumni Co-Pledge (Direct Vendor Procurement)" selected>Joint Alumni Co-Pledge (Direct Vendor Procurement)</option>
+                    <option value="Vendor Direct Delivery">Vendor Direct Delivery (Ordered directly to SIT address)</option>
+                    <option value="Direct Courier Shipment">Direct Courier Shipment</option>
+                  </select>
+                </div>`
+              : `<div class="form-field">
+                  <label>Quantity Contributing (${esc(req.unit)}) *</label>
+                  <input class="input" type="number" name="quantity_pledged" min="1" max="${remaining}" value="${remaining}" required />
+                </div>
+                <div class="form-field">
+                  <label>Delivery / Dispatch Method *</label>
+                  <select class="select" name="dispatch_method" required>
+                    <option value="Vendor Direct Delivery">Vendor Direct Delivery (Ordered directly to SIT address)</option>
+                    <option value="Direct Courier Shipment">Direct Courier Shipment</option>
+                    <option value="In-Person Campus Delivery">In-Person Campus Delivery at SIT Valachil</option>
+                  </select>
+                </div>`
+          }
           <div class="form-field">
-            <label>Quantity Contributing (${esc(req.unit)}) *</label>
-            <input class="input" type="number" name="quantity_pledged" min="1" max="${remaining}" value="${remaining}" required />
+            <label>Expected Delivery / Procurement Target Date</label>
+            <input class="input" type="date" name="expected_delivery_date" value="${defaultDueDate(isJoint ? 18 : 7)}" />
           </div>
-          <div class="form-field">
-            <label>Delivery / Dispatch Method *</label>
-            <select class="select" name="dispatch_method" required>
-              <option value="Vendor Direct Delivery">Vendor Direct Delivery (Ordered directly to SIT address)</option>
-              <option value="Direct Courier Shipment">Direct Courier Shipment</option>
-              <option value="In-Person Campus Delivery">In-Person Campus Delivery at SIT Valachil</option>
-            </select>
-          </div>
-          <div class="form-field">
-            <label>Expected Delivery Date</label>
-            <input class="input" type="date" name="expected_delivery_date" value="${defaultDueDate(7)}" />
-          </div>
-          <div class="form-field">
-            <label>Courier / Order Tracking Reference (Optional)</label>
-            <input class="input mono" name="courier_tracking" placeholder="e.g., BlueDart AWB #... or Order Ref" />
+          <div class="form-field ${isJoint ? "full" : ""}">
+            <label>Courier / Vendor Proforma Reference (Optional)</label>
+            <input class="input mono" name="courier_tracking" placeholder="e.g., BlueDart AWB #... or Vendor Quote Ref" />
           </div>
           <div class="form-field full">
             <label>Note for the Laboratory Team &amp; Head of Department</label>
-            <textarea class="textarea" name="notes" placeholder="Optional accessories, calibration notes, or dispatch details..."></textarea>
+            <textarea class="textarea" name="notes" placeholder="Optional accessories, calibration notes, or vendor coordination details..."></textarea>
+          </div>
+          <div class="form-field full">
+            <label class="checkbox-card" style="background:var(--surface-alt);border-color:var(--border-strong);">
+              <input type="checkbox" name="is_anonymous" id="chk-pledge-anonymous" />
+              <span><strong>Prefer Anonymous Public Recognition:</strong> Display my contribution as <em>Anonymous SIT Alumnus (Batch Year)</em> on public leaderboards, donor walls, and laboratory inventory tags. My verified Alumni ID stays private and visible only to Dr. Praveen Shenoy for official receipt records.</span>
+            </label>
           </div>
           <div class="form-field full">
             <label class="checkbox-card">
               <input type="checkbox" name="in_kind_confirmed" checked required />
-              <span><strong>Direct In-Kind Confirmation:</strong> I confirm that I am shipping or delivering physical laboratory components directly to the Department of Aeronautical Engineering, Srinivas Institute of Technology, with no monetary transaction involved.</span>
+              <span><strong>Direct In-Kind Confirmation:</strong> I confirm this pledge represents direct physical component shipment or coordinated direct vendor procurement for the Department of Aeronautical Engineering, SIT Mangaluru, with no online financial payment handled through Avartan.</span>
             </label>
           </div>
           <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
             <button type="button" class="btn btn-secondary" id="cancel-comp-plg">Cancel</button>
-            <button type="submit" class="btn btn-primary" id="btn-submit-comp-pledge">Confirm Component Pledge</button>
+            <button type="submit" class="btn btn-primary" id="btn-submit-comp-pledge">${isJoint ? "Confirm Joint Co-Pledge Share" : "Confirm Component Pledge"}</button>
           </div>
         </form>
       `,
@@ -2722,6 +2845,13 @@
         const quickRegPanel = root.querySelector("#pledge-quick-reg-panel");
         const lookupInput = root.querySelector("#alumni-lookup-input");
         const lookupStatus = root.querySelector("#alumni-lookup-status");
+
+        root.querySelectorAll("[data-share-preset]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const inp = root.querySelector("#pledged-share-input");
+            if (inp) inp.value = btn.getAttribute("data-share-preset");
+          });
+        });
 
         const syncIdentityUI = () => {
           mappedSlot.innerHTML = renderMappedIdentityHtml(mappedProfile);
@@ -2817,7 +2947,6 @@
         root.querySelector("#component-pledge-form").addEventListener("submit", async (e) => {
           e.preventDefault();
           if (!mappedProfile) {
-            // Attempt automatic lookup if the user typed an ID/email without pressing Map Profile
             const typed = (lookupInput ? lookupInput.value : "").trim();
             if (typed) {
               await runLookup();
@@ -2829,14 +2958,83 @@
           }
           const fd = new FormData(e.target);
           try {
-            const res = await global.AvartanAPI.pledgeComponent(req.id, {
+            const payload = {
               alumni_identifier: mappedProfile.alumni_reg_no || mappedProfile.email,
-              quantity_pledged: Number(fd.get("quantity_pledged") || 1),
+              pledge_type: isJoint ? "joint_share" : "full_unit",
+              quantity_pledged: isJoint ? 1 : Number(fd.get("quantity_pledged") || 1),
+              pledged_share_inr: isJoint ? Number(fd.get("pledged_share_inr") || 0) : 0,
+              is_anonymous: fd.get("is_anonymous") === "on",
               dispatch_method: fd.get("dispatch_method"),
               courier_tracking: fd.get("courier_tracking"),
               expected_delivery_date: fd.get("expected_delivery_date"),
               notes: fd.get("notes"),
               in_kind_confirmed: fd.get("in_kind_confirmed") === "on",
+            };
+            const res = await global.AvartanAPI.pledgeComponent(req.id, payload);
+            showToast(res.message, "success");
+            closeModal();
+            if (onSuccess) onSuccess();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      },
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Live Shipment Lifecycle Update Modal (Donor or HOD)
+  // ---------------------------------------------------------------------------
+  function openUpdateShipmentStageModal(contrib, reqContext, onSuccess) {
+    const reqCode = (reqContext && reqContext.request_code) || contrib.request_code || "";
+    const compName = (reqContext && reqContext.component_name) || contrib.component_name || "Equipment";
+    const curStage = contrib.shipment_stage || "pledged";
+    openModal({
+      title: `Update Live Shipment Status — ${reqCode}`,
+      bodyHtml: `
+        <div class="callout callout-info" style="font-size:0.84rem;margin-bottom:14px;">
+          <strong>${esc(compName)}</strong><br/>
+          <span style="color:var(--ink-muted);">Donor: ${esc(contrib.alumni_name)} · Current Stage: <strong>${esc(curStage.replace("_", " ").toUpperCase())}</strong></span>
+        </div>
+        <form id="shipment-stage-form" class="form-grid">
+          <div class="form-field full">
+            <label>Live Shipment Stage *</label>
+            <select class="select" name="shipment_stage" required>
+              <option value="pledged" ${curStage === "pledged" ? "selected" : ""}>1. Pledge Confirmed / Consortium Forming</option>
+              <option value="procured" ${curStage === "procured" ? "selected" : ""}>2. Ordered / Vendor Dispatched</option>
+              <option value="in_transit" ${curStage === "in_transit" ? "selected" : ""}>3. In Transit to SIT Valachil, Mangaluru</option>
+              <option value="arrived_sit" ${curStage === "arrived_sit" ? "selected" : ""}>4. Arrived at SIT Department Desk (Awaiting HOD Induction)</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label>Courier AWB / Vendor Invoice Ref</label>
+            <input class="input mono" name="courier_tracking" value="${esc(contrib.courier_tracking || "")}" placeholder="e.g., BlueDart AWB #..." />
+          </div>
+          <div class="form-field">
+            <label>Expected Delivery Date</label>
+            <input class="input" type="date" name="expected_delivery_date" value="${esc(contrib.expected_delivery_date || defaultDueDate(5))}" />
+          </div>
+          <div class="form-field full">
+            <label>Live Tracking / Status Note</label>
+            <textarea class="textarea" name="shipment_note" placeholder="e.g., Dispatched from Bengaluru vendor warehouse; expected at Valachil campus by Thursday.">${esc(contrib.shipment_note || "")}</textarea>
+          </div>
+          <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
+            <button type="button" class="btn btn-secondary" id="cancel-ship-stage">Cancel</button>
+            <button type="submit" class="btn btn-primary">Save Shipment Stage</button>
+          </div>
+        </form>
+      `,
+      onMount(root) {
+        root.querySelector("#cancel-ship-stage").addEventListener("click", closeModal);
+        root.querySelector("#shipment-stage-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          try {
+            const res = await global.AvartanAPI.updateShipmentStage(contrib.id, {
+              shipment_stage: fd.get("shipment_stage"),
+              courier_tracking: fd.get("courier_tracking"),
+              expected_delivery_date: fd.get("expected_delivery_date"),
+              shipment_note: fd.get("shipment_note"),
             });
             showToast(res.message, "success");
             closeModal();
@@ -2850,7 +3048,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // HOD Receipt Authentication & Direct Inventory Induction Modal (Dr. Praveen Shenoy)
+  // HOD Receipt Authentication, Direct Inventory Induction & Badge of Honour Modal
   // ---------------------------------------------------------------------------
   function openConfirmComponentReceiptModal(contrib, reqContext, onSuccess) {
     const slug = (reqContext && reqContext.club_slug) || contrib.club_slug || "saosc";
@@ -2859,16 +3057,20 @@
     const compName = (reqContext && reqContext.component_name) || contrib.component_name || "Contributed Component";
     const reqCode = (reqContext && reqContext.request_code) || contrib.request_code || "";
     const unit = (reqContext && reqContext.unit) || contrib.unit || "units";
+    const isJoint = Boolean((reqContext && reqContext.allow_joint_pledge) || contrib.pledge_type === "joint_share");
+    const pendingJointCount = isJoint && reqContext && reqContext.contributions
+      ? reqContext.contributions.filter((c) => c.status !== "received").length
+      : 1;
 
     openModal({
-      title: `HOD Receipt Authentication & Inventory Induction — ${reqCode}`,
+      title: `HOD Receipt Authentication & Badge of Honour — ${reqCode}`,
       wide: true,
       bodyHtml: `
         <div class="callout callout-info" style="margin-bottom:14px;">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
             <div>
-              <strong>${esc(compName)}</strong> (×${contrib.quantity_pledged} ${esc(unit)})<br/>
-              <span style="font-size:0.82rem;">Target Laboratory: <strong>${esc(clubLabel)}</strong> · Donor: <strong>${esc(contrib.alumni_name)}</strong>${contrib.alumni_reg_no ? ` (<span class="mono">${esc(contrib.alumni_reg_no)}</span>)` : ""}${contrib.alumni_batch ? ` · Batch ${esc(contrib.alumni_batch)}` : ""}</span>
+              <strong>${esc(compName)}</strong> (${isJoint ? `Joint Alumni Consortium · ${pendingJointCount} co-sponsor(s)` : `×${contrib.quantity_pledged} ${esc(unit)}`})<br/>
+              <span style="font-size:0.82rem;">Target Laboratory: <strong>${esc(clubLabel)}</strong> · Donor: <strong>${esc(contrib.alumni_name)}</strong>${contrib.alumni_reg_no ? ` (<span class="mono">${esc(contrib.alumni_reg_no)}</span>)` : ""}${contrib.is_anonymous ? ` · <em>Publicly Anonymous</em>` : ""}</span>
             </div>
             <span class="asset-tag-pill">${esc(reqCode)}</span>
           </div>
@@ -2884,12 +3086,21 @@
                 Head of Department Authentication Required — Dr. Praveen Shenoy
               </div>
               <p style="margin:0 0 10px;font-size:0.8rem;color:rgba(226,232,240,0.88);line-height:1.5;">
-                Enter your HOD authentication password to issue an official Receipt Authentication Code, mark this shipment as Received, and induct the component directly into <strong>${esc(clubLabel)} Serialized Inventory</strong> mapped permanently to <strong>${esc(contrib.alumni_name)}</strong>.
+                Enter your HOD password to authenticate receipt, induct the equipment directly into <strong>${esc(clubLabel)} Serialized Inventory</strong>, and issue an official <strong>Badge of Honour</strong> with your personalized note on the Alumni Leaderboard.
               </p>
               <input class="input" type="password" name="hod_password" required autocomplete="current-password" placeholder="Enter HOD Authentication Password (Dr. Praveen Shenoy)" style="background:#ffffff;color:#0f172a;" />
             </div>
           </div>
 
+          <div class="form-field">
+            <label>Official Badge of Honour to Award *</label>
+            <select class="select" name="badge_title" required>
+              <option value="Joint Consortium Patron" ${isJoint ? "selected" : ""}>Joint Consortium Patron</option>
+              <option value="Equipment Benefactor" ${!isJoint ? "selected" : ""}>Equipment Benefactor</option>
+              <option value="Laboratory Pioneer">Laboratory Pioneer</option>
+              <option value="Distinguished Hardware Patron">Distinguished Hardware Patron</option>
+            </select>
+          </div>
           <div class="form-field">
             <label>Inventory Asset Tag / QR ID (Auto-generated if blank)</label>
             <input class="input mono" name="asset_tag" placeholder="Auto-assign e.g. ${esc(slug === "saosc" ? "SAOSC" : slug === "lakshya" ? "LAK" : "PAR")}-ALM-001" />
@@ -2898,17 +3109,29 @@
             <label>Laboratory Shelf / Bin Location *</label>
             <input class="input" name="bin_location" required value="${esc(clubLoc)} — Alumni Contributed Stock" />
           </div>
-          <div class="form-field full">
-            <label>Individual Serial Numbers (Optional — comma-separated; auto-generated if omitted)</label>
-            <input class="input mono" name="serial_numbers" placeholder="Leave blank to auto-generate serialized QR asset IDs" />
+          <div class="form-field">
+            <label>Serial Numbers (Optional, comma-separated)</label>
+            <input class="input mono" name="serial_numbers" placeholder="Auto-generated if blank" />
           </div>
+          ${
+            isJoint && pendingJointCount > 1
+              ? `<div class="form-field full">
+                  <label class="checkbox-card" style="background:rgba(14,165,233,0.06);border-color:rgba(14,165,233,0.3);">
+                    <input type="checkbox" name="induct_entire_consortium" checked />
+                    <span><strong>Induct Entire Joint Consortium Together (${pendingJointCount} Alumni):</strong> Create one shared inventory asset crediting all consortium co-sponsors (respecting anonymous preferences) and award each alumnus their Badge of Honour &amp; HOD note.</span>
+                  </label>
+                </div>`
+              : ""
+          }
           <div class="form-field full">
-            <label>Departmental Acknowledgement &amp; Recognition Note</label>
-            <textarea class="textarea" name="recognition_message" placeholder="Received in excellent condition at the Department of Aeronautical Engineering and inducted into laboratory inventory."></textarea>
+            <label>Personalized Note from Dr. Praveen Shenoy (Displayed on Leaderboard &amp; Badge of Honour) *</label>
+            <textarea class="textarea" name="hod_personal_note" required placeholder="Write a personal note of gratitude describing how this equipment elevates SIT Aeronautical students' lab work...">${esc(
+              `${contrib.is_anonymous ? "Dear Alumnus," : `${contrib.alumni_name},`} thank you for equipping ${clubLabel} with ${compName}. Your contribution directly strengthens hands-on aeronautical engineering education at Srinivas Institute of Technology.`
+            )}</textarea>
           </div>
           <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
             <button type="button" class="btn btn-secondary" id="cancel-hod-rec">Cancel</button>
-            <button type="submit" class="btn btn-success">Authenticate Receipt &amp; Induct into Inventory</button>
+            <button type="submit" class="btn btn-success">Authenticate Receipt, Induct &amp; Issue Badge</button>
           </div>
         </form>
       `,
@@ -2920,10 +3143,13 @@
           try {
             const res = await global.AvartanAPI.confirmComponentReceipt(contrib.id, {
               hod_password: fd.get("hod_password"),
+              badge_title: fd.get("badge_title"),
+              hod_personal_note: fd.get("hod_personal_note"),
               asset_tag: fd.get("asset_tag"),
               bin_location: fd.get("bin_location"),
               serial_numbers: fd.get("serial_numbers"),
-              recognition_message: fd.get("recognition_message"),
+              induct_entire_consortium: isJoint ? fd.get("induct_entire_consortium") !== null : false,
+              recognition_message: fd.get("hod_personal_note"),
             });
             showToast(res.message, "success");
             closeModal();
@@ -2933,6 +3159,66 @@
           }
         });
       },
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Official Badge of Honour & Personalized HOD Note Modal (Printable)
+  // ---------------------------------------------------------------------------
+  function openBadgeOfHonourModal(badgeRec, donor) {
+    const recipient = (donor && donor.name) || badgeRec.alumni_name || "SIT Alumnus";
+    const batch = (donor && donor.batch_year) || badgeRec.alumni_batch;
+    const org = (donor && donor.organization) || badgeRec.alumni_org || "Verified SIT Aeronautical Alumni Network";
+    const isAnon = Boolean((donor && donor.is_anonymous) || badgeRec.is_anonymous);
+    const title = badgeRec.badge_title || "Equipment Benefactor";
+    const code = badgeRec.badge_code || badgeRec.hod_receipt_code || "AVT-HON-2026";
+    const note = badgeRec.hod_personal_note || badgeRec.recognition_message || "";
+
+    openModal({
+      title: `Official Badge of Honour — ${title}`,
+      bodyHtml: `
+        <div class="badge-certificate-frame">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px;">
+            <span class="mono" style="font-size:0.7rem;letter-spacing:0.1em;color:#7dd3fc;text-transform:uppercase;">Avartan · SIT Aeronautical Engineering</span>
+            <span class="mono" style="font-size:0.74rem;color:#fde68a;font-weight:700;">${esc(code)}</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:16px;margin-bottom:16px;">
+            ${honourBadgeCrestSVG(title, 64)}
+            <div>
+              <div style="font-size:0.72rem;text-transform:uppercase;letter-spacing:0.1em;color:#bae6fd;font-weight:700;">Official Badge of Honour</div>
+              <h3 style="margin:2px 0;font-size:1.38rem;color:#ffffff;">${esc(title)}</h3>
+              <div style="font-size:0.84rem;color:#e2e8f0;">
+                Awarded to <strong>${esc(recipient)}</strong>${batch && !recipient.includes(String(batch)) ? ` (Batch of ${esc(batch)})` : ""}${isAnon ? " · Privacy Protected" : ""}
+              </div>
+              <div style="font-size:0.76rem;color:#94a3b8;margin-top:2px;">${esc(org)}</div>
+            </div>
+          </div>
+
+          <div style="background:rgba(255,255,255,0.06);border:1px solid rgba(125,211,252,0.22);border-radius:10px;padding:12px 14px;margin-bottom:14px;font-size:0.82rem;color:#e2e8f0;">
+            <div><strong>Recognized Laboratory Contribution:</strong> ${esc(badgeRec.component_name || "Laboratory Hardware")} (${esc(badgeRec.club_short_name || "SIT Aero")})</div>
+            <div class="mono" style="font-size:0.73rem;color:#7dd3fc;margin-top:4px;">
+              ${badgeRec.inducted_asset_tag ? `Inducted Inventory Asset: ${esc(badgeRec.inducted_asset_tag)}` : ""}${badgeRec.hod_receipt_code ? ` · ${esc(badgeRec.hod_receipt_code)}` : ""}${badgeRec.received_at ? ` · Verified ${esc(badgeRec.received_at)}` : ""}
+            </div>
+          </div>
+
+          ${
+            note
+              ? `<blockquote style="margin:0 0 16px;padding:12px 16px;border-left:3px solid #fde68a;background:rgba(253,230,138,0.08);border-radius:0 10px 10px 0;font-size:0.87rem;line-height:1.62;color:#f8fafc;font-style:italic;">
+                  “${esc(note)}”
+                </blockquote>`
+              : ""
+          }
+
+          <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;border-top:1px solid rgba(255,255,255,0.14);padding-top:12px;">
+            <div>
+              <div style="font-size:0.86rem;font-weight:700;color:#ffffff;">Dr. Praveen Shenoy</div>
+              <div style="font-size:0.74rem;color:#94a3b8;">Professor &amp; Head of Department · Department of Aeronautical Engineering<br/>Srinivas Institute of Technology, Mangaluru</div>
+            </div>
+            <button type="button" class="btn btn-hero btn-xs" onclick="window.print()">Print / Save PDF</button>
+          </div>
+        </div>
+      `,
+      onMount() {},
     });
   }
 
@@ -3236,7 +3522,11 @@
     openConferHonorModal,
     openComponentRequestModal,
     openComponentPledgeModal,
+    openUpdateShipmentStageModal,
     openConfirmComponentReceiptModal,
+    openBadgeOfHonourModal,
+    honourBadgeCrestSVG,
+    formatINR,
     openIdtSubmitModal,
     openIdtFeedbackModal,
   };

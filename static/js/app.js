@@ -1193,6 +1193,51 @@
     `;
   }
 
+  const SHIPMENT_STAGES = [
+    { key: "pledged", short: "Pledged", label: "Pledge Confirmed" },
+    { key: "procured", short: "Ordered", label: "Ordered / Dispatched" },
+    { key: "in_transit", short: "In Transit", label: "In Transit to SIT" },
+    { key: "arrived_sit", short: "At SIT Desk", label: "Arrived at SIT Department Desk" },
+    { key: "inducted", short: "Inducted", label: "HOD Authenticated & Inducted" },
+  ];
+
+  function renderShipmentStepper(cc, req) {
+    const curKey = cc.shipment_stage || (cc.status === "received" ? "inducted" : cc.status === "in_transit" ? "in_transit" : "pledged");
+    const curIdx = Math.max(0, SHIPMENT_STAGES.findIndex((s) => s.key === curKey));
+    const stageInfo = SHIPMENT_STAGES[curIdx] || SHIPMENT_STAGES[0];
+    const detailText =
+      cc.shipment_note ||
+      (curKey === "inducted"
+        ? `Authenticated by Dr. Praveen Shenoy (${cc.hod_receipt_code || "HOD Verified"}) · Inducted as ${cc.inducted_asset_tag || "Lab Asset"}.`
+        : cc.courier_tracking
+        ? `Tracking / Ref: ${cc.courier_tracking}${cc.expected_delivery_date ? ` · Expected: ${cc.expected_delivery_date}` : ""}`
+        : `Stage: ${stageInfo.label}${cc.expected_delivery_date ? ` · Target: ${cc.expected_delivery_date}` : ""}`);
+
+    return `
+      <div class="shipment-stepper" role="list" aria-label="Shipment lifecycle tracker">
+        ${SHIPMENT_STAGES.map((st, i) => {
+          const cls = i < curIdx ? "done" : i === curIdx ? (curKey === "inducted" ? "done current" : "current") : "";
+          const stepLabel = i === 0 && cc.pledge_type === "joint_share" ? "Co-Pledged" : st.short;
+          return `
+            <button type="button" class="ship-step ${cls}" data-inspect-stage="${cc.id}" data-stage-key="${st.key}" data-req-id="${req.id}" title="${esc(st.label)}">
+              <span class="ship-step-dot">${i < curIdx || (i === curIdx && curKey === "inducted") ? "&#10003;" : i + 1}</span>
+              <span class="ship-step-lbl">${esc(stepLabel)}</span>
+            </button>`;
+        }).join("")}
+      </div>
+      <div class="shipment-telemetry-bar" id="ship-bar-${cc.id}">
+        <span><strong style="color:#7dd3fc;">${esc(stageInfo.label)}:</strong> ${esc(detailText)}</span>
+        ${
+          cc.can_update_stage
+            ? `<button type="button" class="btn btn-hero-ghost btn-xs" style="padding:3px 9px;font-size:0.7rem;" data-update-ship-stage="${cc.id}" data-comp-req-id="${req.id}">Update Stage</button>`
+            : cc.badge_title
+            ? `<button type="button" class="btn btn-hero btn-xs" style="padding:3px 9px;font-size:0.7rem;" data-open-badge-contrib="${cc.id}" data-comp-req-id="${req.id}">★ ${esc(cc.badge_title)}</button>`
+            : ""
+        }
+      </div>
+    `;
+  }
+
   // ---------------------------------------------------------------------------
   // MAIN-DOMAIN ALUMNI PORTAL (avartan.in)
   // Pillars: 1) Component Contributions  2) Orbital Honour Wall
@@ -1314,8 +1359,13 @@
             filteredReqs.length
               ? filteredReqs
                   .map((r, idx) => {
+                    const isJoint = Boolean(r.allow_joint_pledge);
                     const pct = r.quantity_needed > 0 ? Math.min(100, Math.round((r.quantity_received / r.quantity_needed) * 100)) : 0;
-                    const pledgedPct = r.quantity_needed > 0 ? Math.min(100, Math.round((r.quantity_pledged / r.quantity_needed) * 100)) : 0;
+                    const pledgedPct = isJoint
+                      ? Number(r.joint_progress_pct || 0)
+                      : r.quantity_needed > 0
+                      ? Math.min(100, Math.round((r.quantity_pledged / r.quantity_needed) * 100))
+                      : 0;
                     const priorityCls = r.priority === "Essential" ? "badge-red" : r.priority === "High Priority" ? "badge-amber" : "badge-slate";
                     return `
                   <div class="card card-hover reveal" style="--delay:${(idx % 6) * 55}ms;display:flex;flex-direction:column;justify-content:space-between;gap:12px;border-top:3px solid ${esc(r.accent_color || "var(--accent)")};">
@@ -1325,6 +1375,7 @@
                           <span class="asset-tag-pill">${esc(r.request_code)}</span>
                           <span class="badge badge-slate" style="color:${esc(r.accent_color)}">${esc(r.club_short_name)}</span>
                           <span class="badge ${priorityCls}">${esc(r.priority)}</span>
+                          ${isJoint ? `<span class="badge badge-blue">Joint Alumni Consortium</span>` : ""}
                         </div>
                         ${r.approval_status === "pending_hod" ? UI.statusBadge("pending_hod") : UI.statusBadge(r.status)}
                       </div>
@@ -1336,6 +1387,7 @@
                       <div class="chip-row" style="margin:6px 0;">
                         <span class="chip">${esc(r.category)}</span>
                         ${r.manufacturer_model ? `<span class="chip mono">${esc(r.manufacturer_model)}</span>` : ""}
+                        ${r.estimated_cost_inr ? `<span class="chip mono">Est. ${UI.formatINR(r.estimated_cost_inr)}</span>` : ""}
                         ${r.needed_by ? `<span class="chip">Target: ${esc(r.needed_by)}</span>` : ""}
                       </div>
 
@@ -1349,13 +1401,34 @@
                         }
                       </div>
 
-                      <div style="display:flex;justify-content:space-between;font-size:0.78rem;color:var(--ink-muted);margin-bottom:4px;">
-                        <span>Required: <strong>${r.quantity_needed} ${esc(r.unit)}</strong> · Pledged: <strong>${r.quantity_pledged}</strong> · Received: <strong>${r.quantity_received}</strong></span>
-                        <span class="mono">${pct || pledgedPct}%</span>
-                      </div>
-                      <div class="progress-track" style="margin-bottom:8px;">
-                        <div class="progress-fill" style="width:${Math.max(pct, pledgedPct)}%;background:${pct >= 100 ? "var(--emerald)" : "var(--accent)"};"></div>
-                      </div>
+                      ${
+                        isJoint
+                          ? `<div class="consortium-pool-box">
+                              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;font-size:0.78rem;margin-bottom:5px;">
+                                <strong style="color:#0369a1;">Joint Consortium Pool · ${r.joint_contributors_count || 0} of ${r.target_contributors || 4} Alumni Joined</strong>
+                                <span class="mono" style="font-weight:700;color:var(--ink);">${UI.formatINR(r.joint_pledged_inr || 0)} / ${UI.formatINR(r.estimated_cost_inr || 0)} (${pledgedPct}%)</span>
+                              </div>
+                              <div class="progress-track" style="margin-bottom:6px;">
+                                <div class="progress-fill" style="width:${r.status === "received" ? 100 : pledgedPct}%;background:${r.status === "received" ? "var(--emerald)" : "#0284c7"};"></div>
+                              </div>
+                              <div style="font-size:0.74rem;color:var(--ink-muted);">
+                                ${
+                                  r.status === "received"
+                                    ? `Consortium procurement completed and inducted directly into ${esc(r.club_short_name)} laboratory inventory.`
+                                    : r.joint_remaining_inr > 0
+                                    ? `Remaining consortium balance: <strong>${UI.formatINR(r.joint_remaining_inr)}</strong> · Multiple alumni may pitch together toward direct vendor procurement.`
+                                    : `Full consortium target pledged · Direct vendor delivery in coordination with Dr. Praveen Shenoy.`
+                                }
+                              </div>
+                            </div>`
+                          : `<div style="display:flex;justify-content:space-between;font-size:0.78rem;color:var(--ink-muted);margin-bottom:4px;">
+                              <span>Required: <strong>${r.quantity_needed} ${esc(r.unit)}</strong> · Pledged: <strong>${r.quantity_pledged}</strong> · Received: <strong>${r.quantity_received}</strong></span>
+                              <span class="mono">${pct || pledgedPct}%</span>
+                            </div>
+                            <div class="progress-track" style="margin-bottom:8px;">
+                              <div class="progress-fill" style="width:${Math.max(pct, pledgedPct)}%;background:${pct >= 100 ? "var(--emerald)" : "var(--accent)"};"></div>
+                            </div>`
+                      }
 
                       <div style="font-size:0.76rem;color:var(--ink-subtle);">
                         Requested by <strong>${esc(r.requested_by_name)}</strong>${r.requested_by_usn ? ` (<span class="mono">${esc(r.requested_by_usn)}</span>)` : ""} · ${esc(r.club_location || "SIT Mangaluru")}
@@ -1369,8 +1442,12 @@
                                   (cc) => `
                                 <div class="comp-shipment-row ${cc.status === "received" ? "received" : ""}">
                                   <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-                                    <span><strong>${esc(cc.alumni_name)}</strong>${cc.alumni_reg_no ? ` <span class="mono" style="font-size:0.72rem;color:var(--accent-dark);">(${esc(cc.alumni_reg_no)})</span>` : ""}${cc.alumni_batch ? ` · Batch ${esc(cc.alumni_batch)}` : ""} · ${cc.quantity_pledged} ${esc(r.unit)}</span>
-                                    ${UI.statusBadge(cc.status)}
+                                    <span>
+                                      <strong>${esc(cc.alumni_name)}</strong>${cc.alumni_reg_no ? ` <span class="mono" style="font-size:0.72rem;color:var(--accent-dark);">(${esc(cc.alumni_reg_no)})</span>` : ""}${cc.alumni_batch && !String(cc.alumni_name).includes(String(cc.alumni_batch)) ? ` · Batch ${esc(cc.alumni_batch)}` : ""}
+                                      · ${cc.pledge_type === "joint_share" && cc.pledged_share_inr ? `<strong>${UI.formatINR(cc.pledged_share_inr)} Co-Pledge Share</strong>` : `${cc.quantity_pledged} ${esc(r.unit)}`}
+                                      ${cc.privacy_note ? ` <span class="badge badge-slate" style="font-size:0.66rem;">${esc(cc.privacy_note)}</span>` : ""}
+                                    </span>
+                                    ${UI.statusBadge(cc.shipment_stage || cc.status)}
                                   </div>
                                   <div style="color:var(--ink-muted);margin-top:3px;">
                                     ${esc(cc.alumni_org)} · ${esc(cc.dispatch_method)}
@@ -1381,10 +1458,11 @@
                                         : ""
                                     }
                                   </div>
+                                  ${renderShipmentStepper(cc, r)}
                                   ${
                                     cc.status !== "received" && r.can_confirm_receipt
-                                      ? `<div style="margin-top:7px;">
-                                          <button type="button" class="btn btn-success btn-xs" data-confirm-comp-receipt="${cc.id}" data-comp-req-id="${r.id}">Authenticate Receipt &amp; Induct to Inventory</button>
+                                      ? `<div style="margin-top:8px;">
+                                          <button type="button" class="btn btn-success btn-xs" data-confirm-comp-receipt="${cc.id}" data-comp-req-id="${r.id}">Authenticate Receipt &amp; Issue Badge of Honour</button>
                                         </div>`
                                       : ""
                                   }
@@ -1407,8 +1485,11 @@
                                </div>`
                             : `<span style="font-size:0.78rem;color:var(--ink-subtle);">Submitted for Head of Department verification</span>`
                           : r.status === "received"
-                          ? `<span style="font-size:0.8rem;color:var(--emerald);font-weight:700;">Fulfilled via Direct Alumni Support</span>`
-                          : r.remaining_qty > 0
+                          ? `<span style="font-size:0.8rem;color:var(--emerald);font-weight:700;">Fulfilled &amp; Inducted into Laboratory Vault</span>`
+                          : r.can_co_pledge
+                          ? `<span style="font-size:0.78rem;color:var(--ink-subtle);">${UI.formatINR(r.joint_remaining_inr)} remaining · Pitch together with alumni</span>
+                             <button type="button" class="btn btn-primary btn-xs" data-pledge-comp="${r.id}">Pitch Together &amp; Co-Pledge</button>`
+                          : !isJoint && r.remaining_qty > 0
                           ? `<span style="font-size:0.78rem;color:var(--ink-subtle);">${r.remaining_qty} ${esc(r.unit)} remaining · Ship directly to SIT</span>
                              <button type="button" class="btn btn-primary btn-xs" data-pledge-comp="${r.id}">Pledge &amp; Ship Component</button>`
                           : `<span style="font-size:0.78rem;color:var(--amber);font-weight:600;">Fully Pledged · Awaiting Delivery at SIT</span>`
@@ -1423,11 +1504,11 @@
 
         <div class="section-header">
           <div>
-            <div class="section-kicker">ALUMNI HARDWARE PATRONS · OFFICIAL RECOGNITION</div>
+            <div class="section-kicker">ALUMNI HARDWARE PATRONS · OFFICIAL BADGES OF HONOUR</div>
             <h2 class="section-title">Alumni Component Contributors Wall</h2>
-            <p class="section-desc">Recognizing alumni who directly shipped components and test instrumentation to equip SIT Aeronautical Engineering laboratories—complete with verified departmental citations.</p>
+            <p class="section-desc">Recognizing individual and joint-consortium alumni who equipped SIT Aeronautical Engineering laboratories—complete with official Badges of Honour and personalized notes from Dr. Praveen Shenoy.</p>
           </div>
-          <button type="button" class="btn btn-secondary btn-sm" data-alumni-subtab="honours">View Full Orbital Honour Wall &rarr;</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-alumni-subtab="honours">View Leaderboard &amp; Badges &rarr;</button>
         </div>
 
         <div class="grid-3">
@@ -1439,23 +1520,23 @@
                 <div class="patron-card reveal" style="--delay:${idx * 60}ms;border-top-color:${esc(p.accent_color || "#0284c7")};">
                   <div>
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:10px;">
-                      <span class="badge badge-green">Verified Lab Patron</span>
-                      <span class="mono" style="font-size:0.72rem;color:var(--ink-subtle);">${esc(p.received_at || "")}</span>
+                      <span class="badge badge-green">${esc(p.badge_title || "Verified Lab Patron")}</span>
+                      <span class="mono" style="font-size:0.72rem;color:var(--ink-subtle);">${esc(p.badge_code || p.received_at || "")}</span>
                     </div>
                     <div class="member-head" style="margin-bottom:12px;">
-                      ${UI.avatarHtml(p.alumni_name, p.avatar_url)}
+                      ${p.is_anonymous ? UI.honourBadgeCrestSVG(p.badge_title || "Equipment Benefactor", 44) : UI.avatarHtml(p.alumni_name, p.avatar_url)}
                       <div>
                         <strong style="display:block;font-size:1.04rem;">${esc(p.alumni_name)}</strong>
                         <div style="font-size:0.8rem;color:var(--ink-muted);">${esc(p.alumni_org)}</div>
                         <div class="mono" style="font-size:0.72rem;color:var(--accent-dark);">
-                          ${p.alumni_batch ? `SIT Batch of ${esc(p.alumni_batch)}` : ""}${p.alumni_reg_no ? `${p.alumni_batch ? " · " : ""}${esc(p.alumni_reg_no)}` : ""}
+                          ${p.alumni_batch && !String(p.alumni_name).includes(String(p.alumni_batch)) ? `SIT Batch of ${esc(p.alumni_batch)}` : ""}${p.alumni_reg_no ? `${p.alumni_batch ? " · " : ""}${esc(p.alumni_reg_no)}` : ""}
                         </div>
                       </div>
                     </div>
                     <div class="patron-hardware-pill">
                       <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">
                         <span class="mono" style="font-size:0.68rem;color:#7dd3fc;">${esc(p.club_short_name.toUpperCase())} · ${esc(p.inducted_asset_tag || p.request_code)}</span>
-                        <span class="mono" style="font-size:0.7rem;color:#fde68a;">×${p.quantity_pledged} ${esc(p.unit)}</span>
+                        <span class="mono" style="font-size:0.7rem;color:#fde68a;">${p.pledge_type === "joint_share" && p.pledged_share_inr ? `Consortium · ${UI.formatINR(p.pledged_share_inr)}` : `×${p.quantity_pledged} ${esc(p.unit)}`}</span>
                       </div>
                       <strong style="display:block;font-size:0.9rem;color:#ffffff;line-height:1.3;">${esc(p.component_name)}</strong>
                       <div style="font-size:0.76rem;color:rgba(226,232,240,0.82);margin-top:3px;">Equipped: ${esc(p.project_name)}</div>
@@ -1466,14 +1547,17 @@
                       }
                     </div>
                     ${
-                      p.recognition_message
-                        ? `<p style="margin:10px 0 0;font-size:0.8rem;color:var(--ink-muted);line-height:1.5;">${esc(p.recognition_message)}</p>`
+                      p.hod_personal_note || p.recognition_message
+                        ? `<div class="hod-personal-note-card">
+                            “${esc(p.hod_personal_note || p.recognition_message)}”
+                            <div style="font-size:0.72rem;font-weight:700;color:#92400e;margin-top:5px;">— Dr. Praveen Shenoy, Head of Department</div>
+                          </div>`
                         : ""
                     }
                   </div>
                   <div style="display:flex;flex-direction:column;gap:8px;padding-top:10px;border-top:1px solid var(--border);">
-                    ${UI.socialLinksHtml(p)}
-                    <button type="button" class="btn btn-primary btn-xs" style="width:100%;" data-open-citation="${esc(p.alumni_email)}">View Certificate of Recognition</button>
+                    ${p.is_anonymous ? "" : UI.socialLinksHtml(p)}
+                    <button type="button" class="btn btn-primary btn-xs" style="width:100%;" data-open-badge-patron="${p.id}">View Official Badge of Honour &amp; HOD Note</button>
                   </div>
                 </div>`
                   )
@@ -1486,9 +1570,9 @@
       pillarHtml = `
         <div class="section-header">
           <div>
-            <div class="section-kicker">ALUMNI RECOGNITION · AVARTAN HONOURS</div>
-            <h2 class="section-title">Avartan Orbital Honour Wall</h2>
-            <p class="section-desc">Recognizing alumni who strengthen SIT Aeronautical Engineering through direct component contributions, technical workshops, career opportunities, and collaborative R&amp;D—honoured with official HOD-signed digital citations.</p>
+            <div class="section-kicker">ALUMNI RECOGNITION LEADERBOARD · OFFICIAL BADGES OF HONOUR</div>
+            <h2 class="section-title">Avartan Orbital Honour Wall &amp; Leaderboard</h2>
+            <p class="section-desc">Honouring alumni who equip SIT Aeronautical Engineering laboratories individually or through Joint Equipment Consortiums—displaying official Badges of Honour and personalized notes from Dr. Praveen Shenoy.</p>
           </div>
           ${isHod ? `<button type="button" class="btn btn-primary btn-sm" id="btn-confer-honor">+ Confer HOD Distinction Citation</button>` : ""}
         </div>
@@ -1512,31 +1596,56 @@
               ? honours
                   .map((h, idx) => {
                     const isDark = h.tier_key === "laureate";
+                    const topBadge = (h.badges_of_honour || [])[0];
                     return `
                   <div class="honour-card tier-${esc(h.tier_key)} reveal" style="--delay:${idx * 65}ms">
                     <div>
                       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;">
-                        <span class="tier-seal ${esc(h.tier_key)}">★ ${esc(h.tier)}</span>
+                        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                          <span class="mono" style="font-size:0.74rem;font-weight:800;padding:2px 7px;border-radius:999px;background:${isDark ? "rgba(255,255,255,0.14)" : "var(--surface-alt)"};color:${isDark ? "#fde68a" : "var(--ink)"};">#${idx + 1}</span>
+                          <span class="tier-seal ${esc(h.tier_key)}">★ ${esc(h.tier)}</span>
+                        </div>
                         <span class="mono" style="font-size:0.72rem;opacity:0.82;">${h.pillars_active} ${h.pillars_active === 1 ? "Pillar" : "Pillars"}</span>
                       </div>
                       <div class="member-head" style="margin-bottom:10px;">
-                        ${UI.avatarHtml(h.name, h.avatar_url)}
+                        ${h.is_anonymous ? UI.honourBadgeCrestSVG(h.primary_badge || "Equipment Benefactor", 44) : UI.avatarHtml(h.name, h.avatar_url)}
                         <div>
                           <strong style="display:block;font-size:1.06rem;${isDark ? "color:#fff;" : ""}">${esc(h.name)}</strong>
                           <div style="font-size:0.8rem;${isDark ? "color:#bae6fd;" : "color:var(--ink-muted);"}">${esc(h.organization)}</div>
-                          ${h.batch_year ? `<div class="mono" style="font-size:0.72rem;opacity:0.78;">SIT Batch of ${esc(h.batch_year)}</div>` : ""}
+                          ${h.batch_year && !String(h.name).includes(String(h.batch_year)) ? `<div class="mono" style="font-size:0.72rem;opacity:0.78;">SIT Batch of ${esc(h.batch_year)}</div>` : ""}
                         </div>
                       </div>
+                      ${
+                        topBadge
+                          ? `<div style="margin:10px 0;">
+                              <button type="button" class="honour-badge-pill" style="width:100%;" data-open-honour-badge="${esc(h.email)}">
+                                ${UI.honourBadgeCrestSVG(topBadge.badge_title, 34)}
+                                <div style="min-width:0;">
+                                  <div style="font-size:0.66rem;text-transform:uppercase;letter-spacing:0.08em;color:#fde68a;font-weight:700;">Official Badge of Honour</div>
+                                  <strong style="display:block;font-size:0.86rem;color:#ffffff;line-height:1.25;">${esc(topBadge.badge_title)}</strong>
+                                  <div class="mono" style="font-size:0.68rem;color:#7dd3fc;">${esc(topBadge.badge_code)}${h.badges_of_honour.length > 1 ? ` · +${h.badges_of_honour.length - 1} more` : ""}</div>
+                                </div>
+                              </button>
+                            </div>`
+                          : ""
+                      }
                       <div class="honour-stat-bar">
                         <div><strong>${h.components_count || 0}</strong><span>Hardware</span></div>
                         <div><strong>${h.workshops_count || 0}</strong><span>Workshops</span></div>
                         <div><strong>${h.jobs_count || 0}</strong><span>Careers</span></div>
                         <div><strong>${h.rd_count || 0}</strong><span>R&amp;D</span></div>
                       </div>
-                      <p style="margin:0;font-size:0.83rem;line-height:1.55;${isDark ? "color:rgba(241,245,249,0.88);" : "color:var(--ink-muted);"}">${esc(h.citation_note)}</p>
+                      ${
+                        h.latest_hod_note
+                          ? `<div class="hod-personal-note-card" style="${isDark ? "background:rgba(253,230,138,0.1);color:#f8fafc;border-left-color:#fde68a;" : ""}">
+                              “${esc(h.latest_hod_note)}”
+                              <div style="font-size:0.71rem;font-weight:700;color:${isDark ? "#fde68a" : "#92400e"};margin-top:5px;">— Dr. Praveen Shenoy, Head of Department</div>
+                            </div>`
+                          : `<p style="margin:0;font-size:0.83rem;line-height:1.55;${isDark ? "color:rgba(241,245,249,0.88);" : "color:var(--ink-muted);"}">${esc(h.citation_note)}</p>`
+                      }
                     </div>
                     <div style="display:flex;flex-direction:column;gap:10px;padding-top:12px;border-top:1px solid ${isDark ? "rgba(255,255,255,0.14)" : "var(--border)"};">
-                      ${UI.socialLinksHtml(h)}
+                      ${h.is_anonymous ? "" : UI.socialLinksHtml(h)}
                       <button type="button" class="btn ${isDark ? "btn-hero" : "btn-primary"} btn-sm" style="width:100%;" data-open-citation="${esc(h.email)}">View Official Citation &amp; Certificate</button>
                     </div>
                   </div>`;
@@ -4205,6 +4314,78 @@
         const req = state.alumniPortalData && (state.alumniPortalData.component_requests || []).find((x) => x.id === id);
         if (req) {
           UI.openComponentPledgeModal(req, state.alumniPortalData.shipping_address, user, () => loadAllAndRender());
+        }
+      });
+    });
+
+    // Interactive 5-Stage Shipment Stepper Inspection & Live Stage Updates
+    document.querySelectorAll("[data-inspect-stage]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const cid = Number(btn.getAttribute("data-inspect-stage"));
+        const stageKey = btn.getAttribute("data-stage-key");
+        const reqId = Number(btn.getAttribute("data-req-id"));
+        const req = state.alumniPortalData && (state.alumniPortalData.component_requests || []).find((x) => x.id === reqId);
+        const cc = req && (req.contributions || []).find((c) => c.id === cid);
+        const bar = document.getElementById(`ship-bar-${cid}`);
+        if (!cc || !bar) return;
+        const stObj = SHIPMENT_STAGES.find((s) => s.key === stageKey) || SHIPMENT_STAGES[0];
+        const curIdx = SHIPMENT_STAGES.findIndex((s) => s.key === (cc.shipment_stage || "pledged"));
+        const clickedIdx = SHIPMENT_STAGES.findIndex((s) => s.key === stageKey);
+        let msg = "";
+        if (clickedIdx > curIdx) {
+          msg = `Upcoming milestone — ${stObj.label} (pending completion of earlier stage).`;
+        } else if (stageKey === "inducted") {
+          msg = `Authenticated by Dr. Praveen Shenoy (${cc.hod_receipt_code || "HOD Verified"}) · Inducted to Lab Inventory as ${cc.inducted_asset_tag || "Lab Asset"}.`;
+        } else if (stageKey === "arrived_sit") {
+          msg = `Arrived at Department of Aeronautical Engineering, SIT Valachil${cc.shipment_updated_at ? ` · Updated ${cc.shipment_updated_at}` : ""}.`;
+        } else if (stageKey === "in_transit") {
+          msg = `${cc.courier_tracking ? `Tracking: ${cc.courier_tracking}` : "Dispatched via " + cc.dispatch_method}${cc.expected_delivery_date ? ` · ETA: ${cc.expected_delivery_date}` : ""}.`;
+        } else if (stageKey === "procured") {
+          msg = cc.pledge_type === "joint_share" ? "Vendor proforma quote confirmed for Joint Alumni Consortium procurement." : "Component procured and prepared for dispatch to SIT Valachil.";
+        } else {
+          msg = cc.pledge_type === "joint_share" ? `Joint consortium share (${UI.formatINR(cc.pledged_share_inr)}) pledged on ${cc.created_at}.` : `Pledged on ${cc.created_at} via ${cc.dispatch_method}.`;
+        }
+        const span = bar.querySelector("span");
+        if (span) span.innerHTML = `<strong style="color:#7dd3fc;">${esc(stObj.label)}:</strong> ${esc(msg)}`;
+      });
+    });
+
+    document.querySelectorAll("[data-update-ship-stage]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const cid = Number(btn.getAttribute("data-update-ship-stage"));
+        const reqId = Number(btn.getAttribute("data-comp-req-id"));
+        const req = state.alumniPortalData && (state.alumniPortalData.component_requests || []).find((x) => x.id === reqId);
+        const cc = req && (req.contributions || []).find((c) => c.id === cid);
+        if (cc) UI.openUpdateShipmentStageModal(cc, req, () => loadAllAndRender());
+      });
+    });
+
+    document.querySelectorAll("[data-open-badge-contrib]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const cid = Number(btn.getAttribute("data-open-badge-contrib"));
+        const reqId = Number(btn.getAttribute("data-comp-req-id"));
+        const req = state.alumniPortalData && (state.alumniPortalData.component_requests || []).find((x) => x.id === reqId);
+        const cc = req && (req.contributions || []).find((c) => c.id === cid);
+        if (cc) {
+          UI.openBadgeOfHonourModal({ ...cc, component_name: req.component_name, club_short_name: req.club_short_name }, null);
+        }
+      });
+    });
+
+    document.querySelectorAll("[data-open-badge-patron]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const pid = Number(btn.getAttribute("data-open-badge-patron"));
+        const p = state.alumniPortalData && (state.alumniPortalData.component_patrons || []).find((x) => x.id === pid);
+        if (p) UI.openBadgeOfHonourModal(p, null);
+      });
+    });
+
+    document.querySelectorAll("[data-open-honour-badge]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const email = btn.getAttribute("data-open-honour-badge");
+        const h = state.alumniPortalData && (state.alumniPortalData.honour_roll || []).find((x) => x.email === email);
+        if (h && h.badges_of_honour && h.badges_of_honour.length) {
+          UI.openBadgeOfHonourModal(h.badges_of_honour[0], h);
         }
       });
     });
