@@ -533,6 +533,28 @@ CREATE TABLE IF NOT EXISTS idt_alumni_feedback (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS equipment_borrow_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    requisition_code TEXT UNIQUE NOT NULL,
+    item_id INTEGER NOT NULL REFERENCES inventory_items(id) ON DELETE CASCADE,
+    club_slug TEXT NOT NULL REFERENCES clubs(slug) ON DELETE CASCADE,
+    requester_user_id INTEGER REFERENCES users(id),
+    requester_name TEXT NOT NULL,
+    requester_usn TEXT NOT NULL,
+    requester_email TEXT NOT NULL,
+    quantity_requested INTEGER NOT NULL DEFAULT 1,
+    preferred_serial TEXT DEFAULT '',
+    needed_from TEXT NOT NULL,
+    expected_return_date TEXT NOT NULL,
+    project_purpose TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved_issued', 'rejected', 'cancelled')),
+    reviewed_by INTEGER REFERENCES users(id),
+    review_note TEXT DEFAULT '',
+    issued_transaction_id INTEGER REFERENCES inventory_transactions(id),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -611,6 +633,10 @@ def init_db(db_path: str | Path | None = None, seed: bool = True) -> Path:
                 existing_idt = conn.execute("SELECT COUNT(*) AS cnt FROM idt_projects").fetchone()["cnt"]
                 if existing_idt == 0:
                     seed_idt_projects(conn)
+                    conn.commit()
+                existing_br = conn.execute("SELECT COUNT(*) AS cnt FROM equipment_borrow_requests").fetchone()["cnt"]
+                if existing_br == 0:
+                    seed_borrow_requests(conn)
                     conn.commit()
     finally:
         conn.close()
@@ -1299,6 +1325,7 @@ def seed_data(conn: sqlite3.Connection) -> None:
 
     seed_component_requests(conn)
     seed_idt_projects(conn)
+    seed_borrow_requests(conn)
 
 
 def seed_component_requests(conn: sqlite3.Connection) -> None:
@@ -1711,3 +1738,61 @@ def seed_idt_projects(conn: sqlite3.Connection) -> None:
         """,
         feedbacks,
     )
+
+
+def seed_borrow_requests(conn: sqlite3.Connection) -> None:
+    """Seed realistic pending member requisitions for existing lab sensors and actuators."""
+    now = datetime.now()
+
+    def ts(days_offset: int = 0) -> str:
+        return (now + timedelta(days=days_offset)).strftime("%Y-%m-%d %H:%M:%S")
+
+    def dstr(days_offset: int = 0) -> str:
+        return (now + timedelta(days=days_offset)).strftime("%Y-%m-%d")
+
+    users_map = {
+        row["email"]: dict(row)
+        for row in conn.execute("SELECT id, email, full_name, usn FROM users").fetchall()
+    }
+    saosc_item = conn.execute(
+        "SELECT id FROM inventory_items WHERE club_slug = 'saosc' AND available_qty > 0 ORDER BY id LIMIT 1"
+    ).fetchone()
+    lak_item = conn.execute(
+        "SELECT id FROM inventory_items WHERE club_slug = 'lakshya' AND available_qty > 0 AND requires_faculty_signoff = 0 ORDER BY id LIMIT 1"
+    ).fetchone()
+
+    rows = []
+    shreya = users_map.get("shreya.saosc@sitmng.ac.in")
+    if saosc_item and shreya:
+        rows.append(
+            (
+                "REQ-SAOSC-001", saosc_item["id"], "saosc",
+                shreya["id"], shreya["full_name"], shreya["usn"], shreya["email"],
+                1, "", dstr(1), dstr(8),
+                "Garuda-X5 autonomous waypoint flight controller calibration and bench telemetry check in Lab 104.",
+                "pending", None, "", None, ts(-1), ts(-1)
+            )
+        )
+    aditya = users_map.get("aditya.lakshya@sitmng.ac.in")
+    if lak_item and aditya:
+        rows.append(
+            (
+                "REQ-LAK-001", lak_item["id"], "lakshya",
+                aditya["id"], aditya["full_name"], aditya["usn"], aditya["email"],
+                1, "", dstr(2), dstr(9),
+                "Lakshya-SR3 avionics bay pre-flight altitude and sensor telemetry validation in Lab 202.",
+                "pending", None, "", None, ts(-1), ts(-1)
+            )
+        )
+    if rows:
+        conn.executemany(
+            """
+            INSERT OR IGNORE INTO equipment_borrow_requests (
+                requisition_code, item_id, club_slug, requester_user_id, requester_name, requester_usn,
+                requester_email, quantity_requested, preferred_serial, needed_from, expected_return_date,
+                project_purpose, status, reviewed_by, review_note, issued_transaction_id, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            rows,
+        )

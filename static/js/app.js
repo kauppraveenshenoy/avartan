@@ -73,6 +73,11 @@
     hubContributors: null,
     alumniPortalData: null,
     idtData: null,
+    borrowData: null,
+    borrowSubtab: "catalog", // 'catalog' | 'mine' | 'queue'
+    borrowClubFilter: "all",
+    borrowCatFilter: "all",
+    borrowSearch: "",
     clubData: null,
     govData: null,
     noDuesData: null,
@@ -206,6 +211,17 @@
       } catch (err) {
         UI.showToast(err.message, "error");
       }
+    } else if (state.context === "hub" && newTab === "equipment") {
+      if (state.bootstrap && state.bootstrap.user) {
+        try {
+          state.borrowData = await API.borrowCatalog();
+        } catch (err) {
+          state.borrowData = null;
+          UI.showToast(err.message, "error");
+        }
+      } else {
+        state.borrowData = null;
+      }
     }
     render();
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -240,6 +256,8 @@
           state.alumniPortalData = await API.alumniPortal();
         } else if (state.tab === "idt") {
           state.idtData = await API.idtProjects();
+        } else if (state.tab === "equipment") {
+          state.borrowData = state.bootstrap.user ? await API.borrowCatalog() : null;
         }
       } else {
         state.clubData = await API.clubDetail(state.context);
@@ -587,6 +605,7 @@
     if (isHub) {
       navItems = [
         { id: "overview", label: "Department Hub" },
+        { id: "equipment", label: "Lab Gear" },
         { id: "alumni", label: "Alumni Portal" },
         { id: "idt", label: "IDT Showcase" },
         { id: "contributors", label: "Talent" },
@@ -1005,6 +1024,7 @@
             <h2 class="section-title">Three Specialized Aerospace Labs</h2>
             <p class="section-desc">Each lab operates its own portal with About Us, Workshops &amp; Brochures, Associated Members, and hardware vault.</p>
           </div>
+          <button type="button" class="btn btn-secondary btn-sm" data-tab="equipment">Apply for Lab Sensors &amp; Actuators &rarr;</button>
         </div>
 
         <div class="grid-3">
@@ -1106,6 +1126,376 @@
         </div>
 
         ${renderNonMonetaryBanner("hub")}
+      </div>
+    `;
+  }
+
+  // ---------------------------------------------------------------------------
+  // UNIFIED CROSS-LAB SENSOR & ACTUATOR REQUISITION PORTAL (avartan.in · Lab Gear)
+  // ---------------------------------------------------------------------------
+  function renderEquipmentBorrowView() {
+    const user = state.bootstrap.user;
+    const clubs = state.bootstrap.clubs || [];
+
+    if (!user) {
+      return `
+        <section class="hero hero-compact">
+          <img class="hero-bg-img" src="/static/images/gallery-sensors-kit.jpg" alt="" />
+          ${heroOrbitSVG()}
+          <div class="container hero-inner animate-in">
+            <div class="hero-copy">
+              <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>Unified Sensor &amp; Actuator Requisition Desk · All 3 Laboratories</div>
+              <h1>Apply for <span class="hero-accent-word">Laboratory Sensors &amp; Actuators</span></h1>
+              <p>
+                Browse live hardware availability across <strong>SAOSC</strong>, <strong>Srinivas Lakshya Innovation Centre</strong>, and <strong>Aero Parallax</strong>, submit borrow applications mapped directly to your SIT Enrollment Number (USN), and track Custodian and HOD issuance.
+              </p>
+              <div class="hero-actions">
+                <button type="button" class="btn btn-hero" id="btn-borrow-signin">Sign In with Enrollment Number (USN)</button>
+                <button type="button" class="btn btn-hero-ghost" data-tab="apply">Apply for Club Membership</button>
+              </div>
+            </div>
+            <div class="hero-meta-panel">
+              <div class="hero-meta-title">THREE CONNECTED LAB VAULTS</div>
+              ${clubs
+                .map(
+                  (c) => `
+                <div class="hero-meta-row"><span>${esc(c.short_name)}</span><strong>${esc(c.asset_count)} Cataloged Assets</strong></div>`
+                )
+                .join("")}
+            </div>
+          </div>
+        </section>
+
+        <div class="container page-body page-transition">
+          <div class="vault-login-shell animate-in">
+            <div class="vault-login-info">
+              <div>
+                <span class="charter-badge" style="margin-bottom:12px;">Member &amp; Student Requisition Access</span>
+                <h2 style="margin:0 0 8px;color:#fff;font-size:1.5rem;">Digitized Sensor &amp; Actuator Borrowing Across All Three Labs</h2>
+                <p style="margin:0;color:rgba(226,232,240,0.88);font-size:0.9rem;line-height:1.6;">
+                  To protect laboratory serial accountability and No-Dues records, live stock quantities, serial units, and requisition forms require signing in with your <strong>SIT Enrollment Number (USN)</strong>, <strong>Alumni Code</strong>, or institutional email.
+                </p>
+              </div>
+              <div class="vault-stat-grid">
+                <div class="vault-stat-box"><strong>3 Labs</strong><span>SAOSC · Lakshya · Parallax</span></div>
+                <div class="vault-stat-box"><strong>USN Mapped</strong><span>Zero-Retype Identity</span></div>
+                <div class="vault-stat-box"><strong>Serial Tracked</strong><span>QR Digital Logbook</span></div>
+                <div class="vault-stat-box"><strong>HOD Oversight</strong><span>Propulsion Safety Sign-Off</span></div>
+              </div>
+            </div>
+            <div class="vault-login-form-pane">
+              <h3 style="margin:0 0 6px;font-size:1.2rem;">How Laboratory Borrowing Works</h3>
+              <ol style="margin:0 0 18px;padding-left:18px;font-size:0.86rem;color:var(--ink-muted);line-height:1.7;">
+                <li>Sign in once with your <strong>SIT Enrollment Number (USN)</strong> and password.</li>
+                <li>Filter sensors, actuators, flight controllers, DAQ kits, and XR hardware across all three labs.</li>
+                <li>Submit a borrow application specifying dates and project purpose — your profile maps automatically.</li>
+                <li>Club Custodians, Leads, or <strong>Dr. Praveen Shenoy</strong> approve and issue a specific serial unit into the digital logbook.</li>
+              </ol>
+              <button type="button" class="btn btn-primary" style="width:100%;" id="btn-borrow-signin-card">Sign In to Browse &amp; Apply for Lab Hardware &rarr;</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    const data = state.borrowData;
+    if (!data) {
+      return `<div class="container page-body"><div class="card empty-state">Loading cross-laboratory sensor and actuator registry…</div></div>`;
+    }
+
+    const sum = data.summary || {};
+    const items = data.items || [];
+    const myReqs = data.my_requests || [];
+    const manageReqs = data.manageable_requests || [];
+    const managedClubs = data.managed_clubs || [];
+    const categories = data.categories || [];
+
+    const clubFilters = [
+      { key: "all", label: `All 3 Labs (${items.length})` },
+      { key: "saosc", label: "SAOSC" },
+      { key: "lakshya", label: "Srinivas Lakshya" },
+      { key: "parallax", label: "Aero Parallax" },
+    ];
+
+    const q = state.borrowSearch.trim().toLowerCase();
+    const filteredItems = items.filter((i) => {
+      const clubOk = state.borrowClubFilter === "all" || i.club_slug === state.borrowClubFilter;
+      const catOk = state.borrowCatFilter === "all" || i.category === state.borrowCatFilter;
+      const searchOk =
+        !q ||
+        i.asset_tag.toLowerCase().includes(q) ||
+        i.name.toLowerCase().includes(q) ||
+        (i.category || "").toLowerCase().includes(q) ||
+        (i.manufacturer || "").toLowerCase().includes(q) ||
+        (i.model_number || "").toLowerCase().includes(q) ||
+        (i.specs || "").toLowerCase().includes(q) ||
+        (i.club_short_name || "").toLowerCase().includes(q);
+      return clubOk && catOk && searchOk;
+    });
+
+    let subBody = "";
+    if (state.borrowSubtab === "catalog") {
+      subBody = `
+        <div class="toolbar" style="margin-bottom:18px;">
+          <div class="toolbar-group">
+            ${clubFilters
+              .map(
+                (f) => `
+              <button type="button" class="btn btn-xs ${state.borrowClubFilter === f.key ? "btn-primary" : "btn-secondary"}" data-borrow-club="${esc(f.key)}">
+                ${esc(f.label)}
+              </button>`
+              )
+              .join("")}
+          </div>
+          <div class="toolbar-group">
+            <select class="select" style="width:auto;" id="borrow-cat-select">
+              <option value="all">All Hardware Categories</option>
+              ${categories
+                .map((cat) => `<option value="${esc(cat)}" ${state.borrowCatFilter === cat ? "selected" : ""}>${esc(cat)}</option>`)
+                .join("")}
+            </select>
+            <input class="input input-inline" id="borrow-search-input" value="${esc(state.borrowSearch)}" placeholder="Search sensor, servo, Pitot, LiDAR, Quest…" />
+          </div>
+        </div>
+
+        <div class="grid-2">
+          ${
+            filteredItems.length
+              ? filteredItems
+                  .map((i, idx) => {
+                    const pct = i.total_qty > 0 ? Math.round((i.available_qty / i.total_qty) * 100) : 0;
+                    const barColor = pct === 0 ? "var(--crimson)" : pct < 50 ? "var(--amber)" : "var(--emerald)";
+                    const policyClass = i.requires_faculty_signoff
+                      ? "badge-red"
+                      : i.allow_non_member_borrow
+                      ? "badge-green"
+                      : "badge-amber";
+                    return `
+                  <div class="card card-hover reveal" style="--delay:${(idx % 6) * 45}ms;display:flex;flex-direction:column;justify-content:space-between;gap:12px;border-top:3px solid ${esc(i.accent_color || "var(--accent)")};">
+                    <div>
+                      <div style="display:flex;gap:12px;align-items:flex-start;">
+                        ${i.image_url ? `<img class="hw-thumb" src="${esc(i.image_url)}" alt="${esc(i.name)}" style="width:68px;height:68px;" />` : ""}
+                        <div style="flex:1;min-width:0;">
+                          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px;">
+                            <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+                              <span class="asset-tag-pill">${esc(i.asset_tag)}</span>
+                              <span class="badge badge-slate" style="color:${esc(i.accent_color)}">${esc(i.club_short_name)}</span>
+                              <span class="chip">${esc(i.category)}</span>
+                            </div>
+                            ${UI.statusBadge(i.condition_status)}
+                          </div>
+                          <h3 style="margin:3px 0 2px;font-size:1.02rem;">${esc(i.name)}</h3>
+                          <div style="font-size:0.76rem;color:var(--ink-subtle);">
+                            ${esc(i.manufacturer || "Laboratory Standard")}${i.model_number ? ` · <span class="mono">${esc(i.model_number)}</span>` : ""} · ${esc(i.bin_location)}
+                          </div>
+                        </div>
+                      </div>
+
+                      ${i.specs ? `<p style="margin:10px 0 8px;font-size:0.82rem;color:var(--ink-muted);line-height:1.5;">${esc(i.specs)}</p>` : ""}
+
+                      <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.78rem;margin:8px 0 4px;">
+                        <span>Available: <strong style="color:${i.available_qty > 0 ? "var(--emerald)" : "var(--crimson)"}">${i.available_qty}</strong> / ${i.total_qty} ${esc(i.unit)}</span>
+                        <span class="mono" style="font-size:0.72rem;color:var(--ink-subtle);">${(i.available_serials || []).length} ready serial(s)</span>
+                      </div>
+                      <div class="stock-meter" style="margin-bottom:8px;"><div class="stock-meter-fill" style="width:${pct}%;background:${barColor};"></div></div>
+
+                      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                        <span class="badge ${policyClass}">${esc(i.access_note)}</span>
+                        ${i.donor_name ? `<span class="donor-chip">★ Contributed by ${esc(i.donor_name)}</span>` : ""}
+                      </div>
+                    </div>
+
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:10px;">
+                      <button type="button" class="btn btn-secondary btn-xs" data-switch-ctx="${esc(i.club_slug)}" data-open-tab="inventory">Open ${esc(i.club_short_name)} Vault</button>
+                      <div class="toolbar-group">
+                        ${
+                          i.can_manage && i.available_qty > 0
+                            ? `<button type="button" class="btn btn-secondary btn-xs" data-issue-borrow-hub="${i.id}">Issue Directly</button>`
+                            : ""
+                        }
+                        ${
+                          i.can_apply
+                            ? `<button type="button" class="btn btn-primary btn-xs" data-apply-borrow-hub="${i.id}">Apply to Borrow</button>`
+                            : i.available_qty <= 0
+                            ? `<button type="button" class="btn btn-secondary btn-xs" disabled>All Units Out</button>`
+                            : `<button type="button" class="btn btn-secondary btn-xs" disabled title="${esc(i.access_note)}">${esc(i.club_short_name)} Members Only</button>`
+                        }
+                      </div>
+                    </div>
+                  </div>`;
+                  })
+                  .join("")
+              : `<div class="card empty-state" style="grid-column:1/-1;">No sensors, actuators, or laboratory equipment match the current filter.</div>`
+          }
+        </div>
+      `;
+    } else if (state.borrowSubtab === "mine") {
+      subBody = `
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Requisition Code</th>
+                <th>Lab &amp; Hardware</th>
+                <th>Qty &amp; Schedule</th>
+                <th>Project Purpose</th>
+                <th>Status</th>
+                <th>Issued Serial / Review Note</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${
+                myReqs.length
+                  ? myReqs
+                      .map(
+                        (r) => `
+                    <tr>
+                      <td class="mono" style="font-weight:700;">${esc(r.requisition_code)}</td>
+                      <td>
+                        <span class="badge badge-slate" style="color:${esc(r.accent_color)}">${esc(r.club_short_name)}</span>
+                        <span class="asset-tag-pill" style="margin-left:4px;">${esc(r.asset_tag)}</span><br/>
+                        <strong style="display:block;margin-top:3px;">${esc(r.item_name)}</strong>
+                        <small style="color:var(--ink-subtle);">${esc(r.bin_location)}</small>
+                      </td>
+                      <td class="mono" style="font-size:0.78rem;white-space:nowrap;">
+                        ×${r.quantity_requested} ${esc(r.unit)}<br/>
+                        ${esc(r.needed_from)} &rarr; ${esc(r.expected_return_date)}
+                      </td>
+                      <td style="font-size:0.83rem;">${esc(r.project_purpose)}</td>
+                      <td>${UI.statusBadge(r.status)}</td>
+                      <td style="font-size:0.8rem;">
+                        ${r.issued_serial ? `<div class="mono" style="color:var(--emerald);font-weight:700;">S/N: ${esc(r.issued_serial)}</div>` : r.preferred_serial ? `<div class="mono" style="color:var(--ink-subtle);">Pref: ${esc(r.preferred_serial)}</div>` : ""}
+                        ${r.issued_due_date ? `<div class="mono" style="font-size:0.74rem;">Due: ${esc(r.issued_due_date)}</div>` : ""}
+                        ${r.review_note ? `<div style="color:var(--ink-muted);margin-top:2px;">${esc(r.review_note)}</div>` : r.status === "pending" ? `<span style="color:var(--ink-subtle);">Awaiting Custodian / HOD approval</span>` : "—"}
+                      </td>
+                    </tr>`
+                      )
+                      .join("")
+                  : `<tr><td colspan="6" class="empty-state">You have not submitted any sensor or actuator borrow applications yet. Browse all 3 labs to apply.</td></tr>`
+              }
+            </tbody>
+          </table>
+        </div>
+      `;
+    } else {
+      subBody = `
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Requisition</th>
+                <th>Applicant (USN)</th>
+                <th>Lab &amp; Hardware</th>
+                <th>Schedule &amp; Purpose</th>
+                <th>Status</th>
+                <th>Custodian / HOD Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${
+                manageReqs.length
+                  ? manageReqs
+                      .map(
+                        (r) => `
+                    <tr>
+                      <td class="mono" style="font-weight:700;">${esc(r.requisition_code)}</td>
+                      <td>
+                        <strong>${esc(r.requester_name)}</strong><br/>
+                        <button type="button" class="btn btn-secondary btn-xs mono" style="margin-top:3px;padding:2px 7px;" data-open-dossier="${esc(r.requester_usn)}">${esc(r.requester_usn)}</button>
+                        ${r.borrower_has_overdue ? `<div style="margin-top:4px;"><span class="badge badge-red">Overdue Loan Active</span></div>` : ""}
+                      </td>
+                      <td>
+                        <span class="badge badge-slate" style="color:${esc(r.accent_color)}">${esc(r.club_short_name)}</span>
+                        <span class="asset-tag-pill" style="margin-left:4px;">${esc(r.asset_tag)}</span><br/>
+                        <strong style="display:block;margin-top:3px;">${esc(r.item_name)}</strong>
+                        <small style="color:var(--ink-subtle);">Req ×${r.quantity_requested} · Avail ${r.available_qty} ${esc(r.unit)}</small>
+                        ${r.requires_faculty_signoff ? `<div style="margin-top:3px;"><span class="badge badge-red">HOD Sign-Off Required</span></div>` : ""}
+                      </td>
+                      <td style="font-size:0.82rem;">
+                        <div class="mono" style="font-size:0.75rem;color:var(--ink-subtle);">${esc(r.needed_from)} &rarr; ${esc(r.expected_return_date)}${r.preferred_serial ? ` · Pref: ${esc(r.preferred_serial)}` : ""}</div>
+                        <div style="margin-top:3px;">${esc(r.project_purpose)}</div>
+                      </td>
+                      <td>
+                        ${UI.statusBadge(r.status)}
+                        ${r.issued_serial ? `<div class="mono" style="font-size:0.72rem;color:var(--emerald);margin-top:3px;">${esc(r.issued_serial)}</div>` : ""}
+                      </td>
+                      <td>
+                        ${
+                          r.status === "pending"
+                            ? `<div class="toolbar-group">
+                                <button type="button" class="btn btn-success btn-xs" data-review-borrow="${r.id}" data-borrow-decision="approve_and_issue">Approve &amp; Issue</button>
+                                <button type="button" class="btn btn-danger btn-xs" data-review-borrow="${r.id}" data-borrow-decision="reject">Decline</button>
+                              </div>`
+                            : `<span style="font-size:0.78rem;color:var(--ink-subtle);">${esc(r.review_note || "Processed")}</span>`
+                        }
+                      </td>
+                    </tr>`
+                      )
+                      .join("")
+                  : `<tr><td colspan="6" class="empty-state">No pending hardware borrow applications across your supervised laboratories.</td></tr>`
+              }
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    return `
+      <section class="hero hero-compact">
+        <img class="hero-bg-img" src="/static/images/gallery-sensors-kit.jpg" alt="" />
+        ${heroOrbitSVG()}
+        <div class="container hero-inner animate-in">
+          <div class="hero-copy">
+            <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>Unified Lab Gear Desk · SAOSC · Srinivas Lakshya · Aero Parallax</div>
+            <h1>Sensors, Actuators &amp; <span class="hero-accent-word">Lab Hardware Requisitions</span></h1>
+            <p>
+              Apply for sensors, servos, flight controllers, DAQ instrumentation, and XR rigs across all three SIT Aeronautical laboratories. Your profile (<strong class="mono">${esc(user.usn || user.alumni_reg_no || user.email)}</strong>) maps automatically with zero re-entry.
+            </p>
+          </div>
+          <div class="hero-meta-panel">
+            <div class="hero-meta-title">LIVE CROSS-LAB AVAILABILITY</div>
+            <div class="hero-meta-row"><span>SAOSC Stock Ready</span><strong>${sum.saosc_available || 0} SKUs</strong></div>
+            <div class="hero-meta-row"><span>Srinivas Lakshya Ready</span><strong>${sum.lakshya_available || 0} SKUs</strong></div>
+            <div class="hero-meta-row"><span>Aero Parallax Ready</span><strong>${sum.parallax_available || 0} SKUs</strong></div>
+          </div>
+        </div>
+      </section>
+
+      <div class="container page-body page-transition">
+        <div class="kpi-grid hero-overlap animate-in">
+          <div class="kpi-card">
+            <div class="kpi-label">Available Across 3 Labs</div>
+            <div class="kpi-value">${sum.available_skus || 0}</div>
+            <div class="kpi-sub">of ${sum.total_skus || 0} cataloged hardware SKUs</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">SAOSC Sensors &amp; Actuators</div>
+            <div class="kpi-value">${sum.saosc_available || 0}</div>
+            <div class="kpi-sub">Pixhawk, LiDAR, Pitot, servos, motors</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Lakshya &amp; Parallax Gear</div>
+            <div class="kpi-value">${(sum.lakshya_available || 0) + (sum.parallax_available || 0)}</div>
+            <div class="kpi-sub">CubeSat bus, DAQ, Meta Quest 3 rigs</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">${managedClubs.length ? "Pending Approvals" : "My Active Applications"}</div>
+            <div class="kpi-value">${managedClubs.length ? sum.manageable_pending || 0 : sum.my_pending || 0}</div>
+            <div class="kpi-sub">${managedClubs.length ? "Awaiting Custodian / HOD release" : `${myReqs.length} total requisition(s)`}</div>
+          </div>
+        </div>
+
+        <div class="subtab-bar">
+          <button type="button" class="subtab-btn ${state.borrowSubtab === "catalog" ? "active" : ""}" data-borrow-subtab="catalog">Browse All 3 Labs (${items.length})</button>
+          <button type="button" class="subtab-btn ${state.borrowSubtab === "mine" ? "active" : ""}" data-borrow-subtab="mine">My Applications (${myReqs.length})</button>
+          ${
+            managedClubs.length
+              ? `<button type="button" class="subtab-btn ${state.borrowSubtab === "queue" ? "active" : ""}" data-borrow-subtab="queue">Custodian Approval Queue (${sum.manageable_pending || 0} pending)</button>`
+              : ""
+          }
+        </div>
+
+        ${subBody}
       </div>
     `;
   }
@@ -3297,6 +3687,11 @@
                         <div class="toolbar-group">
                           <button type="button" class="btn btn-secondary btn-xs" data-open-qr="${esc(i.asset_tag)}">Serials &amp; QR</button>
                           ${
+                            i.available_qty > 0 && (permissions.is_club_member || i.allow_non_member_borrow || canManage)
+                              ? `<button type="button" class="btn btn-secondary btn-xs" data-apply-borrow-club="${i.id}">Apply to Borrow</button>`
+                              : ""
+                          }
+                          ${
                             canManage && i.available_qty > 0
                               ? `<button type="button" class="btn btn-primary btn-xs" data-quick-issue="${i.id}">
                                   ${i.item_type === "consumable" || i.item_type === "controlled" ? "Deduct" : "Issue"}
@@ -3309,6 +3704,66 @@
                       })
                       .join("")
                   : `<tr><td colspan="5" class="empty-state">No matching components or serial numbers found.</td></tr>`
+              }
+            </tbody>
+          </table>
+        </div>
+      `;
+    } else if (state.invSubtab === "requests") {
+      const reqs = inventory.borrow_requests || [];
+      tabBody = `
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Requisition</th>
+                <th>Applicant (USN)</th>
+                <th>Component &amp; Qty</th>
+                <th>Schedule &amp; Purpose</th>
+                <th>Status</th>
+                <th>Action / Notes</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${
+                reqs.length
+                  ? reqs
+                      .map(
+                        (r) => `
+                    <tr>
+                      <td class="mono" style="font-weight:700;">${esc(r.requisition_code)}</td>
+                      <td>
+                        <strong>${esc(r.requester_name)}</strong><br/>
+                        <span class="mono" style="font-size:0.76rem;">${esc(r.requester_usn)}</span>
+                        ${r.borrower_has_overdue ? `<div style="margin-top:3px;"><span class="badge badge-red">Overdue Loan</span></div>` : ""}
+                      </td>
+                      <td>
+                        <span class="asset-tag-pill">${esc(r.asset_tag)}</span><br/>
+                        <small><strong>${esc(r.item_name)}</strong> (×${r.quantity_requested} ${esc(r.unit)})</small>
+                        ${r.preferred_serial ? `<div class="mono" style="font-size:0.72rem;color:var(--ink-subtle);">Pref: ${esc(r.preferred_serial)}</div>` : ""}
+                      </td>
+                      <td style="font-size:0.82rem;">
+                        <div class="mono" style="font-size:0.75rem;color:var(--ink-subtle);">${esc(r.needed_from)} &rarr; ${esc(r.expected_return_date)}</div>
+                        <div style="margin-top:2px;">${esc(r.project_purpose)}</div>
+                      </td>
+                      <td>
+                        ${UI.statusBadge(r.status)}
+                        ${r.issued_serial ? `<div class="mono" style="font-size:0.72rem;color:var(--emerald);margin-top:3px;">S/N: ${esc(r.issued_serial)}</div>` : ""}
+                      </td>
+                      <td>
+                        ${
+                          canManage && r.status === "pending"
+                            ? `<div class="toolbar-group">
+                                <button type="button" class="btn btn-success btn-xs" data-review-borrow="${r.id}" data-borrow-decision="approve_and_issue">Approve &amp; Issue</button>
+                                <button type="button" class="btn btn-danger btn-xs" data-review-borrow="${r.id}" data-borrow-decision="reject">Decline</button>
+                              </div>`
+                            : `<span style="font-size:0.78rem;color:var(--ink-subtle);">${esc(r.review_note || (r.status === "pending" ? "Pending custodian review" : "Processed"))}</span>`
+                        }
+                      </td>
+                    </tr>`
+                      )
+                      .join("")
+                  : `<tr><td colspan="6" class="empty-state">No borrow applications recorded for ${esc(club.short_name)} yet. Use "Apply to Borrow" on any available item in the catalog.</td></tr>`
               }
             </tbody>
           </table>
@@ -3433,6 +3888,7 @@
 
         <div class="subtab-bar">
           <button type="button" class="subtab-btn ${state.invSubtab === "catalog" ? "active" : ""}" data-inv-subtab="catalog">Complete Serialized Registry (${inventory.items.length} SKUs)</button>
+          <button type="button" class="subtab-btn ${state.invSubtab === "requests" ? "active" : ""}" data-inv-subtab="requests">Borrow Applications (${(inventory.borrow_requests || []).filter((r) => r.status === "pending").length} pending)</button>
           <button type="button" class="subtab-btn ${state.invSubtab === "loans" ? "active" : ""}" data-inv-subtab="loans">Active Issued Loans (${inventory.active_loans.length})</button>
           <button type="button" class="subtab-btn ${state.invSubtab === "audit" ? "active" : ""}" data-inv-subtab="audit">Full Digital Logbook Audit (${inventory.transactions.length})</button>
         </div>
@@ -3543,6 +3999,36 @@
             }
           </div>
         </div>
+
+        ${
+          (g.pending_borrow_requests || []).length
+            ? `<div class="card" style="margin-bottom:22px;border-left:4px solid #0284c7;">
+                <h3 style="margin:0 0 10px;">Pending Sensor &amp; Actuator Borrow Applications (${g.pending_borrow_requests.length})</h3>
+                ${g.pending_borrow_requests
+                  .map(
+                    (br) => `
+                  <div class="feed-item" style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;">
+                    <div>
+                      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:4px;">
+                        <span class="asset-tag-pill">${esc(br.requisition_code)}</span>
+                        <span class="badge badge-slate" style="color:${esc(br.accent_color)}">${esc(br.club_short_name)}</span>
+                        ${br.requires_faculty_signoff ? `<span class="badge badge-red">Faculty / HOD Sign-Off Required</span>` : ""}
+                        ${br.borrower_has_overdue ? `<span class="badge badge-red">Applicant Has Overdue Loan</span>` : ""}
+                      </div>
+                      <strong style="display:block;">${esc(br.asset_tag)} — ${esc(br.item_name)} (×${br.quantity_requested} ${esc(br.unit)} · ${br.available_qty} avail)</strong>
+                      <small style="color:var(--ink-muted)">Applicant: <strong>${esc(br.requester_name)}</strong> (<span class="mono">${esc(br.requester_usn)}</span>) · ${esc(br.needed_from)} &rarr; ${esc(br.expected_return_date)}${br.preferred_serial ? ` · Pref S/N: ${esc(br.preferred_serial)}` : ""}</small>
+                      <div style="font-size:0.8rem;color:var(--ink-muted);margin-top:2px;">Purpose: ${esc(br.project_purpose)}</div>
+                    </div>
+                    <div class="toolbar-group">
+                      <button type="button" class="btn btn-success btn-xs" data-review-borrow="${br.id}" data-borrow-decision="approve_and_issue">Approve &amp; Issue</button>
+                      <button type="button" class="btn btn-danger btn-xs" data-review-borrow="${br.id}" data-borrow-decision="reject">Decline</button>
+                    </div>
+                  </div>`
+                  )
+                  .join("")}
+              </div>`
+            : ""
+        }
 
         ${
           (g.pending_component_requests || []).length || (g.pending_component_shipments || []).length
@@ -3818,6 +4304,7 @@
             <div>
               <h4 class="footer-heading">Recruiters &amp; Alumni</h4>
               <div class="footer-links">
+                <button type="button" class="footer-link-btn" data-switch-hub-tab="equipment">Apply for Lab Sensors &amp; Actuators</button>
                 <button type="button" class="footer-link-btn" data-switch-hub-tab="contributors">Verified Student Portfolios</button>
                 <button type="button" class="footer-link-btn" data-switch-hub-tab="idt">Student IDT Showcase (SIDE)</button>
                 <a class="footer-link-btn" href="https://sitmng.ac.in/idt/" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">SITMNG IDT Portal &nearr;</a>
@@ -3852,6 +4339,8 @@
     } else if (state.context === "hub") {
       if (state.tab === "alumni") {
         bodyHtml = renderMainDomainAlumniPortal();
+      } else if (state.tab === "equipment") {
+        bodyHtml = renderEquipmentBorrowView();
       } else if (state.tab === "idt") {
         bodyHtml = renderIdtShowcaseView();
       } else if (state.tab === "contributors") {
@@ -5177,6 +5666,108 @@
           const res = await API.reviewIdtProject(Number(btn.getAttribute("data-decline-idt")), "declined");
           UI.showToast(res.message, "success");
           if (state.tab === "idt") state.idtData = await API.idtProjects();
+          await loadAllAndRender();
+        } catch (err) {
+          UI.showToast(err.message, "error");
+        }
+      });
+    });
+
+    // Unified Cross-Lab Sensor & Actuator Borrow Requisition Bindings (Lab Gear + Club Inventory + Governance)
+    [document.getElementById("btn-borrow-signin"), document.getElementById("btn-borrow-signin-card")]
+      .filter(Boolean)
+      .forEach((btn) => {
+        btn.addEventListener("click", () => {
+          UI.openAuthModal(state.bootstrap.demo_accounts || [], () => loadAllAndRender());
+        });
+      });
+
+    document.querySelectorAll("[data-borrow-subtab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.borrowSubtab = btn.getAttribute("data-borrow-subtab") || "catalog";
+        render();
+      });
+    });
+
+    document.querySelectorAll("[data-borrow-club]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.borrowClubFilter = btn.getAttribute("data-borrow-club") || "all";
+        render();
+      });
+    });
+
+    const borrowCatSelect = document.getElementById("borrow-cat-select");
+    if (borrowCatSelect) {
+      borrowCatSelect.addEventListener("change", (e) => {
+        state.borrowCatFilter = e.target.value;
+        render();
+      });
+    }
+
+    const borrowSearchInput = document.getElementById("borrow-search-input");
+    if (borrowSearchInput) {
+      borrowSearchInput.addEventListener("input", (e) => {
+        state.borrowSearch = e.target.value;
+        const pos = e.target.selectionStart;
+        render();
+        const next = document.getElementById("borrow-search-input");
+        if (next) {
+          next.focus();
+          next.setSelectionRange(pos, pos);
+        }
+      });
+    }
+
+    document.querySelectorAll("[data-apply-borrow-hub]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const itemId = Number(btn.getAttribute("data-apply-borrow-hub"));
+        const item = state.borrowData && (state.borrowData.items || []).find((i) => i.id === itemId);
+        if (item) {
+          UI.openBorrowRequestModal(item, user, async () => {
+            state.borrowSubtab = "mine";
+            await loadAllAndRender();
+          });
+        }
+      });
+    });
+
+    document.querySelectorAll("[data-issue-borrow-hub]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const itemId = Number(btn.getAttribute("data-issue-borrow-hub"));
+        const item = state.borrowData && (state.borrowData.items || []).find((i) => i.id === itemId);
+        if (item) {
+          UI.openIssueModal(item, () => loadAllAndRender());
+        }
+      });
+    });
+
+    document.querySelectorAll("[data-apply-borrow-club]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const itemId = Number(btn.getAttribute("data-apply-borrow-club"));
+        const item = state.clubData && state.clubData.inventory && (state.clubData.inventory.items || []).find((i) => i.id === itemId);
+        if (item) {
+          const enriched = { ...item, club_short_name: state.clubData.club.short_name };
+          UI.openBorrowRequestModal(enriched, user, async () => {
+            state.invSubtab = "requests";
+            await loadAllAndRender();
+          });
+        }
+      });
+    });
+
+    document.querySelectorAll("[data-review-borrow]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const reqId = Number(btn.getAttribute("data-review-borrow"));
+        const decision = btn.getAttribute("data-borrow-decision");
+        let note = "";
+        if (decision === "reject") {
+          const entered = window.prompt("Optional reason for declining this borrow application:", "Hardware reserved for upcoming competition bench testing.");
+          if (entered === null) return;
+          note = entered;
+        }
+        try {
+          const res = await API.reviewBorrowRequest(reqId, { decision, review_note: note });
+          UI.showToast(res.message, "success");
           await loadAllAndRender();
         } catch (err) {
           UI.showToast(err.message, "error");

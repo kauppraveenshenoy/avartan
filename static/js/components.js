@@ -97,6 +97,8 @@
       published: "Published",
       open: "Open",
       approved: "Approved",
+      approved_issued: "Approved & Issued",
+      rejected: "Declined",
       completed: "Completed",
       pending: "Pending Review",
       declined: "Declined",
@@ -107,7 +109,7 @@
       damaged_return: "Damaged Return",
     };
     const label = labelMap[s] || s;
-    if (["Good", "Flight Ready", "approved", "CLEARED", "Confirmed", "Completed", "returned", "matched", "Cleared", "Cleared for Assembly", "received", "inducted", "published"].includes(s)) {
+    if (["Good", "Flight Ready", "approved", "approved_issued", "CLEARED", "Confirmed", "Completed", "returned", "matched", "Cleared", "Cleared for Assembly", "received", "inducted", "published"].includes(s)) {
       return `<span class="badge badge-green">${esc(label)}</span>`;
     }
     if (["Needs Calibration", "pending", "Queued", "Printing", "PENDING RETURN", "In Maintenance", "Design Phase", "Field Drop Testing", "Static Fire Qualified", "pledged", "procured", "in_transit", "arrived_sit", "partially_received", "pending_hod"].includes(s)) {
@@ -336,47 +338,28 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Issue / Consume Hardware Modal
+  // Issue / Consume Hardware Modal (Custodians / HOD — Auto-Maps Borrower USN)
   // ---------------------------------------------------------------------------
   function openIssueModal(item, onSuccess) {
     const isConsumable = item.item_type === "consumable" || item.item_type === "controlled";
-    const availSerials = (item.serial_units || []).filter((s) => s.unit_status === "Available");
+    const availSerials =
+      (item.serial_units || []).length > 0
+        ? item.serial_units.filter((s) => s.unit_status === "Available").map((s) => s.serial_number)
+        : item.available_serials || [];
     openModal({
       title: isConsumable
         ? `Log Stock Usage — ${item.asset_tag}`
         : `Issue Lab Component — ${item.asset_tag}`,
       bodyHtml: `
-        <div class="callout callout-info">
+        <div class="callout callout-info" style="margin-bottom:14px;">
           <strong>${esc(item.name)}</strong> · Available: <strong>${esc(item.available_qty)} / ${esc(item.total_qty)} ${esc(item.unit)}</strong> (${esc(item.bin_location)})
         </div>
+        <div id="issue-borrower-slot" style="margin-bottom:14px;"></div>
         <form id="issue-form" class="form-grid">
-          <div class="form-field">
-            <label>Borrower Student Name *</label>
-            <input class="input" name="borrower_name" required placeholder="e.g., Meghana Bhat" />
-          </div>
-          <div class="form-field">
-            <label>Student USN *</label>
-            <input class="input mono" name="borrower_usn" required placeholder="e.g., 4SN24AE018" />
-          </div>
-          <div class="form-field">
-            <label>Borrower Email</label>
-            <input class="input" type="email" name="borrower_email" placeholder="student@sitmng.ac.in" />
-          </div>
           <div class="form-field">
             <label>Quantity (${esc(item.unit)}) *</label>
             <input class="input" type="number" name="quantity" min="1" max="${esc(item.available_qty)}" value="1" required />
           </div>
-          ${
-            availSerials.length
-              ? `<div class="form-field full">
-                  <label>Specific Unit Serial Number (Auto-picks next available if omitted)</label>
-                  <select class="select mono" name="serial_number">
-                    <option value="">Auto-assign next available serial unit</option>
-                    ${availSerials.map((s) => `<option value="${esc(s.serial_number)}">${esc(s.serial_number)} (Available)</option>`).join("")}
-                  </select>
-                </div>`
-              : ""
-          }
           ${
             !isConsumable
               ? `<div class="form-field">
@@ -385,7 +368,18 @@
                 </div>`
               : ""
           }
-          <div class="form-field ${isConsumable ? "full" : ""}">
+          ${
+            availSerials.length
+              ? `<div class="form-field full">
+                  <label>Specific Unit Serial Number (Auto-picks next available if omitted)</label>
+                  <select class="select mono" name="serial_number">
+                    <option value="">Auto-assign next available serial unit</option>
+                    ${availSerials.map((sn) => `<option value="${esc(sn)}">${esc(sn)} (Available)</option>`).join("")}
+                  </select>
+                </div>`
+              : ""
+          }
+          <div class="form-field full">
             <label>Project / Competition / Lab Purpose *</label>
             <input class="input" name="purpose" required placeholder="e.g., SAE Aero Quadcopter Bench Test" />
           </div>
@@ -400,22 +394,136 @@
         </form>
       `,
       onMount(root) {
+        const resolver = mountIdentityResolver(root.querySelector("#issue-borrower-slot"), null, {
+          mode: "participant",
+          stepLabel: "Map Borrower via SIT Enrollment Number (USN)",
+          placeholder: "e.g., 4SN24AE018 or student email",
+        });
         root.querySelector("#cancel-issue").addEventListener("click", closeModal);
         root.querySelector("#issue-form").addEventListener("submit", async (e) => {
           e.preventDefault();
+          if (!(await resolver.ensureResolved())) return;
           const fd = new FormData(e.target);
+          const manual = resolver.getManualParticipant();
+          const payload = {
+            item_id: item.id,
+            quantity: Number(fd.get("quantity")),
+            serial_number: fd.get("serial_number") || "",
+            due_date: fd.get("due_date") || undefined,
+            purpose: fd.get("purpose"),
+            notes: fd.get("notes"),
+          };
+          if (manual) {
+            payload.borrower_name = manual.student_name;
+            payload.borrower_usn = manual.usn;
+            payload.borrower_email = manual.email;
+          } else {
+            payload.participant_identifier = resolver.getIdentifier();
+          }
           try {
-            const res = await global.AvartanAPI.issueItem({
-              item_id: item.id,
-              borrower_name: fd.get("borrower_name"),
-              borrower_usn: fd.get("borrower_usn"),
-              borrower_email: fd.get("borrower_email"),
-              quantity: Number(fd.get("quantity")),
-              serial_number: fd.get("serial_number") || "",
-              due_date: fd.get("due_date") || undefined,
-              purpose: fd.get("purpose"),
-              notes: fd.get("notes"),
-            });
+            const res = await global.AvartanAPI.issueItem(payload);
+            showToast(res.message, "success");
+            closeModal();
+            if (onSuccess) onSuccess();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      },
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Member Self-Service Borrow Requisition Modal (Sensors & Actuators — All 3 Labs)
+  // ---------------------------------------------------------------------------
+  function openBorrowRequestModal(item, user, onSuccess) {
+    const serialList =
+      item.available_serials ||
+      (item.serial_units || []).filter((s) => s.unit_status === "Available").map((s) => s.serial_number);
+    const clubLabel = item.club_short_name || String(item.club_slug || "").toUpperCase();
+    openModal({
+      title: `Apply to Borrow Sensor / Actuator — ${item.asset_tag}`,
+      wide: true,
+      bodyHtml: `
+        <div class="callout callout-info" style="margin-bottom:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
+            <div>
+              <strong>${esc(item.name)}</strong> (${esc(clubLabel)})<br/>
+              <span style="font-size:0.82rem;">Available Stock: <strong>${esc(item.available_qty)} / ${esc(item.total_qty)} ${esc(item.unit)}</strong> · Location: ${esc(item.bin_location)}</span>
+            </div>
+            <span class="asset-tag-pill">${esc(item.asset_tag)}</span>
+          </div>
+          ${item.specs ? `<div style="margin-top:6px;font-size:0.8rem;color:var(--ink-muted);">${esc(item.specs)}</div>` : ""}
+          ${
+            item.requires_faculty_signoff
+              ? `<div style="margin-top:6px;font-size:0.78rem;color:var(--amber);font-weight:700;">Controlled Propulsion / High-Risk Stock: Requires Dr. Praveen Shenoy (Head of Department) sign-off before release.</div>`
+              : ""
+          }
+        </div>
+        <div id="borrow-req-identity-slot" style="margin-bottom:14px;"></div>
+        <form id="borrow-req-form" class="form-grid">
+          <div class="form-field">
+            <label>Quantity Needed (${esc(item.unit)}) *</label>
+            <input class="input" type="number" name="quantity_requested" min="1" max="${esc(item.available_qty)}" value="1" required />
+          </div>
+          ${
+            serialList.length
+              ? `<div class="form-field">
+                  <label>Preferred Serial Unit (Optional)</label>
+                  <select class="select mono" name="preferred_serial">
+                    <option value="">Any available unit (auto-assigned on issue)</option>
+                    ${serialList.map((sn) => `<option value="${esc(sn)}">${esc(sn)}</option>`).join("")}
+                  </select>
+                </div>`
+              : `<div class="form-field">
+                  <label>Category</label>
+                  <input class="input" value="${esc(item.category)}" disabled />
+                </div>`
+          }
+          <div class="form-field">
+            <label>Needed From Date *</label>
+            <input class="input" type="date" name="needed_from" value="${defaultDueDate(1)}" required />
+          </div>
+          <div class="form-field">
+            <label>Expected Return Date *</label>
+            <input class="input" type="date" name="expected_return_date" value="${defaultDueDate(8)}" required />
+          </div>
+          <div class="form-field full">
+            <label>Project, Competition, or Laboratory Purpose *</label>
+            <textarea class="textarea" name="project_purpose" required placeholder="Describe the UAV, CanSat, sounding rocket, XR bench, or IDT experiment requiring this hardware..."></textarea>
+          </div>
+          <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
+            <button type="button" class="btn btn-secondary" id="cancel-borrow-req">Cancel</button>
+            <button type="submit" class="btn btn-primary">Submit Borrow Application</button>
+          </div>
+        </form>
+      `,
+      onMount(root) {
+        const resolver = mountIdentityResolver(root.querySelector("#borrow-req-identity-slot"), user, {
+          mode: "participant",
+          stepLabel: "Applicant Profile (Mapped via Enrollment No. / USN)",
+        });
+        root.querySelector("#cancel-borrow-req").addEventListener("click", closeModal);
+        root.querySelector("#borrow-req-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          if (!(await resolver.ensureResolved())) return;
+          const fd = new FormData(e.target);
+          const manual = resolver.getManualParticipant();
+          const payload = {
+            item_id: item.id,
+            quantity_requested: Number(fd.get("quantity_requested") || 1),
+            preferred_serial: fd.get("preferred_serial") || "",
+            needed_from: fd.get("needed_from"),
+            expected_return_date: fd.get("expected_return_date"),
+            project_purpose: fd.get("project_purpose"),
+          };
+          if (manual) {
+            Object.assign(payload, manual);
+          } else {
+            payload.participant_identifier = resolver.getIdentifier();
+          }
+          try {
+            const res = await global.AvartanAPI.createBorrowRequest(payload);
             showToast(res.message, "success");
             closeModal();
             if (onSuccess) onSuccess();
@@ -3677,6 +3785,7 @@
     openPrintableQRSheet,
     openAssetQRModal,
     openIssueModal,
+    openBorrowRequestModal,
     openReturnModal,
     openAddItemModal,
     openAlumniProposalModal,

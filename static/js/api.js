@@ -69,6 +69,16 @@
     createItem: (payload) => request("POST", "/api/inventory/items", payload),
     issueItem: (payload) => request("POST", "/api/inventory/issue", payload),
     returnItem: (payload) => request("POST", "/api/inventory/return", payload),
+    borrowCatalog: (params = {}) => {
+      const p = new URLSearchParams();
+      if (params.club && params.club !== "all") p.set("club", params.club);
+      if (params.category && params.category !== "all") p.set("category", params.category);
+      if (params.q) p.set("q", params.q);
+      const qs = p.toString();
+      return request("GET", qs ? `/api/inventory/borrow-catalog?${qs}` : "/api/inventory/borrow-catalog");
+    },
+    createBorrowRequest: (payload) => request("POST", "/api/inventory/borrow-requests", payload),
+    reviewBorrowRequest: (id, payload) => request("POST", `/api/inventory/borrow-requests/${id}/review`, payload),
 
     submitAlumniProposal: (payload) => request("POST", "/api/alumni/contributions", payload),
     reviewAlumniProposal: (id, payload) => request("POST", `/api/alumni/contributions/${id}/review`, payload),

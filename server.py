@@ -251,6 +251,13 @@ class AvartanHandler(BaseHTTPRequestHandler):
             self._send_json(200, api.get_inventory_by_tag(conn, m_tag.group(1), user=user))
             return
 
+        if path == "/api/inventory/borrow-catalog":
+            slug = (query.get("club") or [None])[0]
+            q = (query.get("q") or [None])[0]
+            cat = (query.get("category") or [None])[0]
+            self._send_json(200, api.get_borrow_catalog(conn, user, club_slug=slug, query=q, category=cat))
+            return
+
         if path == "/api/contributors":
             slug = (query.get("club") or [None])[0]
             q = (query.get("q") or [None])[0]
@@ -340,6 +347,15 @@ class AvartanHandler(BaseHTTPRequestHandler):
 
         if path == "/api/inventory/return":
             self._send_json(200, api.return_inventory_item(conn, user, payload))
+            return
+
+        if path == "/api/inventory/borrow-requests":
+            self._send_json(201, api.create_borrow_request(conn, user, payload))
+            return
+
+        m_br_rev = re.fullmatch(r"/api/inventory/borrow-requests/(\d+)/review", path)
+        if m_br_rev:
+            self._send_json(200, api.review_borrow_request(conn, user, int(m_br_rev.group(1)), payload))
             return
 
         if path == "/api/alumni/contributions":

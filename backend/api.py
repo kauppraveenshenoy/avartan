@@ -817,6 +817,8 @@ def get_inventory(
     overdue_loans = [t for t in active_loans if t["is_overdue"]]
     categories = sorted({i["category"] for i in items})
 
+    borrow_requests = _list_borrow_requests_for_club(conn, slug, user) if (slug and slug in VALID_CLUBS) else []
+
     return {
         "locked": False,
         "summary": summary,
@@ -825,6 +827,7 @@ def get_inventory(
         "active_loans": active_loans,
         "overdue_count": len(overdue_loans),
         "categories": categories,
+        "borrow_requests": borrow_requests,
     }
 
 
@@ -958,9 +961,15 @@ def create_inventory_item(conn: sqlite3.Connection, user: dict[str, Any] | None,
 
 
 def issue_inventory_item(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
-    _require_fields(payload, ["borrower_name", "borrower_usn", "purpose"])
+    _require_fields(payload, ["purpose"])
     if not payload.get("item_id") and not payload.get("asset_tag"):
         raise APIError(400, "Provide item_id or asset_tag.")
+
+    if payload.get("participant_identifier") and not payload.get("borrower_usn"):
+        b_name, b_usn, b_email = _resolve_participant_identity(conn, None, {"participant_identifier": payload["participant_identifier"]})
+        payload = {**payload, "borrower_name": b_name, "borrower_usn": b_usn, "borrower_email": b_email}
+    else:
+        _require_fields(payload, ["borrower_name", "borrower_usn"])
 
     if payload.get("item_id"):
         item = conn.execute("SELECT * FROM inventory_items WHERE id = ?", (int(payload["item_id"]),)).fetchone()
@@ -1841,6 +1850,23 @@ def get_governance_dashboard(conn: sqlite3.Connection, user: dict[str, Any] | No
             ).fetchall()
         ]
 
+    pending_borrow_requests = [
+        _enrich_borrow_request(conn, dict(r))
+        for r in conn.execute(
+            f"""
+            SELECT br.*, i.asset_tag, i.name AS item_name, i.category, i.unit, i.available_qty,
+                   i.bin_location, i.requires_faculty_signoff, i.allow_non_member_borrow,
+                   c.short_name AS club_short_name, c.accent_color
+            FROM equipment_borrow_requests br
+            JOIN inventory_items i ON i.id = br.item_id
+            JOIN clubs c ON c.slug = br.club_slug
+            WHERE br.club_slug IN ({placeholders}) AND br.status = 'pending'
+            ORDER BY br.created_at DESC
+            """,
+            visible_clubs,
+        ).fetchall()
+    ]
+
     return {
         "visible_clubs": visible_clubs,
         "applications": applications,
@@ -1851,6 +1877,7 @@ def get_governance_dashboard(conn: sqlite3.Connection, user: dict[str, Any] | No
         "pending_component_requests": pending_component_requests,
         "pending_component_shipments": pending_component_shipments,
         "pending_idt_projects": pending_idt_projects,
+        "pending_borrow_requests": pending_borrow_requests,
         "roster": roster,
         "graduating_batches": graduating_batches,
         "is_hod": auth.is_hod(user),
@@ -4043,4 +4070,368 @@ def submit_idt_alumni_feedback(conn: sqlite3.Connection, user: dict[str, Any] | 
         "alumni_name": alumni_name,
         "alumni_reg_no": alumni_reg_no,
         "message": f"Mentorship feedback by {alumni_name} recorded on {proj['discovery_code']}.",
+    }
+
+
+# ---------------------------------------------------------------------------
+# Unified Member Sensor & Actuator Borrow Requisition Workflow (All 3 Labs)
+# ---------------------------------------------------------------------------
+
+def _enrich_borrow_request(conn: sqlite3.Connection, br: dict[str, Any]) -> dict[str, Any]:
+    usn = (br.get("requester_usn") or "").upper()
+    overdue = False
+    if usn:
+        open_loans = conn.execute(
+            "SELECT due_date, status FROM inventory_transactions WHERE UPPER(borrower_usn) = ? AND status = 'issued'",
+            (usn,),
+        ).fetchall()
+        overdue = any(_is_overdue(r["due_date"], r["status"])[0] for r in open_loans)
+    br["borrower_has_overdue"] = overdue
+    if br.get("issued_transaction_id"):
+        tx = conn.execute(
+            "SELECT serial_number, due_date, status FROM inventory_transactions WHERE id = ?",
+            (br["issued_transaction_id"],),
+        ).fetchone()
+        if tx:
+            br["issued_serial"] = tx["serial_number"] or ""
+            br["issued_due_date"] = tx["due_date"] or ""
+    return br
+
+
+def _list_borrow_requests_for_club(conn: sqlite3.Connection, slug: str, user: dict[str, Any] | None) -> list[dict[str, Any]]:
+    can_manage = auth.can_manage_inventory(user, slug)
+    user_usn = (user.get("usn") or "").upper() if user else ""
+    rows = conn.execute(
+        """
+        SELECT br.*, i.asset_tag, i.name AS item_name, i.category, i.unit, i.available_qty,
+               i.bin_location, i.requires_faculty_signoff, i.allow_non_member_borrow,
+               c.short_name AS club_short_name, c.accent_color
+        FROM equipment_borrow_requests br
+        JOIN inventory_items i ON i.id = br.item_id
+        JOIN clubs c ON c.slug = br.club_slug
+        WHERE br.club_slug = ?
+        ORDER BY CASE br.status WHEN 'pending' THEN 1 WHEN 'approved_issued' THEN 2 ELSE 3 END, br.created_at DESC
+        LIMIT 60
+        """,
+        (slug,),
+    ).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        is_mine = bool(user and (d.get("requester_user_id") == user["id"] or (user_usn and user_usn == (d.get("requester_usn") or "").upper())))
+        if not (can_manage or is_mine):
+            continue
+        d["can_review"] = bool(can_manage and d["status"] == "pending")
+        out.append(_enrich_borrow_request(conn, d))
+    return out
+
+
+def get_borrow_catalog(
+    conn: sqlite3.Connection,
+    user: dict[str, Any] | None,
+    club_slug: str | None = None,
+    query: str | None = None,
+    category: str | None = None,
+) -> dict[str, Any]:
+    """Unified cross-laboratory catalog where authenticated members/students apply to borrow sensors & actuators."""
+    if not user:
+        raise APIError(401, "Please sign in with your SIT Enrollment Number (USN) or Account to browse and apply for laboratory sensors and actuators.")
+
+    clauses: list[str] = []
+    params: list[Any] = []
+    if club_slug and club_slug in VALID_CLUBS:
+        clauses.append("i.club_slug = ?")
+        params.append(club_slug)
+    if category and category != "all":
+        clauses.append("i.category = ?")
+        params.append(category)
+    if query and query.strip():
+        q = f"%{query.strip()}%"
+        clauses.append("(i.asset_tag LIKE ? OR i.name LIKE ? OR i.specs LIKE ? OR i.category LIKE ? OR i.manufacturer LIKE ? OR c.short_name LIKE ?)")
+        params.extend([q, q, q, q, q, q])
+
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    rows = conn.execute(
+        f"""
+        SELECT i.*, c.short_name AS club_short_name, c.name AS club_name, c.accent_color, c.location AS club_location
+        FROM inventory_items i
+        JOIN clubs c ON c.slug = i.club_slug
+        {where}
+        ORDER BY CASE i.club_slug WHEN 'saosc' THEN 1 WHEN 'lakshya' THEN 2 ELSE 3 END,
+                 CASE WHEN i.available_qty > 0 THEN 0 ELSE 1 END,
+                 i.category, i.asset_tag
+        """,
+        params,
+    ).fetchall()
+
+    items_out = []
+    if rows:
+        ids = [r["id"] for r in rows]
+        ph = ",".join("?" for _ in ids)
+        ser_rows = conn.execute(
+            f"SELECT item_id, serial_number FROM inventory_serial_units WHERE item_id IN ({ph}) AND unit_status = 'Available' ORDER BY serial_number ASC",
+            ids,
+        ).fetchall()
+        ser_map: dict[int, list[str]] = {}
+        for sr in ser_rows:
+            ser_map.setdefault(sr["item_id"], []).append(sr["serial_number"])
+
+        for r in rows:
+            it = dict(r)
+            _mask_inventory_donor(it, user)
+            slug = it["club_slug"]
+            is_member = auth.is_club_member(user, slug)
+            is_fac = auth.is_faculty_or_hod(user)
+            eligible = bool(is_fac or is_member or it["allow_non_member_borrow"])
+            it["available_serials"] = ser_map.get(it["id"], [])
+            it["can_apply"] = bool(it["available_qty"] > 0 and eligible)
+            it["can_manage"] = auth.can_manage_inventory(user, slug)
+            if it["requires_faculty_signoff"]:
+                it["access_note"] = "Faculty / HOD Safety Sign-Off Required"
+            elif it["allow_non_member_borrow"]:
+                it["access_note"] = "Open to SIT Aeronautical Students (USN)"
+            else:
+                it["access_note"] = f"Selected {it['club_short_name']} Members Only"
+            items_out.append(it)
+
+    # Signed-in user's own requisitions across all 3 labs
+    user_usn = (user.get("usn") or "").upper()
+    my_rows = conn.execute(
+        """
+        SELECT br.*, i.asset_tag, i.name AS item_name, i.category, i.unit, i.available_qty,
+               i.bin_location, i.requires_faculty_signoff,
+               c.short_name AS club_short_name, c.accent_color
+        FROM equipment_borrow_requests br
+        JOIN inventory_items i ON i.id = br.item_id
+        JOIN clubs c ON c.slug = br.club_slug
+        WHERE br.requester_user_id = ? OR (? != '' AND UPPER(br.requester_usn) = ?)
+        ORDER BY br.created_at DESC
+        """,
+        (user["id"], user_usn, user_usn),
+    ).fetchall()
+    my_requests = [_enrich_borrow_request(conn, dict(r)) for r in my_rows]
+
+    # Pending & recent requisitions across clubs the user manages (Custodian / Lead / HOD)
+    managed_clubs = [s for s in VALID_CLUBS if auth.can_manage_inventory(user, s)]
+    manageable_requests = []
+    if managed_clubs:
+        mph = ",".join("?" for _ in managed_clubs)
+        m_rows = conn.execute(
+            f"""
+            SELECT br.*, i.asset_tag, i.name AS item_name, i.category, i.unit, i.available_qty,
+                   i.bin_location, i.requires_faculty_signoff,
+                   c.short_name AS club_short_name, c.accent_color
+            FROM equipment_borrow_requests br
+            JOIN inventory_items i ON i.id = br.item_id
+            JOIN clubs c ON c.slug = br.club_slug
+            WHERE br.club_slug IN ({mph})
+            ORDER BY CASE br.status WHEN 'pending' THEN 1 WHEN 'approved_issued' THEN 2 ELSE 3 END, br.created_at DESC
+            LIMIT 60
+            """,
+            managed_clubs,
+        ).fetchall()
+        for r in m_rows:
+            d = _enrich_borrow_request(conn, dict(r))
+            d["can_review"] = d["status"] == "pending"
+            manageable_requests.append(d)
+
+    all_cats = [
+        r["category"]
+        for r in conn.execute("SELECT DISTINCT category FROM inventory_items ORDER BY category ASC").fetchall()
+    ]
+    club_avail = {
+        r["club_slug"]: r["cnt"]
+        for r in conn.execute(
+            "SELECT club_slug, COUNT(*) AS cnt FROM inventory_items WHERE available_qty > 0 GROUP BY club_slug"
+        ).fetchall()
+    }
+
+    return {
+        "summary": {
+            "total_skus": len(items_out),
+            "available_skus": sum(1 for i in items_out if i["available_qty"] > 0),
+            "saosc_available": club_avail.get("saosc", 0),
+            "lakshya_available": club_avail.get("lakshya", 0),
+            "parallax_available": club_avail.get("parallax", 0),
+            "my_pending": sum(1 for r in my_requests if r["status"] == "pending"),
+            "manageable_pending": sum(1 for r in manageable_requests if r["status"] == "pending"),
+        },
+        "categories": all_cats,
+        "managed_clubs": managed_clubs,
+        "items": items_out,
+        "my_requests": my_requests,
+        "manageable_requests": manageable_requests,
+    }
+
+
+def create_borrow_request(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    if not payload.get("item_id") and not payload.get("asset_tag"):
+        raise APIError(400, "Select a sensor, actuator, or laboratory asset to apply for.")
+    _require_fields(payload, ["needed_from", "expected_return_date", "project_purpose"])
+
+    if payload.get("item_id"):
+        item = conn.execute(
+            "SELECT i.*, c.short_name AS club_short_name FROM inventory_items i JOIN clubs c ON c.slug = i.club_slug WHERE i.id = ?",
+            (int(payload["item_id"]),),
+        ).fetchone()
+    else:
+        item = conn.execute(
+            "SELECT i.*, c.short_name AS club_short_name FROM inventory_items i JOIN clubs c ON c.slug = i.club_slug WHERE UPPER(i.asset_tag) = ?",
+            (str(payload["asset_tag"]).strip().upper(),),
+        ).fetchone()
+    if not item:
+        raise APIError(404, "Selected laboratory hardware item not found.")
+
+    slug = item["club_slug"]
+    req_name, req_usn, req_email = _resolve_participant_identity(conn, user, payload)
+
+    # Check club eligibility for restricted hardware
+    req_user_row = conn.execute(
+        "SELECT id, global_role FROM users WHERE is_active = 1 AND (UPPER(COALESCE(usn, '')) = ? OR LOWER(email) = ?) LIMIT 1",
+        (req_usn.upper(), req_email.lower()),
+    ).fetchone()
+    req_uid = req_user_row["id"] if req_user_row else (user["id"] if user else None)
+    is_fac = bool((req_user_row and req_user_row["global_role"] in ("hod", "faculty")) or auth.is_faculty_or_hod(user))
+    is_club_mem = bool(
+        req_uid
+        and conn.execute(
+            "SELECT 1 FROM club_memberships WHERE user_id = ? AND club_slug = ? AND status = 'active'",
+            (req_uid, slug),
+        ).fetchone()
+    )
+    if not item["allow_non_member_borrow"] and not is_club_mem and not is_fac:
+        raise APIError(
+            403,
+            f"Asset {item['asset_tag']} ({item['name']}) is reserved for selected {item['club_short_name']} members. Apply for {item['club_short_name']} membership first or contact the Head of Department.",
+        )
+
+    try:
+        qty = int(payload.get("quantity_requested") or 1)
+    except (TypeError, ValueError):
+        raise APIError(400, "Requested quantity must be a whole number.")
+    if qty < 1 or qty > int(item["available_qty"]):
+        raise APIError(400, f"Requested quantity must be between 1 and {item['available_qty']} available {item['unit']}.")
+
+    dup = conn.execute(
+        "SELECT requisition_code FROM equipment_borrow_requests WHERE item_id = ? AND UPPER(requester_usn) = ? AND status = 'pending'",
+        (item["id"], req_usn.upper()),
+    ).fetchone()
+    if dup:
+        raise APIError(409, f"You already have a pending requisition ({dup['requisition_code']}) for {item['asset_tag']}.")
+
+    prefix = {"saosc": "SAOSC", "lakshya": "LAK", "parallax": "PAR"}.get(slug, slug.upper())
+    seq = conn.execute("SELECT COUNT(*) AS cnt FROM equipment_borrow_requests WHERE club_slug = ?", (slug,)).fetchone()["cnt"] + 1
+    while True:
+        code = f"REQ-{prefix}-{seq:03d}"
+        if not conn.execute("SELECT 1 FROM equipment_borrow_requests WHERE requisition_code = ?", (code,)).fetchone():
+            break
+        seq += 1
+
+    ts_now = now_ts()
+    cur = conn.execute(
+        """
+        INSERT INTO equipment_borrow_requests (
+            requisition_code, item_id, club_slug, requester_user_id, requester_name, requester_usn,
+            requester_email, quantity_requested, preferred_serial, needed_from, expected_return_date,
+            project_purpose, status, created_at, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+        """,
+        (
+            code,
+            item["id"],
+            slug,
+            req_uid,
+            req_name,
+            req_usn.upper(),
+            req_email.lower(),
+            qty,
+            str(payload.get("preferred_serial", "")).strip().upper(),
+            str(payload["needed_from"]).strip(),
+            str(payload["expected_return_date"]).strip(),
+            str(payload["project_purpose"]).strip(),
+            ts_now,
+            ts_now,
+        ),
+    )
+    conn.commit()
+    return {
+        "id": cur.lastrowid,
+        "requisition_code": code,
+        "requester_name": req_name,
+        "requester_usn": req_usn.upper(),
+        "message": f"Borrow application {code} submitted to {item['club_short_name']} Lab Custodians & HOD for {item['name']}.",
+    }
+
+
+def review_borrow_request(
+    conn: sqlite3.Connection,
+    user: dict[str, Any] | None,
+    request_id: int,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    br = conn.execute(
+        """
+        SELECT br.*, i.asset_tag, i.name AS item_name, i.requires_faculty_signoff,
+               c.short_name AS club_short_name
+        FROM equipment_borrow_requests br
+        JOIN inventory_items i ON i.id = br.item_id
+        JOIN clubs c ON c.slug = br.club_slug
+        WHERE br.id = ?
+        """,
+        (request_id,),
+    ).fetchone()
+    if not br:
+        raise APIError(404, "Equipment borrow requisition not found.")
+    if br["status"] != "pending":
+        raise APIError(400, f"Requisition {br['requisition_code']} has already been processed ({br['status']}).")
+
+    slug = br["club_slug"]
+    if not auth.can_manage_inventory(user, slug):
+        raise APIError(403, f"Only {br['club_short_name']} Lab Custodians, Club Leads, Faculty, or the Head of Department may process borrow applications.")
+
+    decision = str(payload.get("decision", "")).strip().lower()
+    note = str(payload.get("review_note", "")).strip()
+
+    if decision == "reject":
+        conn.execute(
+            "UPDATE equipment_borrow_requests SET status = 'rejected', reviewed_by = ?, review_note = ?, updated_at = ? WHERE id = ?",
+            (user["id"], note or "Declined by laboratory custodian.", now_ts(), request_id),
+        )
+        conn.commit()
+        return {"message": f"Borrow application {br['requisition_code']} declined."}
+
+    if decision != "approve_and_issue":
+        raise APIError(400, "Decision must be approve_and_issue or reject.")
+
+    # Atomically issue the hardware through the official serialized logbook (enforcing stock & faculty sign-off!)
+    issue_res = issue_inventory_item(
+        conn,
+        user,
+        {
+            "item_id": br["item_id"],
+            "quantity": br["quantity_requested"],
+            "serial_number": str(payload.get("serial_number") or br["preferred_serial"] or "").strip(),
+            "borrower_name": br["requester_name"],
+            "borrower_usn": br["requester_usn"],
+            "borrower_email": br["requester_email"],
+            "purpose": f"[{br['requisition_code']}] {br['project_purpose']}",
+            "due_date": str(payload.get("due_date") or br["expected_return_date"]).strip(),
+            "condition_out": "Good",
+        },
+    )
+    tx_id = issue_res["transaction"]["id"]
+    conn.execute(
+        """
+        UPDATE equipment_borrow_requests
+        SET status = 'approved_issued', reviewed_by = ?, review_note = ?, issued_transaction_id = ?, updated_at = ?
+        WHERE id = ?
+        """,
+        (user["id"], note or f"Approved and issued via {br['club_short_name']} digital logbook.", tx_id, now_ts(), request_id),
+    )
+    conn.commit()
+    return {
+        "transaction": issue_res["transaction"],
+        "requisition_code": br["requisition_code"],
+        "message": f"Application {br['requisition_code']} approved — {issue_res['message']}",
     }

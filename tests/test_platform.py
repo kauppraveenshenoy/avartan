@@ -1072,6 +1072,167 @@ class AvartanPlatformTest(unittest.TestCase):
         self.assertEqual(st_rd, 201, f"Zero-retype R&D proposal failed: {rd_res}")
         self.assertEqual(rd_res["alumni_name"], "Deepak M. K.")
 
+    def test_16_unified_member_sensor_borrow_requisition_workflow(self) -> None:
+        # 1. Unauthenticated borrow catalog access is strictly rejected (401)
+        st_unauth, _, _ = self._req("GET", "/api/inventory/borrow-catalog")
+        self.assertEqual(st_unauth, 401)
+
+        # 2. Signed-in student browses hardware across all 3 clubs (SAOSC, Lakshya, Parallax)
+        student_cookie = self._login("meghana.student@sitmng.ac.in")
+        st_cat, cat, _ = self._req("GET", "/api/inventory/borrow-catalog", cookie=student_cookie)
+        self.assertEqual(st_cat, 200, f"Borrow catalog failed: {cat}")
+        club_slugs = {i["club_slug"] for i in cat["items"]}
+        self.assertEqual(club_slugs, {"saosc", "lakshya", "parallax"})
+
+        # 3. Non-member student is blocked (403) from applying for member-restricted hardware
+        restricted = next(i for i in cat["items"] if not i["allow_non_member_borrow"] and i["available_qty"] > 0)
+        self.assertFalse(restricted["can_apply"])
+        st_forbid, _, _ = self._req(
+            "POST",
+            "/api/inventory/borrow-requests",
+            {
+                "item_id": restricted["id"],
+                "participant_identifier": "4SN24AE018",
+                "quantity_requested": 1,
+                "needed_from": "2027-02-10",
+                "expected_return_date": "2027-02-17",
+                "project_purpose": "Unauthorized non-member request check.",
+            },
+            cookie=student_cookie,
+        )
+        self.assertEqual(st_forbid, 403)
+
+        # 4. Non-member student applies for an open SAOSC sensor using ONLY Enrollment No. (USN)
+        open_saosc = next(
+            i for i in cat["items"]
+            if i["club_slug"] == "saosc" and i["allow_non_member_borrow"] and i["available_qty"] > 0 and i["item_type"] == "returnable"
+        )
+        avail_before = open_saosc["available_qty"]
+        st_req, req_res, _ = self._req(
+            "POST",
+            "/api/inventory/borrow-requests",
+            {
+                "item_id": open_saosc["id"],
+                "participant_identifier": "4SN24AE018",
+                "quantity_requested": 1,
+                "needed_from": "2027-02-10",
+                "expected_return_date": "2027-02-17",
+                "project_purpose": "Sem 4 Aerodynamics mini-project airspeed validation.",
+            },
+            cookie=student_cookie,
+        )
+        self.assertEqual(st_req, 201, f"Borrow application failed: {req_res}")
+        self.assertEqual(req_res["requester_name"], "Meghana Bhat")
+        self.assertTrue(req_res["requisition_code"].startswith("REQ-SAOSC-"))
+        req_id = req_res["id"]
+
+        # 5. Duplicate pending requisition for same item returns 409
+        st_dup, _, _ = self._req(
+            "POST",
+            "/api/inventory/borrow-requests",
+            {
+                "item_id": open_saosc["id"],
+                "participant_identifier": "4SN24AE018",
+                "quantity_requested": 1,
+                "needed_from": "2027-02-10",
+                "expected_return_date": "2027-02-17",
+                "project_purpose": "Duplicate attempt.",
+            },
+            cookie=student_cookie,
+        )
+        self.assertEqual(st_dup, 409)
+
+        # 6. Regular student cannot approve (403); SAOSC Club Lead approves & issues atomically (200)
+        st_bad_rev, _, _ = self._req(
+            "POST",
+            f"/api/inventory/borrow-requests/{req_id}/review",
+            {"decision": "approve_and_issue"},
+            cookie=student_cookie,
+        )
+        self.assertEqual(st_bad_rev, 403)
+
+        saosc_lead_cookie = self._login("karthik.saosc@sitmng.ac.in")
+        st_ok_rev, rev_res, _ = self._req(
+            "POST",
+            f"/api/inventory/borrow-requests/{req_id}/review",
+            {"decision": "approve_and_issue", "review_note": "Verified bench requirement."},
+            cookie=saosc_lead_cookie,
+        )
+        self.assertEqual(st_ok_rev, 200, f"SAOSC Lead approve_and_issue failed: {rev_res}")
+        self.assertEqual(rev_res["transaction"]["borrower_usn"], "4SN24AE018")
+        self.assertTrue(bool(rev_res["transaction"]["serial_number"]))
+
+        # Verify stock decremented and student's My Applications reflects approved_issued + serial
+        _, cat_after, _ = self._req("GET", "/api/inventory/borrow-catalog", cookie=student_cookie)
+        updated_item = next(i for i in cat_after["items"] if i["id"] == open_saosc["id"])
+        self.assertEqual(updated_item["available_qty"], avail_before - 1)
+        my_req = next(r for r in cat_after["my_requests"] if r["id"] == req_id)
+        self.assertEqual(my_req["status"], "approved_issued")
+        self.assertEqual(my_req["issued_serial"], rev_res["transaction"]["serial_number"])
+
+        # 7. Controlled Lakshya stock requires Faculty/HOD sign-off even during requisition approval
+        lak_lead_cookie = self._login("ananya.lakshya@sitmng.ac.in")
+        _, lak_cat, _ = self._req("GET", "/api/inventory/borrow-catalog", cookie=lak_lead_cookie)
+        controlled_lak = next(
+            i for i in lak_cat["items"]
+            if i["club_slug"] == "lakshya" and i["requires_faculty_signoff"] and i["available_qty"] > 0
+        )
+        st_ctrl_req, ctrl_res, _ = self._req(
+            "POST",
+            "/api/inventory/borrow-requests",
+            {
+                "item_id": controlled_lak["id"],
+                "quantity_requested": 1,
+                "needed_from": "2027-02-12",
+                "expected_return_date": "2027-02-12",
+                "project_purpose": "Supervised Lab 202 static-fire propellant test.",
+            },
+            cookie=lak_lead_cookie,
+        )
+        self.assertEqual(st_ctrl_req, 201, f"Lakshya controlled requisition failed: {ctrl_res}")
+        ctrl_req_id = ctrl_res["id"]
+
+        # Student club lead cannot self-approve controlled stock (403)
+        st_ctrl_block, _, _ = self._req(
+            "POST",
+            f"/api/inventory/borrow-requests/{ctrl_req_id}/review",
+            {"decision": "approve_and_issue"},
+            cookie=lak_lead_cookie,
+        )
+        self.assertEqual(st_ctrl_block, 403)
+
+        # HOD (Dr. Praveen Shenoy) sees pending requisitions in Governance and approves controlled stock (200)
+        hod_cookie = self._login("hod.aero@sitmng.ac.in")
+        _, gov, _ = self._req("GET", "/api/governance/dashboard", cookie=hod_cookie)
+        self.assertTrue(
+            any(r["id"] == ctrl_req_id for r in gov.get("pending_borrow_requests", [])),
+            "Controlled Lakshya requisition missing from HOD governance dashboard",
+        )
+        st_ctrl_hod, hod_rev, _ = self._req(
+            "POST",
+            f"/api/inventory/borrow-requests/{ctrl_req_id}/review",
+            {"decision": "approve_and_issue", "review_note": "Cleared under HOD safety protocol."},
+            cookie=hod_cookie,
+        )
+        self.assertEqual(st_ctrl_hod, 200, f"HOD controlled requisition approval failed: {hod_rev}")
+
+        # 8. Custodian direct manual issue works with ONLY participant_identifier (USN auto-map)
+        st_dir, dir_res, _ = self._req(
+            "POST",
+            "/api/inventory/issue",
+            {
+                "item_id": open_saosc["id"],
+                "participant_identifier": "4SN24AE032",
+                "quantity": 1,
+                "due_date": "2027-02-20",
+                "purpose": "Direct custodian bench issue via USN auto-map.",
+            },
+            cookie=saosc_lead_cookie,
+        )
+        self.assertEqual(st_dir, 201, f"USN-mapped direct issue failed: {dir_res}")
+        self.assertEqual(dir_res["transaction"]["borrower_name"], "Shreya Poojary")
+        self.assertEqual(dir_res["transaction"]["borrower_usn"], "4SN24AE032")
+
 
 if __name__ == "__main__":
     unittest.main()
