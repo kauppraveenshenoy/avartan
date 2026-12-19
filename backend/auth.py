@@ -51,6 +51,7 @@ def serialize_user(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]
         "id": row["id"],
         "email": row["email"],
         "usn": row["usn"],
+        "alumni_reg_no": row["alumni_reg_no"] if "alumni_reg_no" in row.keys() else "",
         "full_name": row["full_name"],
         "global_role": row["global_role"],
         "batch_year": row["batch_year"],

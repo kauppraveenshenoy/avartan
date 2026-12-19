@@ -34,6 +34,7 @@
     inventoryByTag: (tag) => request("GET", `/api/inventory/by-tag/${encodeURIComponent(tag)}`),
     alumniOverview: (club) => request("GET", club ? `/api/alumni/overview?club=${encodeURIComponent(club)}` : "/api/alumni/overview"),
     alumniPortal: () => request("GET", "/api/alumni/portal"),
+    lookupAlumni: (q) => request("GET", `/api/alumni/lookup?q=${encodeURIComponent(q)}`),
     createAlumniJob: (payload) => request("POST", "/api/alumni/jobs", payload),
     applyAlumniJob: (id, payload) => request("POST", `/api/alumni/jobs/${id}/interest`, payload),
     updateJobStatus: (id, status) => request("POST", `/api/alumni/jobs/${id}/status`, { status }),

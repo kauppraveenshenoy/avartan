@@ -250,6 +250,26 @@
               ${item.model_number ? ` · Model: <span class="mono">${esc(item.model_number)}</span>` : ""}
             </div>
             <p style="margin:0 0 10px;color:var(--ink-muted);font-size:0.88rem;">${esc(item.specs || "Standard aeronautical lab hardware.")}</p>
+            ${
+              item.donor_name
+                ? `<div class="donor-inventory-banner" style="margin-bottom:12px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+                      <span class="mono" style="font-size:0.68rem;color:#7dd3fc;letter-spacing:0.08em;text-transform:uppercase;font-weight:700;">Alumni Contributed Laboratory Asset</span>
+                      ${item.hod_receipt_code ? `<span class="mono" style="font-size:0.7rem;color:#fde68a;">${esc(item.hod_receipt_code)}</span>` : ""}
+                    </div>
+                    <div style="font-size:0.88rem;color:#ffffff;font-weight:700;">
+                      Contributed by ${esc(item.donor_name)}${item.donor_batch ? ` (Batch of ${esc(item.donor_batch)})` : ""}
+                    </div>
+                    <div style="font-size:0.78rem;color:rgba(226,232,240,0.86);margin-top:2px;">
+                      ${esc(item.donor_org || "SIT Aeronautical Engineering Alumnus")}${item.donor_reg_no ? ` · <span class="mono">${esc(item.donor_reg_no)}</span>` : ""}
+                    </div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:7px;">
+                      <span style="font-size:0.72rem;color:#6ee7b7;">Authenticated by Dr. Praveen Shenoy (Head of Department)</span>
+                      ${item.donor_linkedin ? `<a class="social-btn linkedin" style="padding:3px 9px;font-size:0.72rem;" href="${esc(item.donor_linkedin)}" target="_blank" rel="noopener noreferrer">LinkedIn</a>` : ""}
+                    </div>
+                  </div>`
+                : ""
+            }
             <div class="chip-row" style="margin-bottom:12px;">
               <span class="chip">${esc(item.category)}</span>
               <span class="chip">Total: ${esc(item.total_qty)} · Available: ${esc(item.available_qty)} ${esc(item.unit)}</span>
@@ -844,16 +864,17 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Sleek Sign-In, Alumni Sign-Up & Collapsible Trial Access Modal
+  // Sleek Sign-In, One-Time Alumni Registration (with LinkedIn & Alumni ID)
   // ---------------------------------------------------------------------------
-  function openAuthModal(demoAccounts, onAuthChange) {
+  function openAuthModal(demoAccounts, onAuthChange, opts = {}) {
+    const startAlumni = opts && opts.initialTab === "alumni";
     const trialRows = (demoAccounts || [])
       .map(
         (acc) => `
         <button type="button" class="minimal-trial-row" data-demo-email="${esc(acc.email)}">
           <div>
             <strong>${esc(acc.full_name)}</strong>
-            <small>${esc(acc.company_or_title || acc.email)}</small>
+            <small>${esc(acc.company_or_title || acc.email)}${acc.alumni_reg_no ? ` · <span class="mono">${esc(acc.alumni_reg_no)}</span>` : ""}</small>
           </div>
           ${roleBadge(acc.global_role)}
         </button>
@@ -862,19 +883,19 @@
       .join("");
 
     openModal({
-      title: "Sign In to Avartan",
+      title: startAlumni ? "One-Time Alumni Registration" : "Sign In to Avartan",
       narrow: true,
       bodyHtml: `
         <div class="subtab-bar" id="auth-tabs" style="width:100%;display:grid;grid-template-columns:1fr 1fr;">
-          <button type="button" class="subtab-btn active" data-auth-tab="login">Sign In</button>
-          <button type="button" class="subtab-btn" data-auth-tab="alumni">Alumni Sign Up</button>
+          <button type="button" class="subtab-btn ${!startAlumni ? "active" : ""}" data-auth-tab="login">Sign In</button>
+          <button type="button" class="subtab-btn ${startAlumni ? "active" : ""}" data-auth-tab="alumni">Alumni Register Once</button>
         </div>
 
-        <div id="auth-panel-login">
+        <div id="auth-panel-login" class="${startAlumni ? "hidden" : ""}">
           <form id="login-form" class="form-grid">
             <div class="form-field full">
-              <label>College Email or Student USN</label>
-              <input class="input" name="identifier" required autocomplete="username" placeholder="hod.aero@sitmng.ac.in or 4SN23AE014" />
+              <label>Email, Student USN, or Alumni ID</label>
+              <input class="input" name="identifier" required autocomplete="username" placeholder="hod.aero@sitmng.ac.in, 4SN23AE014, or AVT-ALM-2021-002" />
             </div>
             <div class="form-field full">
               <label>Password</label>
@@ -894,22 +915,25 @@
           </details>
         </div>
 
-        <div id="auth-panel-alumni" class="hidden">
+        <div id="auth-panel-alumni" class="${!startAlumni ? "hidden" : ""}">
+          <div class="callout callout-info" style="margin-bottom:12px;font-size:0.8rem;">
+            Register once to receive your permanent <strong>Avartan Alumni ID</strong> (e.g., <code class="mono">AVT-ALM-2021-002</code>). On future component pledges, simply enter your Alumni ID or email to auto-map your profile.
+          </div>
           <form id="alumni-reg-form" class="form-grid">
             <div class="form-field full">
               <label>Full Name *</label>
               <input class="input" name="full_name" required placeholder="Your full name" />
             </div>
             <div class="form-field full">
-              <label>Email *</label>
-              <input class="input" type="email" name="email" required placeholder="alumnus@domain.com" />
+              <label>Email Address *</label>
+              <input class="input" type="email" name="email" required placeholder="alumnus@organization.com" />
             </div>
             <div class="form-field">
               <label>Graduation Batch *</label>
               <input class="input" type="number" name="batch_year" required placeholder="2020" />
             </div>
             <div class="form-field">
-              <label>Former Club</label>
+              <label>Former Laboratory</label>
               <select class="select" name="former_club">
                 <option value="">Department General</option>
                 <option value="saosc">SAOSC</option>
@@ -918,8 +942,21 @@
               </select>
             </div>
             <div class="form-field full">
-              <label>Current Organization &amp; Role *</label>
-              <input class="input" name="company_or_title" required placeholder="e.g., Propulsion Engineer, Company" />
+              <label>Current Designation &amp; Organization *</label>
+              <input class="input" name="company_or_title" required placeholder="e.g., Propulsion Engineer, Aerospace Systems" />
+            </div>
+            <div class="form-field full">
+              <div class="linkedin-connect-box">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+                  <label style="margin:0;display:flex;align-items:center;gap:6px;color:#0a66c2;font-weight:700;">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.88 8.56a1.68 1.68 0 0 0 1.68-1.68c0-.93-.75-1.69-1.68-1.69a1.69 1.69 0 0 0-1.69 1.69c0 .93.76 1.68 1.69 1.68m1.39 9.94v-8.37H5.5v8.37h2.77z"/></svg>
+                    Connect LinkedIn Profile (Optional)
+                  </label>
+                  <a href="https://www.linkedin.com/in/" target="_blank" rel="noopener noreferrer" style="font-size:0.72rem;font-weight:600;color:#0a66c2;">Open LinkedIn &rarr;</a>
+                </div>
+                <input class="input" name="linkedin_url" placeholder="https://linkedin.com/in/your-profile" />
+                <div style="font-size:0.72rem;color:var(--ink-subtle);margin-top:4px;">Automatically linked on the Donor Recognition Wall, Orbital Honour Roll, and official citations.</div>
+              </div>
             </div>
             <div class="form-field full">
               <label>Create Password *</label>
@@ -932,7 +969,7 @@
               </label>
             </div>
             <div class="form-field full">
-              <button type="submit" class="btn btn-primary" style="width:100%;">Create Verified Alumni Profile</button>
+              <button type="submit" class="btn btn-primary" style="width:100%;">Register Once &amp; Issue Avartan Alumni ID</button>
             </div>
           </form>
         </div>
@@ -972,7 +1009,7 @@
               identifier: fd.get("identifier"),
               password: fd.get("password"),
             });
-            showToast(`Welcome back, ${res.user.full_name}`, "success");
+            showToast(`Signed in as ${res.user.full_name}`, "success");
             closeModal();
             if (onAuthChange) onAuthChange();
           } catch (err) {
@@ -989,11 +1026,12 @@
               email: fd.get("email"),
               batch_year: fd.get("batch_year"),
               company_or_title: fd.get("company_or_title"),
+              linkedin_url: fd.get("linkedin_url"),
               former_club: fd.get("former_club"),
               password: fd.get("password"),
               non_monetary_pledge: fd.get("non_monetary_pledge") === "on",
             });
-            showToast(`Welcome to the Avartan Alumni Network, ${res.user.full_name}.`, "success");
+            showToast(res.message || `Registered. Your Avartan Alumni ID is ${res.alumni_reg_no}.`, "success");
             closeModal();
             if (onAuthChange) onAuthChange();
           } catch (err) {
@@ -1028,10 +1066,18 @@
             <strong style="text-transform:capitalize;">${esc((user.global_role || "member").replace("_", " "))}</strong>
           </div>
           <div class="account-meta-box">
-            <span>${user.usn ? "USN / ID" : "Batch"}</span>
-            <strong class="mono">${esc(user.usn || (user.batch_year ? `Batch ${user.batch_year}` : "SIT Aero"))}</strong>
+            <span>${user.alumni_reg_no ? "Avartan Alumni ID" : user.usn ? "USN / ID" : "Batch"}</span>
+            <strong class="mono">${esc(user.alumni_reg_no || user.usn || (user.batch_year ? `Batch ${user.batch_year}` : "SIT Aeronautical"))}</strong>
           </div>
         </div>
+        ${
+          user.alumni_reg_no
+            ? `<div class="callout callout-info" style="margin:0 0 14px;font-size:0.78rem;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <span>Use <code class="mono">${esc(user.alumni_reg_no)}</code> for instant component pledges.</span>
+                <button type="button" class="btn btn-secondary btn-xs" id="btn-copy-alumni-id">Copy ID</button>
+              </div>`
+            : ""
+        }
 
         ${
           clubs.length
@@ -1068,6 +1114,17 @@
         </div>
       `,
       onMount(root) {
+        const copyIdBtn = root.querySelector("#btn-copy-alumni-id");
+        if (copyIdBtn && user.alumni_reg_no) {
+          copyIdBtn.addEventListener("click", async () => {
+            try {
+              await navigator.clipboard.writeText(user.alumni_reg_no);
+              showToast(`Copied ${user.alumni_reg_no} to clipboard.`, "success");
+            } catch (_) {
+              window.prompt("Copy your Avartan Alumni ID:", user.alumni_reg_no);
+            }
+          });
+        }
         const portBtn = root.querySelector("#acc-btn-portfolio");
         if (portBtn && onViewPortfolio) {
           portBtn.addEventListener("click", () => {
@@ -2438,6 +2495,46 @@
     const remaining = Math.max(1, Number(req.remaining_qty || (req.quantity_needed - req.quantity_pledged) || 1));
     const addrText = formatShippingAddressText(shippingAddress, `${req.club_short_name} · ${req.request_code}`);
 
+    let mappedProfile = user
+      ? {
+          alumni_reg_no: user.alumni_reg_no || "",
+          full_name: user.full_name,
+          email: user.email,
+          usn: user.usn || "",
+          batch_year: user.batch_year,
+          company_or_title: user.company_or_title || "SIT Aeronautical Engineering Alumnus",
+          linkedin_url: user.linkedin_url || "",
+          avatar_url: user.avatar_url || "",
+        }
+      : null;
+
+    const renderMappedIdentityHtml = (p) => {
+      if (!p) return "";
+      const idBadge = p.alumni_reg_no ? `<span class="asset-tag-pill">${esc(p.alumni_reg_no)}</span>` : "";
+      const liBadge = p.linkedin_url
+        ? `<a class="social-btn linkedin" style="padding:3px 9px;font-size:0.72rem;" href="${esc(p.linkedin_url)}" target="_blank" rel="noopener noreferrer">LinkedIn Connected</a>`
+        : `<span class="chip">No LinkedIn linked</span>`;
+      return `
+        <div class="mapped-alumni-card">
+          <div style="display:flex;align-items:center;gap:12px;min-width:0;">
+            ${avatarHtml(p.full_name, p.avatar_url)}
+            <div style="min-width:0;">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <strong style="font-size:0.96rem;color:var(--ink);">${esc(p.full_name)}</strong>
+                ${idBadge}
+              </div>
+              <div style="font-size:0.8rem;color:var(--ink-muted);">${esc(p.company_or_title)}${p.batch_year ? ` · Batch of ${esc(p.batch_year)}` : ""}</div>
+              <div class="mono" style="font-size:0.72rem;color:var(--ink-subtle);">${esc(p.email)}</div>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            ${liBadge}
+            ${!user ? `<button type="button" class="btn btn-secondary btn-xs" id="btn-change-mapped-alumni">Switch ID</button>` : ""}
+          </div>
+        </div>
+      `;
+    };
+
     openModal({
       title: `Contribute Component Directly — ${req.request_code}`,
       wide: true,
@@ -2473,27 +2570,67 @@
           </div>
         </div>
 
+        <!-- Step 1: Seamless Alumni Identity Mapping (Zero Repetitive Entry) -->
+        <div id="pledge-identity-section" style="margin-bottom:16px;">
+          <div id="pledge-mapped-slot">${renderMappedIdentityHtml(mappedProfile)}</div>
+
+          <div id="pledge-lookup-panel" class="${mappedProfile ? "hidden" : ""}">
+            <div class="alumni-lookup-box">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                <strong style="font-size:0.88rem;color:var(--ink);">Step 1 — Map Your Registered Alumni Profile</strong>
+                <button type="button" class="btn btn-secondary btn-xs" id="btn-toggle-quick-register">First-Time Alumnus? Register Once with LinkedIn &rarr;</button>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <input class="input mono" id="alumni-lookup-input" style="flex:1;min-width:220px;" placeholder="Enter Alumni ID (e.g., AVT-ALM-2021-002), Email, or SIT USN" />
+                <button type="button" class="btn btn-primary btn-sm" id="btn-run-alumni-lookup">Map Profile</button>
+              </div>
+              <div id="alumni-lookup-status" style="font-size:0.77rem;color:var(--ink-subtle);margin-top:6px;">
+                Registered alumni do not need to re-enter personal details. Try <code class="mono">AVT-ALM-2021-002</code> or your registered email.
+              </div>
+            </div>
+          </div>
+
+          <div id="pledge-quick-reg-panel" class="hidden">
+            <div class="alumni-lookup-box" style="border-color:rgba(10,102,194,0.35);">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+                <strong style="font-size:0.9rem;color:var(--ink);">One-Time Alumni Registration (Issues Permanent Avartan Alumni ID)</strong>
+                <button type="button" class="btn btn-secondary btn-xs" id="btn-back-to-lookup">&larr; Already Registered</button>
+              </div>
+              <form id="inline-alumni-reg-form" class="form-grid">
+                <div class="form-field">
+                  <label>Full Name *</label>
+                  <input class="input" name="full_name" required placeholder="Your full name" />
+                </div>
+                <div class="form-field">
+                  <label>Email Address *</label>
+                  <input class="input" type="email" name="email" required placeholder="alumnus@organization.com" />
+                </div>
+                <div class="form-field">
+                  <label>SIT Graduation Batch *</label>
+                  <input class="input" type="number" name="batch_year" required placeholder="2020" />
+                </div>
+                <div class="form-field">
+                  <label>Designation &amp; Organization *</label>
+                  <input class="input" name="company_or_title" required placeholder="e.g., Senior Engineer, Aerospace Co." />
+                </div>
+                <div class="form-field">
+                  <label style="color:#0a66c2;font-weight:700;">Connect LinkedIn Profile URL (Optional)</label>
+                  <input class="input" name="linkedin_url" placeholder="https://linkedin.com/in/your-profile" />
+                </div>
+                <div class="form-field">
+                  <label>Create Password *</label>
+                  <input class="input" type="password" name="password" required minlength="6" placeholder="Min 6 characters" />
+                </div>
+                <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:8px;">
+                  <button type="submit" class="btn btn-primary btn-sm">Register Once &amp; Continue to Pledge</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 2: Delivery & Dispatch Details Only -->
         <form id="component-pledge-form" class="form-grid">
-          <div class="form-field">
-            <label>Your Full Name (Alumnus) *</label>
-            <input class="input" name="alumni_name" required value="${esc(user ? user.full_name : "")}" placeholder="e.g., Sanjana Pai" />
-          </div>
-          <div class="form-field">
-            <label>Email Address *</label>
-            <input class="input" type="email" name="alumni_email" required value="${esc(user ? user.email : "")}" placeholder="alumnus@organization.com" />
-          </div>
-          <div class="form-field">
-            <label>SIT Graduation Batch Year</label>
-            <input class="input" type="number" name="alumni_batch" value="${esc(user && user.batch_year ? user.batch_year : "")}" placeholder="e.g., 2021" />
-          </div>
-          <div class="form-field">
-            <label>Designation &amp; Organization *</label>
-            <input class="input" name="alumni_org" required value="${esc(user ? user.company_or_title : "")}" placeholder="e.g., Lead GNC Engineer, AeroDynamics India" />
-          </div>
-          <div class="form-field">
-            <label>LinkedIn Profile URL (Displayed on Recognition Wall)</label>
-            <input class="input" name="alumni_linkedin" value="${esc(user ? user.linkedin_url || "" : "")}" placeholder="https://linkedin.com/in/your-profile" />
-          </div>
           <div class="form-field">
             <label>Quantity Contributing (${esc(req.unit)}) *</label>
             <input class="input" type="number" name="quantity_pledged" min="1" max="${remaining}" value="${remaining}" required />
@@ -2510,13 +2647,13 @@
             <label>Expected Delivery Date</label>
             <input class="input" type="date" name="expected_delivery_date" value="${defaultDueDate(7)}" />
           </div>
-          <div class="form-field full">
-            <label>Courier / Order Tracking Reference (Optional — may be added when dispatched)</label>
-            <input class="input mono" name="courier_tracking" placeholder="e.g., BlueDart AWB #... or Vendor Order Reference" />
+          <div class="form-field">
+            <label>Courier / Order Tracking Reference (Optional)</label>
+            <input class="input mono" name="courier_tracking" placeholder="e.g., BlueDart AWB #... or Order Ref" />
           </div>
           <div class="form-field full">
             <label>Note for the Laboratory Team &amp; Head of Department</label>
-            <textarea class="textarea" name="notes" placeholder="Share any calibration notes, accessories included, or message for the student project team..."></textarea>
+            <textarea class="textarea" name="notes" placeholder="Optional accessories, calibration notes, or dispatch details..."></textarea>
           </div>
           <div class="form-field full">
             <label class="checkbox-card">
@@ -2526,11 +2663,95 @@
           </div>
           <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
             <button type="button" class="btn btn-secondary" id="cancel-comp-plg">Cancel</button>
-            <button type="submit" class="btn btn-primary">Confirm Component Pledge</button>
+            <button type="submit" class="btn btn-primary" id="btn-submit-comp-pledge">Confirm Component Pledge</button>
           </div>
         </form>
       `,
       onMount(root) {
+        const mappedSlot = root.querySelector("#pledge-mapped-slot");
+        const lookupPanel = root.querySelector("#pledge-lookup-panel");
+        const quickRegPanel = root.querySelector("#pledge-quick-reg-panel");
+        const lookupInput = root.querySelector("#alumni-lookup-input");
+        const lookupStatus = root.querySelector("#alumni-lookup-status");
+
+        const syncIdentityUI = () => {
+          mappedSlot.innerHTML = renderMappedIdentityHtml(mappedProfile);
+          lookupPanel.classList.toggle("hidden", Boolean(mappedProfile));
+          quickRegPanel.classList.add("hidden");
+          const switchBtn = root.querySelector("#btn-change-mapped-alumni");
+          if (switchBtn) {
+            switchBtn.addEventListener("click", () => {
+              mappedProfile = null;
+              syncIdentityUI();
+              if (lookupInput) lookupInput.focus();
+            });
+          }
+        };
+
+        const runLookup = async () => {
+          const val = (lookupInput ? lookupInput.value : "").trim();
+          if (!val) {
+            lookupStatus.innerHTML = `<span style="color:var(--crimson);">Enter your Avartan Alumni ID, Email, or SIT USN.</span>`;
+            return;
+          }
+          lookupStatus.textContent = "Looking up registered profile…";
+          try {
+            const res = await global.AvartanAPI.lookupAlumni(val);
+            mappedProfile = res.profile;
+            syncIdentityUI();
+            showToast(`Profile mapped to ${mappedProfile.full_name}${mappedProfile.alumni_reg_no ? ` (${mappedProfile.alumni_reg_no})` : ""}.`, "success");
+          } catch (err) {
+            lookupStatus.innerHTML = `<span style="color:var(--crimson);">${esc(err.message)}</span>`;
+          }
+        };
+
+        root.querySelector("#btn-run-alumni-lookup").addEventListener("click", runLookup);
+        lookupInput.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            runLookup();
+          }
+        });
+
+        root.querySelector("#btn-toggle-quick-register").addEventListener("click", () => {
+          lookupPanel.classList.add("hidden");
+          quickRegPanel.classList.remove("hidden");
+        });
+        root.querySelector("#btn-back-to-lookup").addEventListener("click", () => {
+          quickRegPanel.classList.add("hidden");
+          lookupPanel.classList.remove("hidden");
+        });
+
+        root.querySelector("#inline-alumni-reg-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          try {
+            const res = await global.AvartanAPI.registerAlumni({
+              full_name: fd.get("full_name"),
+              email: fd.get("email"),
+              batch_year: fd.get("batch_year"),
+              company_or_title: fd.get("company_or_title"),
+              linkedin_url: fd.get("linkedin_url"),
+              password: fd.get("password"),
+              non_monetary_pledge: true,
+            });
+            mappedProfile = {
+              alumni_reg_no: res.alumni_reg_no || res.user.alumni_reg_no || "",
+              full_name: res.user.full_name,
+              email: res.user.email,
+              usn: res.user.usn || "",
+              batch_year: res.user.batch_year,
+              company_or_title: res.user.company_or_title,
+              linkedin_url: res.user.linkedin_url || "",
+              avatar_url: res.user.avatar_url || "",
+            };
+            syncIdentityUI();
+            showToast(res.message || `Registered. Your permanent Avartan Alumni ID is ${mappedProfile.alumni_reg_no}.`, "success");
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+
         root.querySelector("#cancel-comp-plg").addEventListener("click", closeModal);
         const copyBtn = root.querySelector("#btn-copy-modal-addr");
         if (copyBtn) {
@@ -2543,22 +2764,117 @@
             }
           });
         }
+
         root.querySelector("#component-pledge-form").addEventListener("submit", async (e) => {
           e.preventDefault();
+          if (!mappedProfile) {
+            // Attempt automatic lookup if the user typed an ID/email without pressing Map Profile
+            const typed = (lookupInput ? lookupInput.value : "").trim();
+            if (typed) {
+              await runLookup();
+            }
+            if (!mappedProfile) {
+              showToast("Please map your registered Alumni ID or Email (or register once above) before confirming your pledge.", "error");
+              return;
+            }
+          }
           const fd = new FormData(e.target);
           try {
             const res = await global.AvartanAPI.pledgeComponent(req.id, {
-              alumni_name: fd.get("alumni_name"),
-              alumni_email: fd.get("alumni_email"),
-              alumni_batch: fd.get("alumni_batch"),
-              alumni_org: fd.get("alumni_org"),
-              alumni_linkedin: fd.get("alumni_linkedin"),
+              alumni_identifier: mappedProfile.alumni_reg_no || mappedProfile.email,
               quantity_pledged: Number(fd.get("quantity_pledged") || 1),
               dispatch_method: fd.get("dispatch_method"),
               courier_tracking: fd.get("courier_tracking"),
               expected_delivery_date: fd.get("expected_delivery_date"),
               notes: fd.get("notes"),
               in_kind_confirmed: fd.get("in_kind_confirmed") === "on",
+            });
+            showToast(res.message, "success");
+            closeModal();
+            if (onSuccess) onSuccess();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      },
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // HOD Receipt Authentication & Direct Inventory Induction Modal (Dr. Praveen Shenoy)
+  // ---------------------------------------------------------------------------
+  function openConfirmComponentReceiptModal(contrib, reqContext, onSuccess) {
+    const slug = (reqContext && reqContext.club_slug) || contrib.club_slug || "saosc";
+    const clubLabel = (reqContext && reqContext.club_short_name) || contrib.club_short_name || slug.toUpperCase();
+    const clubLoc = (reqContext && reqContext.club_location) || contrib.club_location || "SIT Aeronautical Laboratory";
+    const compName = (reqContext && reqContext.component_name) || contrib.component_name || "Contributed Component";
+    const reqCode = (reqContext && reqContext.request_code) || contrib.request_code || "";
+    const unit = (reqContext && reqContext.unit) || contrib.unit || "units";
+
+    openModal({
+      title: `HOD Receipt Authentication & Inventory Induction — ${reqCode}`,
+      wide: true,
+      bodyHtml: `
+        <div class="callout callout-info" style="margin-bottom:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
+            <div>
+              <strong>${esc(compName)}</strong> (×${contrib.quantity_pledged} ${esc(unit)})<br/>
+              <span style="font-size:0.82rem;">Target Laboratory: <strong>${esc(clubLabel)}</strong> · Donor: <strong>${esc(contrib.alumni_name)}</strong>${contrib.alumni_reg_no ? ` (<span class="mono">${esc(contrib.alumni_reg_no)}</span>)` : ""}${contrib.alumni_batch ? ` · Batch ${esc(contrib.alumni_batch)}` : ""}</span>
+            </div>
+            <span class="asset-tag-pill">${esc(reqCode)}</span>
+          </div>
+          <div style="font-size:0.8rem;color:var(--ink-muted);margin-top:6px;">
+            Organization: ${esc(contrib.alumni_org)} · Dispatch: ${esc(contrib.dispatch_method)}${contrib.courier_tracking ? ` · Ref: <span class="mono">${esc(contrib.courier_tracking)}</span>` : ""}
+          </div>
+        </div>
+
+        <form id="hod-receipt-auth-form" class="form-grid">
+          <div class="form-field full">
+            <div class="shipping-inline-box">
+              <div class="mono" style="font-size:0.68rem;color:#fde68a;letter-spacing:0.08em;text-transform:uppercase;font-weight:700;margin-bottom:4px;">
+                Head of Department Authentication Required — Dr. Praveen Shenoy
+              </div>
+              <p style="margin:0 0 10px;font-size:0.8rem;color:rgba(226,232,240,0.88);line-height:1.5;">
+                Enter your HOD authentication password to issue an official Receipt Authentication Code, mark this shipment as Received, and induct the component directly into <strong>${esc(clubLabel)} Serialized Inventory</strong> mapped permanently to <strong>${esc(contrib.alumni_name)}</strong>.
+              </p>
+              <input class="input" type="password" name="hod_password" required autocomplete="current-password" placeholder="Enter HOD Authentication Password (Dr. Praveen Shenoy)" style="background:#ffffff;color:#0f172a;" />
+            </div>
+          </div>
+
+          <div class="form-field">
+            <label>Inventory Asset Tag / QR ID (Auto-generated if blank)</label>
+            <input class="input mono" name="asset_tag" placeholder="Auto-assign e.g. ${esc(slug === "saosc" ? "SAOSC" : slug === "lakshya" ? "LAK" : "PAR")}-ALM-001" />
+          </div>
+          <div class="form-field">
+            <label>Laboratory Shelf / Bin Location *</label>
+            <input class="input" name="bin_location" required value="${esc(clubLoc)} — Alumni Contributed Stock" />
+          </div>
+          <div class="form-field full">
+            <label>Individual Serial Numbers (Optional — comma-separated; auto-generated if omitted)</label>
+            <input class="input mono" name="serial_numbers" placeholder="Leave blank to auto-generate serialized QR asset IDs" />
+          </div>
+          <div class="form-field full">
+            <label>Departmental Acknowledgement &amp; Recognition Note</label>
+            <textarea class="textarea" name="recognition_message" placeholder="Received in excellent condition at the Department of Aeronautical Engineering and inducted into laboratory inventory."></textarea>
+          </div>
+          <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
+            <button type="button" class="btn btn-secondary" id="cancel-hod-rec">Cancel</button>
+            <button type="submit" class="btn btn-success">Authenticate Receipt &amp; Induct into Inventory</button>
+          </div>
+        </form>
+      `,
+      onMount(root) {
+        root.querySelector("#cancel-hod-rec").addEventListener("click", closeModal);
+        root.querySelector("#hod-receipt-auth-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          try {
+            const res = await global.AvartanAPI.confirmComponentReceipt(contrib.id, {
+              hod_password: fd.get("hod_password"),
+              asset_tag: fd.get("asset_tag"),
+              bin_location: fd.get("bin_location"),
+              serial_numbers: fd.get("serial_numbers"),
+              recognition_message: fd.get("recognition_message"),
             });
             showToast(res.message, "success");
             closeModal();
@@ -2609,5 +2925,6 @@
     openConferHonorModal,
     openComponentRequestModal,
     openComponentPledgeModal,
+    openConfirmComponentReceiptModal,
   };
 })(window);

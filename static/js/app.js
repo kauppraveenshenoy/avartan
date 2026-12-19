@@ -1231,6 +1231,11 @@
             <div class="toolbar-group">
               <button type="button" class="btn btn-hero btn-sm" id="btn-copy-shipping-addr">Copy Delivery Address</button>
               ${
+                !user
+                  ? `<button type="button" class="btn btn-hero-ghost btn-sm" id="btn-alumni-register-once">Register Once (Connect LinkedIn)</button>`
+                  : ""
+              }
+              ${
                 requestableClubs.length
                   ? `<button type="button" class="btn btn-hero-ghost btn-sm" id="btn-open-comp-request">+ Submit Component Request</button>`
                   : ""
@@ -1344,18 +1349,22 @@
                                   (cc) => `
                                 <div class="comp-shipment-row ${cc.status === "received" ? "received" : ""}">
                                   <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-                                    <span><strong>${esc(cc.alumni_name)}</strong>${cc.alumni_batch ? ` (Batch ${esc(cc.alumni_batch)})` : ""} · ${cc.quantity_pledged} ${esc(r.unit)}</span>
+                                    <span><strong>${esc(cc.alumni_name)}</strong>${cc.alumni_reg_no ? ` <span class="mono" style="font-size:0.72rem;color:var(--accent-dark);">(${esc(cc.alumni_reg_no)})</span>` : ""}${cc.alumni_batch ? ` · Batch ${esc(cc.alumni_batch)}` : ""} · ${cc.quantity_pledged} ${esc(r.unit)}</span>
                                     ${UI.statusBadge(cc.status)}
                                   </div>
                                   <div style="color:var(--ink-muted);margin-top:3px;">
                                     ${esc(cc.alumni_org)} · ${esc(cc.dispatch_method)}
                                     ${cc.courier_tracking ? `<br/><span class="mono" style="font-size:0.72rem;">Ref: ${esc(cc.courier_tracking)}</span>` : ""}
-                                    ${cc.status === "received" && cc.received_at ? `<br/><span style="color:var(--emerald);font-weight:600;">Verified Received on ${esc(cc.received_at)}</span>` : ""}
+                                    ${
+                                      cc.status === "received"
+                                        ? `<br/><span style="color:var(--emerald);font-weight:600;">Authenticated Received (${esc(cc.received_at || "")})${cc.hod_receipt_code ? ` · ${esc(cc.hod_receipt_code)}` : ""}${cc.inducted_asset_tag ? ` · Inducted to Inventory: ${esc(cc.inducted_asset_tag)}` : ""}</span>`
+                                        : ""
+                                    }
                                   </div>
                                   ${
                                     cc.status !== "received" && r.can_confirm_receipt
                                       ? `<div style="margin-top:7px;">
-                                          <button type="button" class="btn btn-success btn-xs" data-confirm-comp-receipt="${cc.id}">Confirm Physical Receipt &amp; Recognize</button>
+                                          <button type="button" class="btn btn-success btn-xs" data-confirm-comp-receipt="${cc.id}" data-comp-req-id="${r.id}">Authenticate Receipt &amp; Induct to Inventory</button>
                                         </div>`
                                       : ""
                                   }
@@ -1418,16 +1427,23 @@
                       <div>
                         <strong style="display:block;font-size:1.04rem;">${esc(p.alumni_name)}</strong>
                         <div style="font-size:0.8rem;color:var(--ink-muted);">${esc(p.alumni_org)}</div>
-                        ${p.alumni_batch ? `<div class="mono" style="font-size:0.72rem;color:var(--accent-dark);">SIT Batch of ${esc(p.alumni_batch)}</div>` : ""}
+                        <div class="mono" style="font-size:0.72rem;color:var(--accent-dark);">
+                          ${p.alumni_batch ? `SIT Batch of ${esc(p.alumni_batch)}` : ""}${p.alumni_reg_no ? `${p.alumni_batch ? " · " : ""}${esc(p.alumni_reg_no)}` : ""}
+                        </div>
                       </div>
                     </div>
                     <div class="patron-hardware-pill">
                       <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">
-                        <span class="mono" style="font-size:0.68rem;color:#7dd3fc;">${esc(p.club_short_name.toUpperCase())} · ${esc(p.request_code)}</span>
+                        <span class="mono" style="font-size:0.68rem;color:#7dd3fc;">${esc(p.club_short_name.toUpperCase())} · ${esc(p.inducted_asset_tag || p.request_code)}</span>
                         <span class="mono" style="font-size:0.7rem;color:#fde68a;">×${p.quantity_pledged} ${esc(p.unit)}</span>
                       </div>
                       <strong style="display:block;font-size:0.9rem;color:#ffffff;line-height:1.3;">${esc(p.component_name)}</strong>
                       <div style="font-size:0.76rem;color:rgba(226,232,240,0.82);margin-top:3px;">Equipped: ${esc(p.project_name)}</div>
+                      ${
+                        p.hod_receipt_code
+                          ? `<div class="mono" style="font-size:0.67rem;color:#6ee7b7;margin-top:5px;">HOD Verified: ${esc(p.hod_receipt_code)} · Inducted to Lab Inventory</div>`
+                          : ""
+                      }
                     </div>
                     ${
                       p.recognition_message
@@ -2707,6 +2723,8 @@
         (item.model_number || "").toLowerCase().includes(q) ||
         item.bin_location.toLowerCase().includes(q) ||
         (item.specs || "").toLowerCase().includes(q) ||
+        (item.donor_name || "").toLowerCase().includes(q) ||
+        (item.donor_reg_no || "").toLowerCase().includes(q) ||
         (item.serial_units || []).some((s) => s.serial_number.toLowerCase().includes(q));
       return matchCat && matchQ;
     });
@@ -2764,6 +2782,11 @@
                             <strong style="display:block;margin-top:4px;">${esc(i.name)}</strong>
                             <div style="font-size:0.75rem;color:var(--ink-subtle);">${esc(i.manufacturer || "Standard")}${i.model_number ? ` · <span class="mono">${esc(i.model_number)}</span>` : ""}</div>
                             <small style="color:var(--ink-muted)">${esc(i.specs)}</small>
+                            ${
+                              i.donor_name
+                                ? `<div><span class="donor-chip">★ Contributed by ${esc(i.donor_name)}${i.donor_batch ? ` (Batch ${esc(i.donor_batch)})` : ""}${i.hod_receipt_code ? ` · ${esc(i.hod_receipt_code)}` : ""}</span></div>`
+                                : ""
+                            }
                           </div>
                         </div>
                       </td>
@@ -3075,9 +3098,9 @@
                       <span class="asset-tag-pill">${esc(sh.request_code)}</span>
                       <span class="badge badge-blue" style="margin-left:6px;">${esc(sh.status === "in_transit" ? "In Transit" : "Pledged")}</span>
                       <strong style="display:block;margin-top:4px;">${esc(sh.component_name)} (×${sh.quantity_pledged} ${esc(sh.unit)}) — ${esc(sh.club_short_name)}</strong>
-                      <small style="color:var(--ink-muted)">Contributed by <strong>${esc(sh.alumni_name)}</strong> (${esc(sh.alumni_org)}) · ${esc(sh.dispatch_method)}${sh.courier_tracking ? ` · Ref: ${esc(sh.courier_tracking)}` : ""}</small>
+                      <small style="color:var(--ink-muted)">Contributed by <strong>${esc(sh.alumni_name)}</strong>${sh.alumni_reg_no ? ` (<span class="mono">${esc(sh.alumni_reg_no)}</span>)` : ""} · ${esc(sh.alumni_org)} · ${esc(sh.dispatch_method)}${sh.courier_tracking ? ` · Ref: ${esc(sh.courier_tracking)}` : ""}</small>
                     </div>
-                    <button type="button" class="btn btn-success btn-xs" data-confirm-comp-receipt="${sh.id}">Confirm Receipt &amp; Recognize</button>
+                    <button type="button" class="btn btn-success btn-xs" data-confirm-comp-receipt="${sh.id}">Authenticate Receipt &amp; Induct to Inventory</button>
                   </div>`
                   )
                   .join("")}
@@ -3835,21 +3858,37 @@
       });
     });
 
+    const regOnceBtn = document.getElementById("btn-alumni-register-once");
+    if (regOnceBtn) {
+      regOnceBtn.addEventListener("click", () => {
+        UI.openAuthModal(state.bootstrap.demo_accounts, () => loadAllAndRender(), { initialTab: "alumni" });
+      });
+    }
+
     document.querySelectorAll("[data-confirm-comp-receipt]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const note = window.prompt(
-          "Departmental acknowledgement note from Dr. Praveen Shenoy / Laboratory Custodian:",
-          "Received in good condition at the Department of Aeronautical Engineering, SIT Mangaluru, and inducted for student project use."
-        );
-        if (note === null) return;
-        try {
-          const res = await API.confirmComponentReceipt(Number(btn.getAttribute("data-confirm-comp-receipt")), {
-            recognition_message: note,
-          });
-          UI.showToast(res.message, "success");
-          await loadAllAndRender();
-        } catch (err) {
-          UI.showToast(err.message, "error");
+      btn.addEventListener("click", () => {
+        const contribId = Number(btn.getAttribute("data-confirm-comp-receipt"));
+        const reqIdAttr = Number(btn.getAttribute("data-comp-req-id") || 0);
+        let foundContrib = null;
+        let foundReq = null;
+
+        if (state.alumniPortalData && state.alumniPortalData.component_requests) {
+          for (const r of state.alumniPortalData.component_requests) {
+            if (reqIdAttr && r.id !== reqIdAttr) continue;
+            const match = (r.contributions || []).find((c) => c.id === contribId);
+            if (match) {
+              foundContrib = match;
+              foundReq = r;
+              break;
+            }
+          }
+        }
+        if (!foundContrib && state.govData && state.govData.pending_component_shipments) {
+          foundContrib = state.govData.pending_component_shipments.find((s) => s.id === contribId) || null;
+          foundReq = foundContrib;
+        }
+        if (foundContrib) {
+          UI.openConfirmComponentReceiptModal(foundContrib, foundReq, () => loadAllAndRender());
         }
       });
     });

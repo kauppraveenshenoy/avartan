@@ -71,6 +71,7 @@ CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     email TEXT UNIQUE NOT NULL,
     usn TEXT,
+    alumni_reg_no TEXT DEFAULT '',
     full_name TEXT NOT NULL,
     password_hash TEXT NOT NULL,
     global_role TEXT NOT NULL CHECK(global_role IN ('hod', 'faculty', 'student', 'alumni')),
@@ -132,6 +133,14 @@ CREATE TABLE IF NOT EXISTS inventory_items (
     datasheet_url TEXT DEFAULT '',
     allow_non_member_borrow INTEGER NOT NULL DEFAULT 1,
     requires_faculty_signoff INTEGER NOT NULL DEFAULT 0,
+    donor_name TEXT DEFAULT '',
+    donor_email TEXT DEFAULT '',
+    donor_reg_no TEXT DEFAULT '',
+    donor_batch INTEGER,
+    donor_org TEXT DEFAULT '',
+    donor_linkedin TEXT DEFAULT '',
+    donor_contribution_id INTEGER,
+    hod_receipt_code TEXT DEFAULT '',
     updated_at TEXT NOT NULL
 );
 
@@ -371,6 +380,7 @@ CREATE TABLE IF NOT EXISTS component_contributions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     request_id INTEGER NOT NULL REFERENCES component_requests(id) ON DELETE CASCADE,
     alumni_user_id INTEGER REFERENCES users(id),
+    alumni_reg_no TEXT DEFAULT '',
     alumni_name TEXT NOT NULL,
     alumni_email TEXT NOT NULL,
     alumni_batch INTEGER,
@@ -385,6 +395,9 @@ CREATE TABLE IF NOT EXISTS component_contributions (
     received_at TEXT DEFAULT '',
     verified_by INTEGER REFERENCES users(id),
     recognition_message TEXT DEFAULT '',
+    inducted_item_id INTEGER REFERENCES inventory_items(id),
+    inducted_asset_tag TEXT DEFAULT '',
+    hod_receipt_code TEXT DEFAULT '',
     in_kind_confirmed INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL
 );
@@ -476,12 +489,48 @@ CREATE TABLE IF NOT EXISTS sessions (
 """
 
 
+def _ensure_migrations(conn: sqlite3.Connection) -> None:
+    """Apply safe, idempotent schema migrations for existing SQLite databases."""
+    def _add_col(table: str, col: str, ddl: str) -> None:
+        cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+        if col not in cols:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+
+    _add_col("users", "alumni_reg_no", "TEXT DEFAULT ''")
+    _add_col("inventory_items", "donor_name", "TEXT DEFAULT ''")
+    _add_col("inventory_items", "donor_email", "TEXT DEFAULT ''")
+    _add_col("inventory_items", "donor_reg_no", "TEXT DEFAULT ''")
+    _add_col("inventory_items", "donor_batch", "INTEGER")
+    _add_col("inventory_items", "donor_org", "TEXT DEFAULT ''")
+    _add_col("inventory_items", "donor_linkedin", "TEXT DEFAULT ''")
+    _add_col("inventory_items", "donor_contribution_id", "INTEGER")
+    _add_col("inventory_items", "hod_receipt_code", "TEXT DEFAULT ''")
+    _add_col("component_contributions", "alumni_reg_no", "TEXT DEFAULT ''")
+    _add_col("component_contributions", "inducted_item_id", "INTEGER REFERENCES inventory_items(id)")
+    _add_col("component_contributions", "inducted_asset_tag", "TEXT DEFAULT ''")
+    _add_col("component_contributions", "hod_receipt_code", "TEXT DEFAULT ''")
+
+    # Backfill Alumni Registration IDs for any existing alumni users missing one
+    rows = conn.execute(
+        "SELECT id, batch_year FROM users WHERE global_role = 'alumni' AND COALESCE(alumni_reg_no, '') = '' ORDER BY id"
+    ).fetchall()
+    if rows:
+        existing_cnt = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM users WHERE COALESCE(alumni_reg_no, '') != ''"
+        ).fetchone()["cnt"]
+        for offset, r in enumerate(rows, start=1):
+            yr = r["batch_year"] or datetime.now().year
+            reg_no = f"AVT-ALM-{yr}-{existing_cnt + offset:03d}"
+            conn.execute("UPDATE users SET alumni_reg_no = ? WHERE id = ?", (reg_no, r["id"]))
+
+
 def init_db(db_path: str | Path | None = None, seed: bool = True) -> Path:
     """Initialize schema and seed initial Avartan data if database is empty."""
     path = Path(db_path) if db_path else DEFAULT_DB_PATH
     conn = get_connection(path)
     try:
         conn.executescript(SCHEMA_SQL)
+        _ensure_migrations(conn)
         conn.commit()
         if seed:
             existing = conn.execute("SELECT COUNT(*) AS cnt FROM clubs").fetchone()["cnt"]
@@ -686,6 +735,14 @@ def seed_data(conn: sqlite3.Connection) -> None:
     )
 
     uid = {row["email"]: row["id"] for row in conn.execute("SELECT id, email FROM users").fetchall()}
+
+    # Assign permanent Avartan Alumni Registration Numbers to seeded alumni
+    seeded_reg_nos = [
+        ("AVT-ALM-2019-001", "deepak.alumni@aerospace.in"),
+        ("AVT-ALM-2021-002", "sanjana.alumni@uavtech.in"),
+        ("AVT-ALM-2022-003", "varun.alumni@xrflight.io"),
+    ]
+    conn.executemany("UPDATE users SET alumni_reg_no = ? WHERE email = ?", seeded_reg_nos)
 
     # 3. Curated Club Memberships (Dr. Praveen Shenoy is sole Faculty Coordinator across all 3 clubs)
     memberships = [
@@ -1185,6 +1242,14 @@ def seed_component_requests(conn: sqlite3.Connection) -> None:
 
     uid = {row["email"]: row["id"] for row in conn.execute("SELECT id, email FROM users").fetchall()}
 
+    # Assign permanent Avartan Alumni Registration Numbers to seeded alumni
+    seeded_reg_nos = [
+        ("AVT-ALM-2019-001", "deepak.alumni@aerospace.in"),
+        ("AVT-ALM-2021-002", "sanjana.alumni@uavtech.in"),
+        ("AVT-ALM-2022-003", "varun.alumni@xrflight.io"),
+    ]
+    conn.executemany("UPDATE users SET alumni_reg_no = ? WHERE email = ?", seeded_reg_nos)
+
     requests = [
         (
             "AVT-COMP-001", "saosc", "Garuda-X5 Autonomous Precision-Landing UAV",
@@ -1246,37 +1311,102 @@ def seed_component_requests(conn: sqlite3.Connection) -> None:
 
     comp_contribs = [
         (
-            req_id["AVT-COMP-004"], uid.get("sanjana.alumni@uavtech.in"), "Sanjana Pai", "sanjana.alumni@uavtech.in", 2021,
+            req_id["AVT-COMP-004"], uid.get("sanjana.alumni@uavtech.in"), "AVT-ALM-2021-002", "Sanjana Pai", "sanjana.alumni@uavtech.in", 2021,
             "Lead GNC Engineer, AeroDynamics India", "https://linkedin.com/in/sanjana-pai-gnc",
             1, "Vendor Direct Delivery", "BlueDart AWB #409281742 — Ordered directly to SIT Valachil", dstr(4),
             "Dispatched 1 matched 433 MHz telemetry pair with reference AVT-COMP-004 marked on the parcel.",
-            "in_transit", "", None, "", 1, ts(-2)
+            "in_transit", "", None, "", None, "", "", 1, ts(-2)
         ),
         (
-            req_id["AVT-COMP-005"], uid.get("deepak.alumni@aerospace.in"), "Deepak M. K.", "deepak.alumni@aerospace.in", 2019,
+            req_id["AVT-COMP-005"], uid.get("deepak.alumni@aerospace.in"), "AVT-ALM-2019-001", "Deepak M. K.", "deepak.alumni@aerospace.in", 2019,
             "Founder & Systems Engineer, Lakshya Space", "https://linkedin.com/in/deepak-mk-lakshyaspace",
             1, "Direct Courier Shipment", "DTDC Express #D88421094 — Delivered to Lab 202", dstr(-14),
             "Calibrated 100 kg S-type load cell with mounting rod ends contributed for Lakshya-SR2 static-fire tests.",
             "received", dstr(-13), uid.get("hod.aero@sitmng.ac.in"),
-            "Received in excellent condition at the Department of Aeronautical Engineering and inducted into Lab 202.", 1, ts(-18)
+            "Received in excellent condition at the Department of Aeronautical Engineering and inducted into Lab 202.",
+            None, "LAK-ALM-001", "HOD-AUTH-2026-001", 1, ts(-18)
         ),
         (
-            req_id["AVT-COMP-006"], uid.get("varun.alumni@xrflight.io"), "Varun Acharya", "varun.alumni@xrflight.io", 2022,
+            req_id["AVT-COMP-006"], uid.get("varun.alumni@xrflight.io"), "AVT-ALM-2022-003", "Varun Acharya", "varun.alumni@xrflight.io", 2022,
             "XR Simulation Architect, SkySim Labs", "https://linkedin.com/in/varun-acharya-xr",
             2, "Vendor Direct Delivery", "Amazon Business Direct Delivery — Ref AVT-COMP-006", dstr(-10),
             "Contributed 2 active optical link cables directly to Lab 305 for Aero Parallax VR turbine benches.",
             "received", dstr(-9), uid.get("hod.aero@sitmng.ac.in"),
-            "Verified and inducted into Aero Parallax Studio (Lab 305) by the Head of Department.", 1, ts(-14)
+            "Verified and inducted into Aero Parallax Studio (Lab 305) by the Head of Department.",
+            None, "PAR-ALM-001", "HOD-AUTH-2026-002", 1, ts(-14)
         ),
     ]
     conn.executemany(
         """
         INSERT INTO component_contributions (
-            request_id, alumni_user_id, alumni_name, alumni_email, alumni_batch, alumni_org,
+            request_id, alumni_user_id, alumni_reg_no, alumni_name, alumni_email, alumni_batch, alumni_org,
             alumni_linkedin, quantity_pledged, dispatch_method, courier_tracking, expected_delivery_date,
-            notes, status, received_at, verified_by, recognition_message, in_kind_confirmed, created_at
+            notes, status, received_at, verified_by, recognition_message,
+            inducted_item_id, inducted_asset_tag, hod_receipt_code, in_kind_confirmed, created_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         comp_contribs,
     )
+
+    # Induct the 2 HOD-verified received alumni components directly into their club inventory vaults with full donor mapping
+    seeded_inducts = [
+        (
+            "LAK-ALM-001", "lakshya", "Zemic 100 kg S-Type Alloy Steel Load Cell & Instrumentation Amplifier",
+            "Test Instrumentation", "Zemic", "H3-C3-100kg-3B", 1, "rig",
+            "Bay L1 — Alumni Contributed Instrumentation",
+            "100 kg rated tension/compression S-type load cell with 2.0 mV/V sensitivity, shielded 4-wire cable, M12 mounting threads, paired with high-speed 24-bit amplifier.",
+            "/static/images/club-lakshya.jpg",
+            "Deepak M. K.", "deepak.alumni@aerospace.in", "AVT-ALM-2019-001", 2019,
+            "Founder & Systems Engineer, Lakshya Space", "https://linkedin.com/in/deepak-mk-lakshyaspace",
+            "HOD-AUTH-2026-001", dstr(-13),
+        ),
+        (
+            "PAR-ALM-001", "parallax", "5 m Active Optical USB-C Link Cable (5 Gbps OpenXR Studio Grade)",
+            "XR Accessories", "Active Optical", "USB32-OPT-5M", 2, "units",
+            "Lab 305 — Alumni Contributed XR Bench",
+            "Lightweight 5-meter fiber-optic USB-C data and power tether rated at 5 Gbps with right-angle headset connector for RTX 4070 PCVR turbine visualization.",
+            "/static/images/club-parallax.jpg",
+            "Varun Acharya", "varun.alumni@xrflight.io", "AVT-ALM-2022-003", 2022,
+            "XR Simulation Architect, SkySim Labs", "https://linkedin.com/in/varun-acharya-xr",
+            "HOD-AUTH-2026-002", dstr(-9),
+        ),
+    ]
+    for (
+        tag, slug, name, cat, mfg, model, qty, unit, bin_loc, specs, img_url,
+        d_name, d_email, d_reg, d_batch, d_org, d_li, auth_code, rec_date
+    ) in seeded_inducts:
+        cc_row = conn.execute(
+            "SELECT id FROM component_contributions WHERE inducted_asset_tag = ?", (tag,)
+        ).fetchone()
+        cc_id = cc_row["id"] if cc_row else None
+        existing_inv = conn.execute("SELECT id FROM inventory_items WHERE asset_tag = ?", (tag,)).fetchone()
+        if not existing_inv:
+            cur = conn.execute(
+                """
+                INSERT INTO inventory_items (
+                    club_slug, asset_tag, name, category, manufacturer, model_number, item_type,
+                    total_qty, available_qty, unit, bin_location, condition_status, specs,
+                    image_url, datasheet_url, allow_non_member_borrow, requires_faculty_signoff,
+                    donor_name, donor_email, donor_reg_no, donor_batch, donor_org, donor_linkedin,
+                    donor_contribution_id, hod_receipt_code, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, 'returnable', ?, ?, ?, ?, 'Good', ?, ?, '', 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    slug, tag, name, cat, mfg, model, qty, qty, unit, bin_loc, specs, img_url,
+                    d_name, d_email, d_reg, d_batch, d_org, d_li, cc_id, auth_code, ts(-9),
+                ),
+            )
+            inv_id = cur.lastrowid
+            for i in range(1, qty + 1):
+                sn = f"SN-{tag.replace('-', '')}-{i:03d}"
+                conn.execute(
+                    """
+                    INSERT INTO inventory_serial_units (item_id, serial_number, unit_status, assigned_to_usn, purchase_date, calibration_date, unit_notes)
+                    VALUES (?, ?, 'Available', '', ?, ?, ?)
+                    """,
+                    (inv_id, sn, rec_date, rec_date, f"Contributed by {d_name} ({d_reg}) · Authenticated by Dr. Praveen Shenoy ({auth_code})"),
+                )
+            if cc_id:
+                conn.execute("UPDATE component_contributions SET inducted_item_id = ? WHERE id = ?", (inv_id, cc_id))

@@ -625,15 +625,48 @@ class AvartanPlatformTest(unittest.TestCase):
         )
         self.assertEqual(st_app, 200)
 
-        # 4. Alumnus pledge without in-kind confirmation is rejected (400)
+        # 4. One-time Alumni registration with LinkedIn profile generates permanent Avartan Alumni ID
+        st_reg, reg_res, _ = self._req(
+            "POST",
+            "/api/auth/register-alumni",
+            {
+                "full_name": "Kiran Rao",
+                "email": "kiran.rao@aero-alumni.in",
+                "password": "kiranpassword2026",
+                "batch_year": 2018,
+                "company_or_title": "Senior Avionics Architect, Bharat UAV Systems",
+                "linkedin_url": "https://linkedin.com/in/kiran-rao-avionics",
+                "former_club": "saosc",
+                "non_monetary_pledge": True,
+            },
+        )
+        self.assertEqual(st_reg, 201, f"Alumni registration failed: {reg_res}")
+        alumni_reg_no = reg_res["alumni_reg_no"]
+        self.assertTrue(alumni_reg_no.startswith("AVT-ALM-2018-"))
+        self.assertEqual(reg_res["user"]["linkedin_url"], "https://linkedin.com/in/kiran-rao-avionics")
+
+        # Lookup by permanent Alumni ID automatically maps full profile without retyping
+        st_lkp, lkp_res, _ = self._req("GET", f"/api/alumni/lookup?q={alumni_reg_no}")
+        self.assertEqual(st_lkp, 200, f"Alumni lookup failed: {lkp_res}")
+        self.assertTrue(lkp_res["found"])
+        self.assertEqual(lkp_res["profile"]["full_name"], "Kiran Rao")
+        self.assertEqual(lkp_res["profile"]["linkedin_url"], "https://linkedin.com/in/kiran-rao-avionics")
+
+        # Sign-in also works directly with the permanent Avartan Alumni ID
+        st_id_login, id_login_res, _ = self._req(
+            "POST",
+            "/api/auth/login",
+            {"identifier": alumni_reg_no, "password": "kiranpassword2026"},
+        )
+        self.assertEqual(st_id_login, 200, f"Alumni ID login failed: {id_login_res}")
+        self.assertEqual(id_login_res["user"]["alumni_reg_no"], alumni_reg_no)
+
+        # 5. Alumnus pledge without in-kind confirmation is rejected (400)
         st_bad_plg, _, _ = self._req(
             "POST",
             f"/api/alumni/component-requests/{req_id}/pledge",
             {
-                "alumni_name": "Kiran Rao",
-                "alumni_email": "kiran.rao@aero-alumni.in",
-                "alumni_batch": 2018,
-                "alumni_org": "Senior Avionics Architect, Bharat UAV Systems",
+                "alumni_identifier": alumni_reg_no,
                 "quantity_pledged": 2,
                 "dispatch_method": "Direct Courier Shipment",
                 "in_kind_confirmed": False,
@@ -641,16 +674,12 @@ class AvartanPlatformTest(unittest.TestCase):
         )
         self.assertEqual(st_bad_plg, 400)
 
-        # 5. Valid in-kind component pledge with courier tracking -> succeeds (201)
+        # 6. Seamless in-kind component pledge using ONLY Alumni ID (zero repetitive personal fields) -> 201
         st_plg, pledged, _ = self._req(
             "POST",
             f"/api/alumni/component-requests/{req_id}/pledge",
             {
-                "alumni_name": "Kiran Rao",
-                "alumni_email": "kiran.rao@aero-alumni.in",
-                "alumni_batch": 2018,
-                "alumni_org": "Senior Avionics Architect, Bharat UAV Systems",
-                "alumni_linkedin": "https://linkedin.com/in/kiran-rao-avionics",
+                "alumni_identifier": alumni_reg_no,
                 "quantity_pledged": 2,
                 "dispatch_method": "Direct Courier Shipment",
                 "courier_tracking": "DTDC #Z9928172",
@@ -658,21 +687,63 @@ class AvartanPlatformTest(unittest.TestCase):
                 "in_kind_confirmed": True,
             },
         )
-        self.assertEqual(st_plg, 201, f"Alumni pledge failed: {pledged}")
+        self.assertEqual(st_plg, 201, f"Alumni seamless pledge failed: {pledged}")
+        self.assertEqual(pledged["alumni_name"], "Kiran Rao")
+        self.assertEqual(pledged["alumni_reg_no"], alumni_reg_no)
         contrib_id = pledged["id"]
 
-        # 6. HOD confirms physical receipt at SIT Valachil -> donor recognized on Patrons Wall & Honour Roll!
+        # 7. Non-HOD (SAOSC Club Lead) is strictly blocked from authenticating physical receipt (403)
+        lead_cookie = self._login("karthik.saosc@sitmng.ac.in")
+        st_non_hod, _, _ = self._req(
+            "POST",
+            f"/api/alumni/component-contributions/{contrib_id}/receive",
+            {"hod_password": "avartan2026"},
+            cookie=lead_cookie,
+        )
+        self.assertEqual(st_non_hod, 403)
+
+        # 8. HOD with wrong authentication password is rejected (401)
+        st_bad_pw, _, _ = self._req(
+            "POST",
+            f"/api/alumni/component-contributions/{contrib_id}/receive",
+            {"hod_password": "wrong-password"},
+            cookie=hod_cookie,
+        )
+        self.assertEqual(st_bad_pw, 401)
+
+        # 9. Dr. Praveen Shenoy authenticates physical receipt -> issues HOD-AUTH code & inducts directly into SAOSC Inventory
         st_rcv, rcv_res, _ = self._req(
             "POST",
             f"/api/alumni/component-contributions/{contrib_id}/receive",
-            {"recognition_message": "Verified and inducted into SAOSC Lab 104 by Dr. Praveen Shenoy."},
+            {
+                "hod_password": "avartan2026",
+                "asset_tag": "SAOSC-ALM-099",
+                "bin_location": "Rack A3 — Alumni Contributed Stock",
+                "recognition_message": "Verified and inducted into SAOSC Lab 104 by Dr. Praveen Shenoy.",
+            },
             cookie=hod_cookie,
         )
-        self.assertEqual(st_rcv, 200, f"Receipt confirmation failed: {rcv_res}")
+        self.assertEqual(st_rcv, 200, f"HOD receipt authentication failed: {rcv_res}")
+        self.assertEqual(rcv_res["asset_tag"], "SAOSC-ALM-099")
+        self.assertTrue(rcv_res["hod_receipt_code"].startswith("HOD-AUTH-"))
 
+        # Verify inducted asset exists in SAOSC Inventory Vault with full donor mapping & 2 serialized units
+        st_inv, inv_res, _ = self._req("GET", "/api/inventory/by-tag/SAOSC-ALM-099", cookie=hod_cookie)
+        self.assertEqual(st_inv, 200, f"Inducted asset lookup failed: {inv_res}")
+        inv_item = inv_res["item"]
+        self.assertEqual(inv_item["club_slug"], "saosc")
+        self.assertEqual(inv_item["donor_name"], "Kiran Rao")
+        self.assertEqual(inv_item["donor_reg_no"], alumni_reg_no)
+        self.assertEqual(inv_item["donor_linkedin"], "https://linkedin.com/in/kiran-rao-avionics")
+        self.assertEqual(inv_item["hod_receipt_code"], rcv_res["hod_receipt_code"])
+        self.assertEqual(len(inv_item["serial_units"]), 2)
+
+        # Verify donor recognition on Patrons Wall (with asset tag + auth code) & Honour Roll
         _, portal_final, _ = self._req("GET", "/api/alumni/portal")
-        patrons_emails = [p["alumni_email"] for p in portal_final["component_patrons"]]
-        self.assertIn("kiran.rao@aero-alumni.in", patrons_emails)
+        kiran_patron = next(p for p in portal_final["component_patrons"] if p["alumni_email"] == "kiran.rao@aero-alumni.in")
+        self.assertEqual(kiran_patron["inducted_asset_tag"], "SAOSC-ALM-099")
+        self.assertEqual(kiran_patron["hod_receipt_code"], rcv_res["hod_receipt_code"])
+        self.assertEqual(kiran_patron["alumni_reg_no"], alumni_reg_no)
 
         kiran_honor = next(h for h in portal_final["honour_roll"] if h["email"] == "kiran.rao@aero-alumni.in")
         self.assertEqual(kiran_honor["components_count"], 1)

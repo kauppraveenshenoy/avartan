@@ -271,6 +271,11 @@ class AvartanHandler(BaseHTTPRequestHandler):
             self._send_json(200, api.get_alumni_portal(conn, user))
             return
 
+        if path == "/api/alumni/lookup":
+            q = (query.get("q") or [""])[0]
+            self._send_json(200, api.lookup_alumni(conn, q))
+            return
+
         if path == "/api/governance/dashboard":
             self._send_json(200, api.get_governance_dashboard(conn, user))
             return
