@@ -2994,7 +2994,7 @@ def _list_component_requests(conn: sqlite3.Connection, user: dict[str, Any] | No
         rd["hod_assign_lab"] = bool(rd.get("hod_assign_lab"))
         rd["item_condition"] = rd.get("item_condition") or "Brand New"
         rd["club_display_label"] = (
-            "HOD Discretion · Best-Fit Lab"
+            "Received by HOD Only"
             if (rd["hod_assign_lab"] and rd["status"] != "received")
             else rd["club_short_name"]
         )
@@ -3305,7 +3305,7 @@ def _build_pledge_receipt(
     is_joint_collab = bool(raw_cos or c.get("pledge_type") == "joint_share")
 
     target_lab_label = (
-        "Head of Department Discretion (Assigned on Arrival)"
+        "Received Exclusively by Head of Department (Lab Allocated by HOD on Arrival)"
         if (c.get("hod_assign_lab") and c.get("status") != "received")
         else c["club_name"]
     )
@@ -3316,6 +3316,7 @@ def _build_pledge_receipt(
         "pledge_receipt_no": receipt_no,
         "request_code": c["request_code"],
         "issued_at": c["created_at"],
+        "authorized_receiver": "Dr. Praveen Shenoy, Professor & Head of Department (HOD Only)",
         "is_alumni_initiated": bool(c.get("is_alumni_initiated")),
         "is_joint_collab": is_joint_collab,
         "pledge_type": c["pledge_type"],
@@ -3576,27 +3577,15 @@ def create_voluntary_alumni_shipment(
     if method not in VALID_DISPATCH_METHODS:
         raise APIError(400, f"Invalid dispatch_method. Choose from: {', '.join(VALID_DISPATCH_METHODS)}")
 
-    raw_club = str(payload.get("club_slug", "hod_discretion")).strip().lower()
-    if raw_club in ("", "hod_discretion", "department", "any"):
-        club_slug = "saosc"
-        hod_assign_lab = 1
-        default_proj = (
-            "Joint Alumni Collaboration — Single-Source Shipment (HOD Lab Assignment)"
-            if is_joint_collab
-            else "Voluntary Alumni Laboratory Contribution (HOD Lab Assignment)"
-        )
-    elif raw_club in VALID_CLUBS:
-        club_slug = raw_club
-        hod_assign_lab = 0
-        club_row = conn.execute("SELECT short_name FROM clubs WHERE slug = ?", (club_slug,)).fetchone()
-        cname = club_row["short_name"] if club_row else club_slug.upper()
-        default_proj = (
-            f"Joint Alumni Collaboration for {cname} (Single-Source Shipment)"
-            if is_joint_collab
-            else f"Voluntary Alumni Contribution for {cname}"
-        )
-    else:
-        raise APIError(400, "Target laboratory must be saosc, lakshya, parallax, or hod_discretion.")
+    # All voluntary hardware shipments are received exclusively by the Head of Department
+    # (Dr. Praveen Shenoy), who allocates the hardware to the appropriate laboratory upon physical receipt.
+    club_slug = "saosc"
+    hod_assign_lab = 1
+    default_proj = (
+        "Joint Alumni Collaboration — Single-Source Shipment (Received by HOD Only)"
+        if is_joint_collab
+        else "Voluntary Alumni Hardware Contribution (Received by HOD Only)"
+    )
 
     condition = str(payload.get("item_condition", "Brand New")).strip()
     if condition not in ("Brand New", "Industry Surplus — Tested Working"):

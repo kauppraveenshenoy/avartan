@@ -3251,8 +3251,8 @@
             <span class="mono" style="font-size:0.7rem;color:#fde68a;letter-spacing:0.08em;text-transform:uppercase;font-weight:700;">Mandatory Shipping Address — Head of Department Only</span>
             <button type="button" class="btn btn-hero-ghost btn-xs" id="btn-copy-vol-addr">Copy HoD Address</button>
           </div>
-          <div style="font-size:0.84rem;line-height:1.55;">
-            <strong>${esc(addr.recipient || "Dr. Praveen Shenoy, Professor & Head of Department")}</strong><br/>
+          <div style="font-size:0.85rem;color:#ffffff;line-height:1.55;">
+            <strong style="color:#ffffff;">${esc(addr.recipient || "Dr. Praveen Shenoy, Professor & Head of Department")}</strong><br/>
             ${esc(addr.department || "Department of Aeronautical Engineering")}, ${esc(addr.institution || "Srinivas Institute of Technology")}<br/>
             ${esc(addr.street || "Valachil, Merlapadavu")}, ${esc(addr.city_pin || "Mangaluru — 574143, Karnataka, India")}
           </div>
@@ -3290,13 +3290,11 @@
             </select>
           </div>
           <div class="form-field">
-            <label>Preferred Receiving Laboratory *</label>
-            <select class="select" name="club_slug" required>
-              <option value="hod_discretion">HOD Discretion — Assign to Best-Fit Lab (Recommended)</option>
-              <option value="saosc">SAOSC — Open-Source Drones &amp; RC Planes (Lab 104)</option>
-              <option value="lakshya">Srinivas Lakshya Innovation Centre — Rockets &amp; CubeSats (Lab 202)</option>
-              <option value="parallax">Aero Parallax — AR / VR &amp; Digital Twins (Lab 305)</option>
-            </select>
+            <label>Authorized Receiver (Exclusive — HOD Only)</label>
+            <input class="input" type="text" value="Dr. Praveen Shenoy — Head of Department (Only)" readonly style="background:var(--surface-alt);font-weight:600;color:var(--ink);cursor:not-allowed;" />
+            <div style="font-size:0.73rem;color:var(--ink-muted);margin-top:4px;">
+              Received exclusively by the HOD (no other recipient). Internal lab allocation is performed by Dr. Praveen Shenoy upon arrival.
+            </div>
           </div>
           <div class="form-field">
             <label>Hardware Condition *</label>
@@ -3415,7 +3413,6 @@
               alumni_identifier: resolver.getIdentifier(),
               component_name: fd.get("component_name"),
               category: fd.get("category"),
-              club_slug: fd.get("club_slug"),
               item_condition: fd.get("item_condition"),
               manufacturer_model: fd.get("manufacturer_model"),
               quantity_pledged: Number(fd.get("quantity_pledged") || 1),
@@ -3494,7 +3491,9 @@
             <tr><td class="k">Organization</td><td>${esc(r.donor_org)}</td></tr>
             ${coHtml ? `<tr><td class="k">Co-Contributing Alumni (${coList.length})</td><td>${coHtml}</td></tr>` : ""}
             <tr><td class="k">Component / Equipment</td><td><strong>${esc(r.component_name)}</strong>${r.manufacturer_model ? ` · ${esc(r.manufacturer_model)}` : ""}</td></tr>
-            <tr><td class="k">Category &amp; Target Lab</td><td>${esc(r.category)} · ${esc(r.target_lab_label)}</td></tr>
+            <tr><td class="k">Category</td><td>${esc(r.category)}</td></tr>
+            <tr><td class="k">Authorized Receiver</td><td><strong>${esc(r.authorized_receiver || "Dr. Praveen Shenoy, Professor & Head of Department (HOD Only)")}</strong></td></tr>
+            <tr><td class="k">Internal Lab Allocation</td><td>${esc(r.target_lab_label)}</td></tr>
             <tr><td class="k">Quantity &amp; Condition</td><td><strong>×${esc(r.quantity_pledged)} ${esc(r.unit)}</strong> (${esc(r.item_condition)})</td></tr>
             <tr><td class="k">Attached Purchase Bill</td><td><strong>${esc(r.bill_filename || "Attached Vendor Bill")}</strong> (Pricing disclosed exclusively in bill)</td></tr>
             <tr><td class="k">Dispatch Method</td><td>${esc(r.dispatch_method)}${r.courier_tracking ? ` · Ref: ${esc(r.courier_tracking)}` : ""}${r.expected_delivery_date ? ` · ETA: ${esc(r.expected_delivery_date)}` : ""}</td></tr>
@@ -3569,7 +3568,7 @@
             <div>
               <div style="font-size:0.7rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--ink-subtle);font-weight:700;">Hardware Commitment</div>
               <strong>${esc(r.component_name)}</strong><br/>
-              <span style="color:var(--ink-muted);">×${esc(r.quantity_pledged)} ${esc(r.unit)} (${esc(r.item_condition || "Brand New")}) · ${esc(r.target_lab_label)}</span>
+              <span style="color:var(--ink-muted);">×${esc(r.quantity_pledged)} ${esc(r.unit)} (${esc(r.item_condition || "Brand New")}) · Receiver: <strong>Dr. Praveen Shenoy (HOD Only)</strong></span>
             </div>
             <div>
               <div style="font-size:0.7rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--ink-subtle);font-weight:700;">Dispatch &amp; Tracking</div>
@@ -3737,7 +3736,7 @@
           <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
             <div>
               <strong>${esc(compName)}</strong> (${isJoint ? `Single-Source Joint Alumni Collaboration · ${totalCollabAlumni} Alumni · ×${contrib.quantity_pledged} ${esc(unit)}` : `×${contrib.quantity_pledged} ${esc(unit)}`})<br/>
-              <span style="font-size:0.82rem;">Target Laboratory: <strong>${esc(isHodAssign ? "HOD Discretion (Select Below)" : clubLabel)}</strong> · ${isJoint ? "Lead Alumnus (Single-Source Shipper)" : "Donor"}: <strong>${esc(contrib.alumni_name)}</strong>${contrib.alumni_reg_no ? ` (<span class="mono">${esc(contrib.alumni_reg_no)}</span>)` : ""}${contrib.is_anonymous ? ` · <em>Publicly Anonymous</em>` : ""}</span>
+              <span style="font-size:0.82rem;">Authorized Receiver: <strong>Dr. Praveen Shenoy (HOD Only)</strong> · Internal Allocation: <strong>${esc(isHodAssign ? "Select Laboratory Below" : clubLabel)}</strong> · ${isJoint ? "Lead Alumnus (Single-Source Shipper)" : "Donor"}: <strong>${esc(contrib.alumni_name)}</strong>${contrib.alumni_reg_no ? ` (<span class="mono">${esc(contrib.alumni_reg_no)}</span>)` : ""}${contrib.is_anonymous ? ` · <em>Publicly Anonymous</em>` : ""}</span>
             </div>
             <span class="asset-tag-pill">${esc(contrib.pledge_receipt_no || reqCode)}</span>
           </div>
@@ -3781,7 +3780,7 @@
           </div>
 
           <div class="form-field full">
-            <label>Receiving Laboratory for Serialized Inventory Induction ${isHodAssign ? "(Alumnus Left Assignment to HOD Discretion) *" : "*"}</label>
+            <label>Internal Laboratory Allocation by HOD (After Physical Receipt by Dr. Praveen Shenoy) *</label>
             <select class="select" name="target_club_slug" id="hod-rec-club-select" required>
               <option value="saosc" ${slug === "saosc" ? "selected" : ""}>SAOSC — Open-Source Drones &amp; RC Planes (Lab 104)</option>
               <option value="lakshya" ${slug === "lakshya" ? "selected" : ""}>Srinivas Lakshya Innovation Centre — Rockets &amp; CubeSats (Lab 202)</option>

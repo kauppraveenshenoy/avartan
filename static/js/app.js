@@ -1844,7 +1844,7 @@
                       }
 
                       <div style="font-size:0.76rem;color:var(--ink-subtle);">
-                        ${isVoluntary ? "Voluntarily Contributed by" : "Requested by"} <strong>${esc(r.requested_by_name)}</strong>${r.requested_by_usn ? ` (<span class="mono">${esc(r.requested_by_usn)}</span>)` : ""} · ${esc(r.hod_assign_lab && r.status !== "received" ? "Department of Aeronautical Engineering (HOD Lab Assignment)" : r.club_location || "SIT Mangaluru")}
+                        ${isVoluntary ? "Voluntarily Contributed by" : "Requested by"} <strong>${esc(r.requested_by_name)}</strong>${r.requested_by_usn ? ` (<span class="mono">${esc(r.requested_by_usn)}</span>)` : ""} · ${esc(r.hod_assign_lab && r.status !== "received" ? "Authorized Receiver: Dr. Praveen Shenoy (HOD Only)" : "Receiver: Dr. Praveen Shenoy (HOD Only) · For " + (r.club_short_name || "SIT Aero"))}
                       </div>
 
                       ${
@@ -4114,7 +4114,7 @@
                       <span class="badge badge-blue" style="margin-left:6px;">${esc(sh.status === "in_transit" ? "In Transit" : "Pledged")}</span>
                       ${sh.is_alumni_initiated ? `<span class="badge badge-green" style="margin-left:6px;">Voluntary Alumni Shipment</span>` : ""}
                       ${sh.is_joint_collab ? `<span class="badge badge-blue" style="margin-left:6px;">Joint Collaboration (${sh.collaborators_count || 1 + coList.length} Alumni)</span>` : ""}
-                      <strong style="display:block;margin-top:4px;">${esc(sh.component_name)} (×${sh.quantity_pledged} ${esc(sh.unit)}) — ${esc(sh.hod_assign_lab ? "HOD Discretion (Assign Lab on Receipt)" : sh.club_short_name)}</strong>
+                      <strong style="display:block;margin-top:4px;">${esc(sh.component_name)} (×${sh.quantity_pledged} ${esc(sh.unit)}) — ${esc(sh.hod_assign_lab ? "Received by HOD Only (Allocate Lab on Receipt)" : "Received by HOD Only · For " + sh.club_short_name)}</strong>
                       <small style="color:var(--ink-muted)">${sh.is_joint_collab ? "Lead Alumnus" : "Contributed by"} <strong>${esc(sh.alumni_name)}</strong>${sh.alumni_reg_no ? ` (<span class="mono">${esc(sh.alumni_reg_no)}</span>)` : ""}${coList.length ? ` · Co-Contributors: ${coList.map((co) => `${esc(co.name)}${co.alumni_reg_no ? ` (${esc(co.alumni_reg_no)})` : ""}`).join(", ")}` : ""} · ${esc(sh.alumni_org)} · ${esc(sh.dispatch_method)}${sh.courier_tracking ? ` · Ref: ${esc(sh.courier_tracking)}` : ""}</small>
                     </div>
                     <div class="toolbar-group">

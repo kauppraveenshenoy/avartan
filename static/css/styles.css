@@ -3390,6 +3390,7 @@ tbody tr:hover {
 
 .shipping-inline-box {
   background: linear-gradient(135deg, #07152e 0%, #0f2b57 100%);
+  color: #f8fafc;
   border: 1px solid rgba(125, 211, 252, 0.34);
   border-radius: var(--radius-md);
   padding: 14px 16px;

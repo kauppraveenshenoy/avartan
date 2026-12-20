@@ -1269,7 +1269,7 @@ class AvartanPlatformTest(unittest.TestCase):
         self.assertIsNotNone(gift1, "Seeded AVT-GIFT-001 voluntary alumni shipment missing")
         self.assertTrue(gift1["is_alumni_initiated"])
         self.assertTrue(gift1["hod_assign_lab"])
-        self.assertEqual(gift1["club_display_label"], "HOD Discretion · Best-Fit Lab")
+        self.assertEqual(gift1["club_display_label"], "Received by HOD Only")
 
         # 2. Voluntary shipment without in_kind_confirmed OR without compulsory bill is rejected (400)
         st_bad, _, _ = self._req(
@@ -1427,7 +1427,7 @@ class AvartanPlatformTest(unittest.TestCase):
                 ],
                 "component_name": "FLIR A50 Thermal Imaging Camera for Composite Inspection",
                 "category": "Propulsion & Test Instrumentation",
-                "club_slug": "hod_discretion",
+                "club_slug": "saosc",
                 "item_condition": "Brand New",
                 "manufacturer_model": "Teledyne FLIR A50-R",
                 "quantity_pledged": 1,
@@ -1441,6 +1441,7 @@ class AvartanPlatformTest(unittest.TestCase):
         )
         self.assertEqual(st_j1, 201, f"Single-source joint voluntary shipment failed: {j1}")
         self.assertTrue(j1["pledge_receipt_no"].startswith("AVT-SHP-"))
+        self.assertTrue(j1["hod_assign_lab"], "Voluntary shipment must always be locked to HOD-only receipt regardless of club_slug")
         self.assertTrue(j1["allow_joint_pledge"])
         self.assertTrue(j1["is_joint_collab"])
         self.assertEqual(j1["collaborators_count"], 2)
