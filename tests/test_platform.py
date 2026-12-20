@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import http.client
 import json
 import os
@@ -9,6 +10,10 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+
+SAMPLE_PDF_B64 = base64.b64encode(
+    b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
+).decode("ascii")
 
 os.environ["AVARTAN_QUIET"] = "1"
 
@@ -29,6 +34,7 @@ class AvartanPlatformTest(unittest.TestCase):
         AvartanHandler.db_path = cls.db_path
         cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), AvartanHandler)
         cls.port = cls.httpd.server_address[1]
+        cls._created_bill_files: list[Path] = []
         cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
         cls.thread.start()
 
@@ -37,6 +43,17 @@ class AvartanPlatformTest(unittest.TestCase):
         cls.httpd.shutdown()
         cls.httpd.server_close()
         cls._tmpdir.cleanup()
+        for fpath in cls._created_bill_files:
+            try:
+                if fpath.exists():
+                    fpath.unlink()
+            except OSError:
+                pass
+
+    def _track_bill(self, bill_url: str) -> None:
+        if bill_url and bill_url.startswith("/static/uploads/bills/"):
+            p = Path(__file__).resolve().parent.parent / bill_url.lstrip("/")
+            self.__class__._created_bill_files.append(p)
 
     def _req(
         self,
@@ -661,7 +678,7 @@ class AvartanPlatformTest(unittest.TestCase):
         self.assertEqual(st_id_login, 200, f"Alumni ID login failed: {id_login_res}")
         self.assertEqual(id_login_res["user"]["alumni_reg_no"], alumni_reg_no)
 
-        # 5. Alumnus pledge without in-kind confirmation is rejected (400)
+        # 5. Alumnus pledge without in-kind confirmation OR without compulsory component bill is rejected (400)
         st_bad_plg, _, _ = self._req(
             "POST",
             f"/api/alumni/component-requests/{req_id}/pledge",
@@ -670,11 +687,25 @@ class AvartanPlatformTest(unittest.TestCase):
                 "quantity_pledged": 2,
                 "dispatch_method": "Direct Courier Shipment",
                 "in_kind_confirmed": False,
+                "bill_filename": "mauch-invoice.pdf",
+                "bill_content_base64": SAMPLE_PDF_B64,
             },
         )
         self.assertEqual(st_bad_plg, 400)
 
-        # 6. Seamless in-kind component pledge using ONLY Alumni ID (zero repetitive personal fields) -> 201
+        st_no_bill, no_bill_res, _ = self._req(
+            "POST",
+            f"/api/alumni/component-requests/{req_id}/pledge",
+            {
+                "alumni_identifier": alumni_reg_no,
+                "quantity_pledged": 2,
+                "dispatch_method": "Direct Courier Shipment",
+                "in_kind_confirmed": True,
+            },
+        )
+        self.assertEqual(st_no_bill, 400, f"Expected 400 when component bill omitted, got: {no_bill_res}")
+
+        # 6. Seamless in-kind component pledge using ONLY Alumni ID + compulsory purchase bill -> 201
         st_plg, pledged, _ = self._req(
             "POST",
             f"/api/alumni/component-requests/{req_id}/pledge",
@@ -685,11 +716,15 @@ class AvartanPlatformTest(unittest.TestCase):
                 "courier_tracking": "DTDC #Z9928172",
                 "expected_delivery_date": "2027-01-12",
                 "in_kind_confirmed": True,
+                "bill_filename": "mauch-pl200-bill.pdf",
+                "bill_content_base64": SAMPLE_PDF_B64,
             },
         )
         self.assertEqual(st_plg, 201, f"Alumni seamless pledge failed: {pledged}")
         self.assertEqual(pledged["alumni_name"], "Kiran Rao")
         self.assertEqual(pledged["alumni_reg_no"], alumni_reg_no)
+        self.assertTrue(pledged["bill_file_url"].startswith("/static/uploads/bills/"))
+        self._track_bill(pledged["bill_file_url"])
         contrib_id = pledged["id"]
 
         # 7. Non-HOD (SAOSC Club Lead) is strictly blocked from authenticating physical receipt (403)
@@ -828,10 +863,10 @@ class AvartanPlatformTest(unittest.TestCase):
         self.assertEqual(found["feedback_count"], 1)
         self.assertEqual(found["feedback"][0]["alumni_reg_no"], "AVT-ALM-2021-002")
 
-    def test_14_joint_consortium_anonymous_shipment_tracker_and_hod_badge(self) -> None:
+    def test_14_single_source_joint_collab_anonymous_tracker_and_hod_badge(self) -> None:
         hod_cookie = self._login("hod.aero@sitmng.ac.in")
 
-        # 1. Publish a high-value Joint Alumni Equipment Consortium request (₹1,00,000)
+        # 1. Publish a Joint Alumni Collaboration lab equipment request (ZERO money fields stored)
         st_req, req_res, _ = self._req(
             "POST",
             "/api/alumni/component-requests",
@@ -846,62 +881,58 @@ class AvartanPlatformTest(unittest.TestCase):
                 "unit": "system",
                 "priority": "Essential",
                 "allow_joint_pledge": True,
-                "estimated_cost_inr": 100000,
-                "target_contributors": 2,
             },
             cookie=hod_cookie,
         )
         self.assertEqual(st_req, 201, f"Joint request creation failed: {req_res}")
         req_id = req_res["id"]
 
-        # 2. Alumnus 1 (Deepak M. K., public) co-pledges ₹60,000
+        # 2. Lead Alumnus (Deepak M. K., public) leads single-source shipment & enters Co-Contributor (Sanjana Pai, ANONYMOUS) + attaches bill
         st_p1, p1, _ = self._req(
             "POST",
             f"/api/alumni/component-requests/{req_id}/pledge",
             {
                 "alumni_identifier": "AVT-ALM-2019-001",
-                "pledge_type": "joint_share",
-                "pledged_share_inr": 60000,
+                "is_joint_collab": True,
+                "quantity_pledged": 1,
                 "is_anonymous": False,
+                "co_contributors": [
+                    {"identifier": "AVT-ALM-2021-002", "is_anonymous": True},
+                ],
+                "dispatch_method": "Joint Alumni Collaboration (Single-Source Shipment)",
+                "bill_filename": "ati-balance-vendor-invoice.pdf",
+                "bill_content_base64": SAMPLE_PDF_B64,
                 "in_kind_confirmed": True,
             },
         )
-        self.assertEqual(st_p1, 201, f"Co-pledge 1 failed: {p1}")
+        self.assertEqual(st_p1, 201, f"Single-source joint collaboration pledge failed: {p1}")
+        self.assertEqual(p1["collaborators_count"], 2)
+        self.assertEqual(p1.get("pledged_share_inr", 0), 0)
+        self.assertTrue(p1["bill_file_url"].startswith("/static/uploads/bills/"))
+        self._track_bill(p1["bill_file_url"])
         c1_id = p1["id"]
 
-        # 3. Alumnus 2 (Sanjana Pai, ANONYMOUS) co-pledges remaining ₹40,000
-        st_p2, p2, _ = self._req(
-            "POST",
-            f"/api/alumni/component-requests/{req_id}/pledge",
-            {
-                "alumni_identifier": "AVT-ALM-2021-002",
-                "pledge_type": "joint_share",
-                "pledged_share_inr": 40000,
-                "is_anonymous": True,
-                "in_kind_confirmed": True,
-            },
-        )
-        self.assertEqual(st_p2, 201, f"Anonymous co-pledge 2 failed: {p2}")
-        self.assertTrue(p2["is_anonymous"])
-        self.assertEqual(p2["alumni_name"], "Anonymous SIT Alumnus")
-
-        # Verify public portal masks anonymous alumnus identity while HOD retains internal record
+        # Verify public portal masks anonymous co-contributor identity while HOD retains internal record, and ZERO money is exposed
         _, pub_portal, _ = self._req("GET", "/api/alumni/portal")
         pub_req = next(r for r in pub_portal["component_requests"] if r["id"] == req_id)
-        self.assertEqual(pub_req["joint_progress_pct"], 100)
+        self.assertEqual(pub_req["estimated_cost_inr"], 0)
         self.assertEqual(pub_req["joint_contributors_count"], 2)
-        anon_row = next(c for c in pub_req["contributions"] if c["is_anonymous"])
-        self.assertIn("Anonymous SIT Alumnus", anon_row["alumni_name"])
-        self.assertEqual(anon_row["alumni_email"], "")
-        self.assertEqual(anon_row["alumni_reg_no"], "")
+        pub_contrib = pub_req["contributions"][0]
+        self.assertEqual(pub_contrib["pledged_share_inr"], 0)
+        self.assertEqual(len(pub_contrib["co_contributors"]), 1)
+        pub_co = pub_contrib["co_contributors"][0]
+        self.assertTrue(pub_co["is_anonymous"])
+        self.assertIn("Anonymous SIT Alumnus", pub_co["name"])
+        self.assertEqual(pub_co["alumni_reg_no"], "")
+        self.assertEqual(pub_co["email"], "")
 
         _, hod_portal, _ = self._req("GET", "/api/alumni/portal", cookie=hod_cookie)
         hod_req = next(r for r in hod_portal["component_requests"] if r["id"] == req_id)
-        hod_anon = next(c for c in hod_req["contributions"] if c["is_anonymous"])
-        self.assertEqual(hod_anon["alumni_name"], "Sanjana Pai")
-        self.assertIn("Publicly Anonymous", hod_anon.get("privacy_note", ""))
+        hod_co = hod_req["contributions"][0]["co_contributors"][0]
+        self.assertEqual(hod_co["name"], "Sanjana Pai")
+        self.assertIn("Publicly Anonymous", hod_co.get("privacy_note", ""))
 
-        # 4. Live shipment stage tracking: non-owner blocked (403), direct 'inducted' blocked (403), owner succeeds (200)
+        # 3. Live shipment stage tracking: non-owner blocked (403), direct 'inducted' blocked (403), Lead Alumnus succeeds (200)
         varun_cookie = self._login("varun.alumni@xrflight.io")
         st_bad_stg, _, _ = self._req(
             "POST",
@@ -926,14 +957,14 @@ class AvartanPlatformTest(unittest.TestCase):
             {
                 "shipment_stage": "arrived_sit",
                 "courier_tracking": "ATI Direct Freight #FR-2026-88",
-                "shipment_note": "Delivered to SIT Valachil Aeronautical Department desk.",
+                "shipment_note": "Delivered from single source to SIT Valachil Aeronautical Department desk.",
             },
             cookie=deepak_cookie,
         )
         self.assertEqual(st_ok_stg, 200, f"Stage update failed: {stg_res}")
         self.assertEqual(stg_res["shipment_stage"], "arrived_sit")
 
-        # 5. HOD authenticates consortium receipt, inducts into SAOSC inventory, & awards Badges of Honour + personalized note
+        # 4. HOD authenticates single-source joint shipment, inducts into SAOSC inventory, & awards Badges of Honour + HOD note
         personal_note = "Thank you for uniting to equip our subsonic wind-tunnel laboratory with a six-component balance."
         st_rcv, rcv_res, _ = self._req(
             "POST",
@@ -941,18 +972,16 @@ class AvartanPlatformTest(unittest.TestCase):
             {
                 "hod_password": "avartan2026",
                 "asset_tag": "SAOSC-ALM-088",
-                "bin_location": "Wind-Tunnel Bay 2 — Joint Alumni Consortium",
-                "badge_title": "Joint Consortium Patron",
+                "bin_location": "Wind-Tunnel Bay 2 — Joint Alumni Collaboration",
+                "badge_title": "Joint Collaboration Patron",
                 "hod_personal_note": personal_note,
-                "induct_entire_consortium": True,
             },
             cookie=hod_cookie,
         )
-        self.assertEqual(st_rcv, 200, f"Consortium receipt auth failed: {rcv_res}")
-        self.assertEqual(len(rcv_res["issued_badges"]), 2)
+        self.assertEqual(st_rcv, 200, f"Joint shipment receipt auth failed: {rcv_res}")
         self.assertTrue(rcv_res["badge_code"].startswith("AVT-HON-"))
 
-        # Check inducted asset credits Deepak + Anonymous Alumnus without exposing Sanjana's name to club members
+        # Check inducted asset credits Lead (Deepak) + Anonymous Co-Contributor without exposing Sanjana's name to club members
         lead_cookie = self._login("karthik.saosc@sitmng.ac.in")
         st_inv, inv_res, _ = self._req("GET", "/api/inventory/by-tag/SAOSC-ALM-088", cookie=lead_cookie)
         self.assertEqual(st_inv, 200)
@@ -960,10 +989,10 @@ class AvartanPlatformTest(unittest.TestCase):
         self.assertIn("Anonymous Alumnus", inv_res["item"]["donor_name"])
         self.assertNotIn("Sanjana", inv_res["item"]["donor_name"])
 
-        # Check Leaderboard (honour_roll) displays Badge of Honour + personalized HOD note for both Deepak & Anonymous Alumnus
+        # Check Leaderboard (honour_roll) credits BOTH Lead & Anonymous Co-Contributor with Badge of Honour + HOD note
         _, final_portal, _ = self._req("GET", "/api/alumni/portal")
         anon_honour = next(h for h in final_portal["honour_roll"] if h.get("is_anonymous"))
-        self.assertEqual(anon_honour["primary_badge"], "Joint Consortium Patron")
+        self.assertEqual(anon_honour["primary_badge"], "Joint Collaboration Patron")
         self.assertEqual(anon_honour["latest_hod_note"], personal_note)
 
     def test_15_zero_retype_alumni_and_enrollment_code_everywhere(self) -> None:
@@ -1242,7 +1271,7 @@ class AvartanPlatformTest(unittest.TestCase):
         self.assertTrue(gift1["hod_assign_lab"])
         self.assertEqual(gift1["club_display_label"], "HOD Discretion · Best-Fit Lab")
 
-        # 2. Voluntary shipment without in_kind_confirmed is rejected (400)
+        # 2. Voluntary shipment without in_kind_confirmed OR without compulsory bill is rejected (400)
         st_bad, _, _ = self._req(
             "POST",
             "/api/alumni/voluntary-shipments",
@@ -1254,11 +1283,28 @@ class AvartanPlatformTest(unittest.TestCase):
                 "quantity_pledged": 2,
                 "dispatch_method": "Direct Courier Shipment",
                 "in_kind_confirmed": False,
+                "bill_filename": "fluke-bill.pdf",
+                "bill_content_base64": SAMPLE_PDF_B64,
             },
         )
         self.assertEqual(st_bad, 400)
 
-        # 3. Alumnus logs voluntary shipment of their choice using ONLY Alumni Code (zero re-entry) + Anonymous + HOD Discretion
+        st_vol_nobill, _, _ = self._req(
+            "POST",
+            "/api/alumni/voluntary-shipments",
+            {
+                "alumni_identifier": "AVT-ALM-2021-002",
+                "component_name": "Fluke 17B+ Digital Multimeter",
+                "category": "Propulsion & Test Instrumentation",
+                "specifications": "Auto-ranging true-RMS avionics bench multimeter.",
+                "quantity_pledged": 2,
+                "dispatch_method": "Direct Courier Shipment",
+                "in_kind_confirmed": True,
+            },
+        )
+        self.assertEqual(st_vol_nobill, 400)
+
+        # 3. Alumnus logs voluntary shipment using ONLY Alumni Code + compulsory component bill + Anonymous + HOD Discretion
         st_vol, vol_res, _ = self._req(
             "POST",
             "/api/alumni/voluntary-shipments",
@@ -1276,6 +1322,8 @@ class AvartanPlatformTest(unittest.TestCase):
                 "courier_tracking": "BlueDart Air #BD-552091",
                 "expected_delivery_date": "2027-02-18",
                 "notes": "Tested in our flight controls lab; Dr. Praveen Shenoy may allocate to whichever club needs it most.",
+                "bill_filename": "vectornav-vn100-bill.pdf",
+                "bill_content_base64": SAMPLE_PDF_B64,
                 "is_anonymous": True,
                 "in_kind_confirmed": True,
             },
@@ -1287,6 +1335,8 @@ class AvartanPlatformTest(unittest.TestCase):
         self.assertTrue(vol_res["is_anonymous"])
         self.assertEqual(vol_res["alumni_name"], "Anonymous SIT Alumnus")
         self.assertEqual(vol_res["shipment_stage"], "in_transit")
+        self.assertTrue(vol_res["bill_file_url"].startswith("/static/uploads/bills/"))
+        self._track_bill(vol_res["bill_file_url"])
         contrib_id = vol_res["id"]
         gift_code = vol_res["request_code"]
 
@@ -1351,21 +1401,30 @@ class AvartanPlatformTest(unittest.TestCase):
             "Voluntary shipment anonymous patron Badge of Honour + HOD note missing from leaderboard",
         )
 
-    def test_18_instant_unique_receipt_hod_only_shipping_and_joint_group_contributions(self) -> None:
-        # 1. Verify Alumni Portal shipping address is exclusively Dr. Praveen Shenoy (HOD)
+    def test_18_instant_receipt_compulsory_bill_zero_money_and_single_source_collab(self) -> None:
+        # 1. Verify Alumni Portal shipping address is exclusively Dr. Praveen Shenoy (HOD) & zero money on seeded requests
         _, portal, _ = self._req("GET", "/api/alumni/portal")
         ship = portal["shipping_address"]
         self.assertIn("Dr. Praveen Shenoy", ship["recipient"])
         self.assertIn("Head of Department", ship["recipient"])
         self.assertIn("exclusively", ship.get("hod_only_policy", "").lower())
+        for req in portal["component_requests"]:
+            self.assertEqual(req.get("estimated_cost_inr", 0), 0)
+            for cc in req.get("contributions", []):
+                self.assertEqual(cc.get("pledged_share_inr", 0), 0)
+                self.assertTrue(bool(cc.get("bill_file_url")), f"Seeded contribution {cc['id']} missing bill_file_url")
 
-        # 2. Alumnus 1 initiates a Joint Alumni Group Voluntary Contribution -> gets instant unique AVT-SHP-... receipt
+        # 2. Lead Alumnus initiates a Voluntary Single-Source Joint Alumni Collaboration entering Co-Contributor Alumni Code + compulsory bill
         st_j1, j1, _ = self._req(
             "POST",
             "/api/alumni/voluntary-shipments",
             {
                 "alumni_identifier": "AVT-ALM-2019-001",
                 "allow_joint_pledge": True,
+                "is_joint_collab": True,
+                "co_contributors": [
+                    {"identifier": "AVT-ALM-2022-003", "is_anonymous": False},
+                ],
                 "component_name": "FLIR A50 Thermal Imaging Camera for Composite Inspection",
                 "category": "Propulsion & Test Instrumentation",
                 "club_slug": "hod_discretion",
@@ -1373,62 +1432,68 @@ class AvartanPlatformTest(unittest.TestCase):
                 "manufacturer_model": "Teledyne FLIR A50-R",
                 "quantity_pledged": 1,
                 "unit": "system",
-                "estimated_cost_inr": 80000,
-                "target_contributors": 2,
-                "pledged_share_inr": 45000,
                 "specifications": "464x348 thermal radiometric camera with Ethernet PoE for nozzle & composite thermal NDT.",
+                "dispatch_method": "Joint Alumni Collaboration (Single-Source Shipment)",
+                "bill_filename": "flir-a50-purchase-invoice.pdf",
+                "bill_content_base64": SAMPLE_PDF_B64,
                 "in_kind_confirmed": True,
             },
         )
-        self.assertEqual(st_j1, 201, f"Joint voluntary group creation failed: {j1}")
+        self.assertEqual(st_j1, 201, f"Single-source joint voluntary shipment failed: {j1}")
         self.assertTrue(j1["pledge_receipt_no"].startswith("AVT-SHP-"))
         self.assertTrue(j1["allow_joint_pledge"])
-        self.assertEqual(j1["receipt"]["pledge_receipt_no"], j1["pledge_receipt_no"])
-        self.assertIn("Dr. Praveen Shenoy", j1["receipt"]["shipping_address"]["recipient"])
-        vol_req_id = j1["request_id"]
+        self.assertTrue(j1["is_joint_collab"])
+        self.assertEqual(j1["collaborators_count"], 2)
+        self.assertEqual(len(j1["co_contributors"]), 1)
+        self.assertEqual(j1["co_contributors"][0]["name"], "Varun Acharya")
+        self.assertEqual(j1["co_contributors"][0]["alumni_reg_no"], "AVT-ALM-2022-003")
+        self.assertTrue(j1["bill_file_url"].startswith("/static/uploads/bills/"))
+        self._track_bill(j1["bill_file_url"])
+
+        # Instant receipt contains Lead + Co-Contributor + Attached Bill + HoD-Only address + ZERO rupee symbols
+        receipt = j1["receipt"]
+        self.assertEqual(receipt["pledge_receipt_no"], j1["pledge_receipt_no"])
+        self.assertIn("Dr. Praveen Shenoy", receipt["shipping_address"]["recipient"])
+        self.assertEqual(receipt["collaborators_count"], 2)
+        self.assertEqual(receipt["co_contributors"][0]["name"], "Varun Acharya")
+        self.assertEqual(receipt["bill_file_url"], j1["bill_file_url"])
+        receipt_json = json.dumps(receipt)
+        self.assertNotIn("₹", receipt_json)
+        self.assertNotIn("INR", receipt_json)
         c1_id = j1["id"]
 
-        # 3. Alumnus 2 pitches together online on that same voluntary group gift -> gets a DISTINCT unique AVT-SHP-... receipt
-        st_j2, j2, _ = self._req(
-            "POST",
-            f"/api/alumni/component-requests/{vol_req_id}/pledge",
-            {
-                "alumni_identifier": "AVT-ALM-2022-003",
-                "pledge_type": "joint_share",
-                "pledged_share_inr": 35000,
-                "in_kind_confirmed": True,
-            },
-        )
-        self.assertEqual(st_j2, 201, f"Second alumnus online co-pledge failed: {j2}")
-        self.assertTrue(j2["pledge_receipt_no"].startswith("AVT-SHP-"))
-        self.assertNotEqual(j1["pledge_receipt_no"], j2["pledge_receipt_no"])
-        self.assertEqual(j2["receipt"]["pledge_receipt_no"], j2["pledge_receipt_no"])
-        self.assertEqual(j2["receipt"]["joint_contributors_count"], 2)
-        self.assertEqual(j2["receipt"]["joint_pledged_inr"], 80000)
-
-        # 4. Re-fetching receipt via GET /api/alumni/component-contributions/{id}/receipt works cleanly
+        # 3. Re-fetching receipt via GET /api/alumni/component-contributions/{id}/receipt works cleanly
         st_rec, rec_res, _ = self._req("GET", f"/api/alumni/component-contributions/{c1_id}/receipt")
         self.assertEqual(st_rec, 200, f"Receipt fetch failed: {rec_res}")
         self.assertEqual(rec_res["receipt"]["pledge_receipt_no"], j1["pledge_receipt_no"])
+        self.assertEqual(rec_res["receipt"]["bill_file_url"], j1["bill_file_url"])
+        self.assertEqual(len(rec_res["receipt"]["co_contributors"]), 1)
         self.assertIn("Dr. Praveen Shenoy", rec_res["receipt"]["shipping_address"]["recipient"])
 
-        # 5. Opening a Joint Online Co-Pledge directly on a standard open lab request (AVT-COMP-003) works too
+        # 4. Single-source Joint Alumni Collaboration directly on an open lab request (AVT-COMP-003) with Co-Contributor + compulsory bill
         open_req = next(r for r in portal["component_requests"] if r["request_code"] == "AVT-COMP-003")
         st_open_j, open_j, _ = self._req(
             "POST",
             f"/api/alumni/component-requests/{open_req['id']}/pledge",
             {
                 "alumni_identifier": "AVT-ALM-2021-002",
-                "open_joint_group": True,
-                "pledged_share_inr": 16000,
-                "target_contributors": 2,
+                "is_joint_collab": True,
+                "quantity_pledged": 1,
+                "co_contributors": [
+                    {"identifier": "4SN15AE011", "is_anonymous": False},
+                ],
+                "dispatch_method": "Joint Alumni Collaboration (Single-Source Shipment)",
+                "bill_filename": "telemetry-kit-bill.pdf",
+                "bill_content_base64": SAMPLE_PDF_B64,
                 "in_kind_confirmed": True,
             },
         )
-        self.assertEqual(st_open_j, 201, f"Promoting open request to joint group failed: {open_j}")
+        self.assertEqual(st_open_j, 201, f"Single-source joint pledge on open request failed: {open_j}")
         self.assertTrue(open_j["pledge_receipt_no"].startswith("AVT-SHP-"))
-        self.assertEqual(open_j["pledge_type"], "joint_share")
-        self.assertNotIn(open_j["pledge_receipt_no"], {j1["pledge_receipt_no"], j2["pledge_receipt_no"]})
+        self.assertNotEqual(open_j["pledge_receipt_no"], j1["pledge_receipt_no"])
+        self.assertEqual(open_j["collaborators_count"], 2)
+        self.assertEqual(open_j["co_contributors"][0]["name"], "Deepak M. K.")
+        self._track_bill(open_j["bill_file_url"])
 
 
 if __name__ == "__main__":

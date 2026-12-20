@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import csv
 import io
+import json
 import os
 import re
 import secrets
@@ -40,11 +41,13 @@ VALID_DISPATCH_METHODS = (
     "Direct Courier Shipment",
     "Vendor Direct Delivery",
     "In-Person Campus Delivery",
+    "Joint Alumni Collaboration (Single-Source Shipment)",
     "Joint Alumni Co-Pledge (Direct Vendor Procurement)",
 )
 VALID_SHIPMENT_STAGES = ("pledged", "procured", "in_transit", "arrived_sit", "inducted")
 VALID_BADGE_TITLES = (
     "Equipment Benefactor",
+    "Joint Collaboration Patron",
     "Joint Consortium Patron",
     "Laboratory Pioneer",
     "Distinguished Hardware Patron",
@@ -1790,7 +1793,7 @@ def get_governance_dashboard(conn: sqlite3.Connection, user: dict[str, Any] | No
     pending_component_shipments = []
     if auth.is_hod(user):
         pending_component_shipments = [
-            dict(r)
+            _mask_contribution(dict(r), user)
             for r in conn.execute(
                 """
                 SELECT cc.*, cr.request_code, cr.component_name, cr.project_name, cr.club_slug, cr.unit,
@@ -2538,8 +2541,141 @@ def _mask_inventory_donor(item: dict[str, Any], user: dict[str, Any] | None) -> 
         item["donor_linkedin"] = ""
 
 
+def _parse_co_contributors(raw: Any) -> list[dict[str, Any]]:
+    if isinstance(raw, list):
+        return [x for x in raw if isinstance(x, dict)]
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(str(raw))
+        return [x for x in parsed if isinstance(x, dict)] if isinstance(parsed, list) else []
+    except Exception:
+        return []
+
+
+def _mask_co_contributors(
+    co_list: list[dict[str, Any]],
+    user: dict[str, Any] | None,
+    *,
+    unmask_all: bool = False,
+) -> list[dict[str, Any]]:
+    is_hod = auth.is_hod(user)
+    viewer_email = (user.get("email") or "").lower() if user else ""
+    out: list[dict[str, Any]] = []
+    for co in co_list:
+        item = dict(co)
+        anon = bool(item.get("is_anonymous"))
+        is_self = bool(viewer_email and viewer_email == str(item.get("email") or "").lower())
+        item["is_anonymous"] = anon
+        if anon and not (unmask_all or is_hod or is_self):
+            batch = item.get("batch_year")
+            item["name"] = f"Anonymous SIT Alumnus (Batch {batch})" if batch else "Anonymous SIT Alumnus"
+            item["email"] = ""
+            item["alumni_reg_no"] = ""
+            item["org"] = "Verified SIT Aeronautical Alumni Network"
+            item["linkedin_url"] = ""
+        elif anon:
+            item["privacy_note"] = "Publicly Anonymous (visible only to HOD & Lead/Donor)"
+        out.append(item)
+    return out
+
+
+def _resolve_co_contributors(
+    conn: sqlite3.Connection,
+    payload: dict[str, Any],
+    lead_email: str,
+) -> list[dict[str, Any]]:
+    """Resolve co-contributing alumni entered by Alumni Code / SIT USN / Email for single-source joint shipment."""
+    raw = payload.get("co_contributors") or payload.get("co_contributor_identifiers") or []
+    if isinstance(raw, str):
+        raw = [s.strip() for s in re.split(r"[\n,;]+", raw) if s.strip()]
+    if not isinstance(raw, list):
+        return []
+
+    seen_emails = {lead_email.strip().lower()}
+    resolved: list[dict[str, Any]] = []
+    for entry in raw:
+        if isinstance(entry, dict):
+            ident = str(entry.get("identifier") or entry.get("alumni_reg_no") or entry.get("usn") or entry.get("email") or "").strip()
+            co_anon = bool(entry.get("is_anonymous"))
+        else:
+            ident = str(entry).strip()
+            co_anon = False
+        if not ident:
+            continue
+        q_low = ident.lower()
+        row = conn.execute(
+            """
+            SELECT * FROM users
+            WHERE is_active = 1
+              AND (LOWER(COALESCE(alumni_reg_no, '')) = ? OR LOWER(COALESCE(usn, '')) = ? OR LOWER(email) = ?)
+            LIMIT 1
+            """,
+            (q_low, q_low, q_low),
+        ).fetchone()
+        if not row:
+            raise APIError(
+                404,
+                f"Co-contributor '{ident}' was not found. Ask them to register once on Avartan or verify their Alumni Code / SIT Enrollment Number (USN).",
+            )
+        em = row["email"].strip().lower()
+        if em in seen_emails:
+            continue
+        seen_emails.add(em)
+        resolved.append(
+            {
+                "user_id": row["id"],
+                "alumni_reg_no": row["alumni_reg_no"] or "",
+                "name": row["full_name"],
+                "email": em,
+                "batch_year": row["batch_year"],
+                "org": row["company_or_title"] or "SIT Aeronautical Engineering Alumnus",
+                "linkedin_url": row["linkedin_url"] or "",
+                "is_anonymous": co_anon,
+            }
+        )
+    return resolved
+
+
+def _save_component_bill(payload: dict[str, Any]) -> tuple[str, str]:
+    """Validate and persist compulsory component purchase bill / vendor invoice (PDF, PNG, JPG, WEBP)."""
+    existing_url = str(payload.get("bill_file_url") or "").strip()
+    existing_name = str(payload.get("bill_filename") or "").strip()
+    raw_b64 = str(payload.get("bill_content_base64") or "").strip()
+
+    if raw_b64:
+        orig_name = Path(existing_name or "component_bill.pdf").name
+        ext = Path(orig_name).suffix.lower()
+        if ext not in (".pdf", ".png", ".jpg", ".jpeg", ".webp"):
+            raise APIError(400, "Component purchase bill must be a PDF, PNG, JPG, or WEBP file.")
+        if "," in raw_b64 and raw_b64.startswith("data:"):
+            raw_b64 = raw_b64.split(",", 1)[1]
+        try:
+            data = base64.b64decode(raw_b64, validate=True)
+        except Exception:
+            raise APIError(400, "Invalid component bill file content.")
+        if len(data) == 0:
+            raise APIError(400, "Attached component bill file is empty.")
+        if len(data) > 4_500_000:
+            raise APIError(413, "Component bill file exceeds 4.5 MB limit.")
+        safe_stem = re.sub(r"[^a-zA-Z0-9_-]", "_", Path(orig_name).stem)[:36] or "bill"
+        out_name = f"bill_{secrets.token_hex(6)}_{safe_stem}{ext}"
+        bills_dir = UPLOADS_DIR / "bills"
+        bills_dir.mkdir(parents=True, exist_ok=True)
+        (bills_dir / out_name).write_bytes(data)
+        return f"/static/uploads/bills/{out_name}", orig_name
+
+    if existing_url and existing_url.startswith("/static/"):
+        return existing_url, existing_name or Path(existing_url).name
+
+    raise APIError(
+        400,
+        "Please attach the component purchase bill / vendor invoice (PDF, JPG, or PNG). All equipment cost details are recorded exclusively through the attached bill.",
+    )
+
+
 def _mask_contribution(c: dict[str, Any], user: dict[str, Any] | None) -> dict[str, Any]:
-    """Mask anonymous donor details for public viewers while keeping HOD & donor visibility intact."""
+    """Mask anonymous donor & co-contributor details while keeping HOD & donor visibility intact."""
     is_hod = auth.is_hod(user)
     is_owner = bool(
         user
@@ -2550,9 +2686,14 @@ def _mask_contribution(c: dict[str, Any], user: dict[str, Any] | None) -> dict[s
     )
     anon = bool(c.get("is_anonymous"))
     c["is_anonymous"] = anon
+    c["pledged_share_inr"] = 0
     c["can_update_stage"] = bool((is_hod or is_owner) and c.get("status") != "received")
     if not c.get("shipment_stage"):
         c["shipment_stage"] = "inducted" if c.get("status") == "received" else ("in_transit" if c.get("status") == "in_transit" else "pledged")
+    raw_cos = _parse_co_contributors(c.get("co_contributors_json"))
+    c["co_contributors"] = _mask_co_contributors(raw_cos, user, unmask_all=(is_hod or is_owner))
+    c["is_joint_collab"] = bool(raw_cos or c.get("pledge_type") == "joint_share")
+    c["collaborators_count"] = 1 + len(raw_cos)
     batch = c.get("alumni_batch")
     anon_label = f"Anonymous SIT Alumnus (Batch {batch})" if batch else "Anonymous SIT Alumnus"
     if anon:
@@ -2613,20 +2754,20 @@ def _compute_honour_roll(conn: sqlite3.Connection) -> list[dict[str, Any]]:
         ensure_entry(u["email"], u["full_name"], u["batch_year"], u["company_or_title"], u["linkedin_url"] or "")
 
     # 1. Verified Received In-Kind Component Contributions (+3 weight each) & Official Badges of Honour
-    for cc in conn.execute(
-        """
-        SELECT cc.*, cr.component_name, cr.project_name, cr.unit, cr.request_code, c.short_name AS club_short_name
-        FROM component_contributions cc
-        JOIN component_requests cr ON cr.id = cc.request_id
-        JOIN clubs c ON c.slug = cr.club_slug
-        WHERE cc.status = 'received'
-        ORDER BY cc.received_at DESC, cc.id DESC
-        """
-    ).fetchall():
-        is_anon = bool(cc["is_anonymous"])
+    # Credits BOTH the Lead Alumnus (single-source shipper) AND every listed Co-Contributing Alumnus!
+    def credit_honour_donor(
+        cc: sqlite3.Row,
+        *,
+        is_anon: bool,
+        anon_key: str,
+        email: str,
+        name: str,
+        batch: int | None,
+        org: str,
+        linkedin: str,
+        role_label: str,
+    ) -> None:
         if is_anon:
-            anon_key = f"anonymous-patron-{cc['id']}"
-            batch = cc["alumni_batch"]
             anon_name = f"Anonymous SIT Alumnus (Batch {batch})" if batch else "Anonymous SIT Alumnus"
             p = {
                 "email": anon_key,
@@ -2656,18 +2797,14 @@ def _compute_honour_roll(conn: sqlite3.Connection) -> list[dict[str, Any]]:
             }
             profiles[anon_key] = p
         else:
-            p = ensure_entry(cc["alumni_email"], cc["alumni_name"], cc["alumni_batch"], cc["alumni_org"], cc["alumni_linkedin"] or "")
+            p = ensure_entry(email, name, batch, org, linkedin)
 
         p["components_count"] += 1
-        share_note = (
-            f"Joint Consortium Share · ₹{int(cc['pledged_share_inr']):,}"
-            if cc["pledge_type"] == "joint_share" and int(cc["pledged_share_inr"] or 0) > 0
-            else f"×{cc['quantity_pledged']} {cc['unit']}"
-        )
-        p["component_items"].append(f"{cc['component_name']} ({share_note} for {cc['club_short_name']})")
+        unit_note = f"{role_label} · ×{cc['quantity_pledged']} {cc['unit']}" if role_label else f"×{cc['quantity_pledged']} {cc['unit']}"
+        p["component_items"].append(f"{cc['component_name']} ({unit_note} for {cc['club_short_name']})")
         p["highlights"].append(f"Component Contributed ({cc['club_short_name']}): {cc['component_name']}")
 
-        b_title = cc["badge_title"] or ("Joint Consortium Patron" if cc["pledge_type"] == "joint_share" else "Equipment Benefactor")
+        b_title = cc["badge_title"] or ("Joint Collaboration Patron" if cc["pledge_type"] == "joint_share" else "Equipment Benefactor")
         b_code = cc["badge_code"] or cc["hod_receipt_code"] or ""
         p_note = cc["hod_personal_note"] or cc["recognition_message"] or ""
         badge_rec = {
@@ -2680,7 +2817,6 @@ def _compute_honour_roll(conn: sqlite3.Connection) -> list[dict[str, Any]]:
             "inducted_asset_tag": cc["inducted_asset_tag"] or "",
             "hod_receipt_code": cc["hod_receipt_code"] or "",
             "pledge_type": cc["pledge_type"] or "full_unit",
-            "pledged_share_inr": int(cc["pledged_share_inr"] or 0),
             "received_at": cc["received_at"] or "",
             "awarded_by": "Dr. Praveen Shenoy, Professor & Head of Department",
         }
@@ -2690,6 +2826,42 @@ def _compute_honour_roll(conn: sqlite3.Connection) -> list[dict[str, Any]]:
             p["primary_badge_code"] = b_code
         if p_note and not p["latest_hod_note"]:
             p["latest_hod_note"] = p_note
+
+    for cc in conn.execute(
+        """
+        SELECT cc.*, cr.component_name, cr.project_name, cr.unit, cr.request_code, c.short_name AS club_short_name
+        FROM component_contributions cc
+        JOIN component_requests cr ON cr.id = cc.request_id
+        JOIN clubs c ON c.slug = cr.club_slug
+        WHERE cc.status = 'received'
+        ORDER BY cc.received_at DESC, cc.id DESC
+        """
+    ).fetchall():
+        co_list = _parse_co_contributors(cc["co_contributors_json"])
+        lead_role = "Joint Alumni Lead" if (co_list or cc["pledge_type"] == "joint_share") else ""
+        credit_honour_donor(
+            cc,
+            is_anon=bool(cc["is_anonymous"]),
+            anon_key=f"anonymous-patron-{cc['id']}",
+            email=cc["alumni_email"],
+            name=cc["alumni_name"],
+            batch=cc["alumni_batch"],
+            org=cc["alumni_org"],
+            linkedin=cc["alumni_linkedin"] or "",
+            role_label=lead_role,
+        )
+        for idx_co, co in enumerate(co_list, start=1):
+            credit_honour_donor(
+                cc,
+                is_anon=bool(co.get("is_anonymous")),
+                anon_key=f"anonymous-co-patron-{cc['id']}-{idx_co}",
+                email=str(co.get("email") or ""),
+                name=str(co.get("name") or "SIT Alumnus"),
+                batch=co.get("batch_year"),
+                org=str(co.get("org") or "SIT Aeronautical Engineering Alumnus"),
+                linkedin=str(co.get("linkedin_url") or ""),
+                role_label="Joint Alumni Co-Contributor",
+            )
 
     # 2. Approved / Completed Workshops & Technical Lectures (+2 weight each)
     for w in conn.execute(
@@ -2830,23 +3002,11 @@ def _list_component_requests(conn: sqlite3.Connection, user: dict[str, Any] | No
             if not contribs[0].get("privacy_note"):
                 rd["requested_by_name"] = contribs[0]["alumni_name"]
                 rd["requested_by_usn"] = ""
-        rd["allow_joint_pledge"] = bool(rd.get("allow_joint_pledge"))
-        rd["estimated_cost_inr"] = int(rd.get("estimated_cost_inr") or 0)
+        rd["allow_joint_pledge"] = bool(rd.get("allow_joint_pledge") or any(c.get("is_joint_collab") for c in contribs))
+        rd["estimated_cost_inr"] = 0
         rd["target_contributors"] = max(1, int(rd.get("target_contributors") or 1))
-        joint_pledged_inr = sum(int(c.get("pledged_share_inr") or 0) for c in contribs)
-        rd["joint_pledged_inr"] = joint_pledged_inr
-        rd["joint_remaining_inr"] = max(0, rd["estimated_cost_inr"] - joint_pledged_inr) if rd["estimated_cost_inr"] > 0 else 0
-        rd["joint_contributors_count"] = len(contribs)
-        rd["joint_progress_pct"] = (
-            min(100, round((joint_pledged_inr / rd["estimated_cost_inr"]) * 100))
-            if (rd["allow_joint_pledge"] and rd["estimated_cost_inr"] > 0)
-            else 0
-        )
-        rd["can_co_pledge"] = bool(
-            rd["allow_joint_pledge"]
-            and rd["status"] != "received"
-            and (rd["estimated_cost_inr"] == 0 or rd["joint_remaining_inr"] > 0)
-        )
+        total_collabs = sum(int(c.get("collaborators_count") or 1) for c in contribs)
+        rd["joint_contributors_count"] = total_collabs
         rd["remaining_qty"] = max(0, int(rd["quantity_needed"]) - int(rd["quantity_pledged"]))
         rd["can_confirm_receipt"] = auth.is_hod(user)
         requests_out.append(rd)
@@ -3013,14 +3173,11 @@ def create_component_request(conn: sqlite3.Connection, user: dict[str, Any] | No
     req_code = f"AVT-COMP-{max_id + 1:03d}"
 
     allow_joint = 1 if payload.get("allow_joint_pledge") else 0
+    estimated_cost = 0
     try:
-        estimated_cost = max(0, int(payload.get("estimated_cost_inr") or 0))
+        target_contribs = max(1, min(int(payload.get("target_contributors") or (2 if allow_joint else 1)), 25))
     except (TypeError, ValueError):
-        estimated_cost = 0
-    try:
-        target_contribs = max(1, min(int(payload.get("target_contributors") or (4 if allow_joint else 1)), 25))
-    except (TypeError, ValueError):
-        target_contribs = 4 if allow_joint else 1
+        target_contribs = 2 if allow_joint else 1
 
     # HOD, Faculty, Club Leads & Custodians publish directly; regular student members route through HOD approval
     approval_status = "published" if auth.can_manage_inventory(user, slug) else "pending_hod"
@@ -3143,10 +3300,9 @@ def _build_pledge_receipt(
         else ("Publicly Anonymous Alumnus" if anon else "")
     )
 
-    pool_stats = conn.execute(
-        "SELECT COUNT(*) AS cnt, COALESCE(SUM(pledged_share_inr), 0) AS total_inr FROM component_contributions WHERE request_id = ?",
-        (c["request_id"],),
-    ).fetchone()
+    raw_cos = _parse_co_contributors(c.get("co_contributors_json"))
+    co_contributors = _mask_co_contributors(raw_cos, user, unmask_all=can_see_real)
+    is_joint_collab = bool(raw_cos or c.get("pledge_type") == "joint_share")
 
     target_lab_label = (
         "Head of Department Discretion (Assigned on Arrival)"
@@ -3161,7 +3317,7 @@ def _build_pledge_receipt(
         "request_code": c["request_code"],
         "issued_at": c["created_at"],
         "is_alumni_initiated": bool(c.get("is_alumni_initiated")),
-        "is_joint_consortium": bool(c.get("allow_joint_pledge")) or c.get("pledge_type") == "joint_share",
+        "is_joint_collab": is_joint_collab,
         "pledge_type": c["pledge_type"],
         "donor_name": donor_name,
         "alumni_reg_no": donor_reg,
@@ -3170,6 +3326,8 @@ def _build_pledge_receipt(
         "donor_batch": batch,
         "is_anonymous": anon,
         "privacy_note": privacy_note,
+        "co_contributors": co_contributors,
+        "collaborators_count": 1 + len(co_contributors),
         "component_name": c["component_name"],
         "manufacturer_model": c.get("manufacturer_model") or "",
         "category": c["category"],
@@ -3178,11 +3336,6 @@ def _build_pledge_receipt(
         "target_lab_label": target_lab_label,
         "quantity_pledged": c["quantity_pledged"],
         "unit": c["unit"],
-        "pledged_share_inr": int(c.get("pledged_share_inr") or 0),
-        "estimated_cost_inr": int(c.get("estimated_cost_inr") or 0),
-        "target_contributors": int(c.get("target_contributors") or 1),
-        "joint_contributors_count": int(pool_stats["cnt"] or 1),
-        "joint_pledged_inr": int(pool_stats["total_inr"] or 0),
         "dispatch_method": c["dispatch_method"],
         "courier_tracking": c.get("courier_tracking") or "",
         "expected_delivery_date": c.get("expected_delivery_date") or "",
@@ -3190,8 +3343,10 @@ def _build_pledge_receipt(
         "status": c["status"],
         "hod_receipt_code": c.get("hod_receipt_code") or "",
         "inducted_asset_tag": c.get("inducted_asset_tag") or "",
+        "bill_file_url": c.get("bill_file_url") or "",
+        "bill_filename": c.get("bill_filename") or "",
         "shipping_address": DEPARTMENT_SHIPPING_ADDRESS,
-        "non_monetary_note": "Official In-Kind Hardware Contribution Receipt — Strictly non-monetary; no funds are collected through Avartan. All shipments must be addressed exclusively to Dr. Praveen Shenoy, Head of Department.",
+        "non_monetary_note": "Official In-Kind Hardware Shipment Receipt — Strictly non-monetary; no financial figures are collected or displayed on Avartan. Equipment pricing is documented exclusively through the attached vendor bill. All shipments must be addressed exclusively to Dr. Praveen Shenoy, Head of Department.",
     }
 
 
@@ -3211,80 +3366,25 @@ def pledge_component_contribution(conn: sqlite3.Connection, user: dict[str, Any]
         raise APIError(400, "This component request has already been fulfilled.")
 
     if not payload.get("in_kind_confirmed"):
-        raise APIError(400, "Please confirm that this contribution is a direct in-kind component shipment or vendor co-procurement with no money collected by the platform.")
+        raise APIError(400, "Please confirm that this contribution is a direct in-kind physical hardware shipment with no monetary transaction collected by the platform.")
 
-    allow_joint = bool(req["allow_joint_pledge"])
-    open_joint_group = bool(payload.get("open_joint_group"))
-    est_cost = int(req["estimated_cost_inr"] or 0)
-    if open_joint_group and not allow_joint:
-        if int(req["quantity_pledged"] or 0) > 0:
-            raise APIError(400, "A direct unit pledge is already active on this request.")
-        if est_cost < 2000:
-            try:
-                est_cost = int(payload.get("estimated_cost_inr") or 0)
-            except (TypeError, ValueError):
-                est_cost = 0
-        if est_cost < 2000:
-            raise APIError(400, "Indicative equipment value of at least ₹2,000 is required to open a Joint Alumni Group Co-Pledge.")
-        try:
-            target_contribs = max(2, min(int(payload.get("target_contributors") or 3), 25))
-        except (TypeError, ValueError):
-            target_contribs = 3
-        conn.execute(
-            "UPDATE component_requests SET allow_joint_pledge = 1, estimated_cost_inr = ?, target_contributors = ? WHERE id = ?",
-            (est_cost, target_contribs, request_id),
-        )
-        allow_joint = True
+    # Compulsory vendor bill / component purchase invoice attachment
+    bill_url, bill_name = _save_component_bill(payload)
 
-    pledge_type = str(
-        payload.get("pledge_type")
-        or ("joint_share" if (open_joint_group or (allow_joint and payload.get("pledged_share_inr"))) else "full_unit")
-    ).strip().lower()
-    if pledge_type not in ("full_unit", "joint_share"):
-        raise APIError(400, "Invalid pledge_type. Choose full_unit or joint_share.")
-    if pledge_type == "joint_share" and not allow_joint:
-        raise APIError(400, "This component request is not configured for joint multi-alumni co-pledging.")
+    remaining = max(0, int(req["quantity_needed"]) - int(req["quantity_pledged"]))
+    if remaining <= 0:
+        raise APIError(400, "All required units for this request have already been pledged.")
+
+    try:
+        qty = int(payload.get("quantity_pledged") or 1)
+    except (TypeError, ValueError):
+        raise APIError(400, "Quantity pledged must be a whole number.")
+    if qty < 1 or qty > remaining:
+        raise APIError(400, f"Quantity pledged must be between 1 and {remaining}.")
 
     is_anonymous = 1 if payload.get("is_anonymous") else 0
 
-    if pledge_type == "joint_share":
-        method = str(payload.get("dispatch_method") or "Joint Alumni Co-Pledge (Direct Vendor Procurement)").strip()
-        if method not in VALID_DISPATCH_METHODS:
-            method = "Joint Alumni Co-Pledge (Direct Vendor Procurement)"
-        try:
-            share_inr = int(payload.get("pledged_share_inr") or 0)
-        except (TypeError, ValueError):
-            raise APIError(400, "Co-pledge share amount must be a whole number in INR.")
-        if share_inr < 1000:
-            raise APIError(400, "Joint co-pledge share must be at least ₹1,000.")
-        already_inr = conn.execute(
-            "SELECT COALESCE(SUM(pledged_share_inr), 0) AS s FROM component_contributions WHERE request_id = ?",
-            (request_id,),
-        ).fetchone()["s"]
-        if est_cost > 0 and already_inr >= est_cost:
-            raise APIError(400, "The full indicative consortium target for this equipment has already been pledged.")
-        if est_cost > 0 and share_inr > (est_cost - already_inr):
-            raise APIError(400, f"Maximum remaining consortium share is ₹{est_cost - already_inr:,}.")
-        qty = 1
-    else:
-        _require_fields(payload, ["quantity_pledged", "dispatch_method"])
-        method = str(payload["dispatch_method"]).strip()
-        if method not in VALID_DISPATCH_METHODS:
-            raise APIError(400, f"Invalid dispatch_method. Choose from: {', '.join(VALID_DISPATCH_METHODS)}")
-
-        remaining = max(0, int(req["quantity_needed"]) - int(req["quantity_pledged"]))
-        if remaining <= 0:
-            raise APIError(400, "All required units for this request have already been pledged.")
-
-        try:
-            qty = int(payload["quantity_pledged"])
-        except (TypeError, ValueError):
-            raise APIError(400, "Quantity pledged must be a whole number.")
-        if qty < 1 or qty > remaining:
-            raise APIError(400, f"Quantity pledged must be between 1 and {remaining}.")
-        share_inr = int(payload.get("pledged_share_inr") or 0)
-
-    # Resolve alumnus automatically from Registration ID / Email / USN or signed-in session (zero repetitive entry)
+    # Resolve Lead Alumnus automatically from Registration ID / Email / USN or signed-in session (zero repetitive entry)
     matched_user = None
     ident = str(payload.get("alumni_identifier", "")).strip().lower()
     if ident:
@@ -3329,15 +3429,31 @@ def pledge_component_contribution(conn: sqlite3.Connection, user: dict[str, Any]
     if linkedin and not linkedin.startswith(("https://", "http://")):
         linkedin = f"https://{linkedin}"
 
+    # Resolve collaborating Co-Contributors entered by Alumni Code / SIT USN (Single-Source Joint Shipment)
+    co_contributors = _resolve_co_contributors(conn, payload, alumni_email)
+    is_joint_collab = bool(co_contributors)
+    pledge_type = "joint_share" if is_joint_collab else "full_unit"
+
+    raw_method = str(payload.get("dispatch_method") or ("Joint Alumni Collaboration (Single-Source Shipment)" if is_joint_collab else "Direct Courier Shipment")).strip()
+    if raw_method not in VALID_DISPATCH_METHODS:
+        raise APIError(400, f"Invalid dispatch_method. Choose from: {', '.join(VALID_DISPATCH_METHODS)}")
+    method = raw_method
+
     tracking = str(payload.get("courier_tracking", "")).strip()
-    if pledge_type == "joint_share":
-        contrib_status = "pledged"
-        ship_stage = "pledged"
-        ship_note = f"Joint Alumni Consortium share (₹{share_inr:,}) confirmed for direct vendor procurement."
+    contrib_status = "in_transit" if tracking else "pledged"
+    ship_stage = "in_transit" if tracking else "pledged"
+    if is_joint_collab:
+        ship_note = (
+            f"Single-source joint alumni shipment ({1 + len(co_contributors)} alumni) dispatched with bill attached; ref {tracking}."
+            if tracking
+            else f"Single-source joint alumni shipment ({1 + len(co_contributors)} alumni) confirmed with bill attached; preparing dispatch to Dr. Praveen Shenoy (HOD)."
+        )
     else:
-        contrib_status = "in_transit" if tracking else "pledged"
-        ship_stage = "in_transit" if tracking else "pledged"
-        ship_note = "Courier tracking reference provided; parcel in transit to SIT Valachil." if tracking else "Component pledge recorded; awaiting procurement or dispatch."
+        ship_note = (
+            f"Courier tracking reference provided ({tracking}) with purchase bill attached; parcel in transit to Dr. Praveen Shenoy (HOD)."
+            if tracking
+            else "Component pledge recorded with purchase bill attached; awaiting dispatch to Dr. Praveen Shenoy (HOD)."
+        )
 
     ts_now = now_ts()
     pledge_receipt_no = _next_pledge_receipt_no(conn)
@@ -3347,9 +3463,10 @@ def pledge_component_contribution(conn: sqlite3.Connection, user: dict[str, Any]
             request_id, alumni_user_id, alumni_reg_no, alumni_name, alumni_email, alumni_batch, alumni_org,
             alumni_linkedin, pledge_type, quantity_pledged, pledged_share_inr, is_anonymous,
             dispatch_method, courier_tracking, expected_delivery_date, notes,
-            status, shipment_stage, shipment_updated_at, shipment_note, pledge_receipt_no, in_kind_confirmed, created_at
+            status, shipment_stage, shipment_updated_at, shipment_note, pledge_receipt_no,
+            bill_file_url, bill_filename, co_contributors_json, in_kind_confirmed, created_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
         """,
         (
             request_id,
@@ -3362,7 +3479,6 @@ def pledge_component_contribution(conn: sqlite3.Connection, user: dict[str, Any]
             linkedin,
             pledge_type,
             qty,
-            share_inr,
             is_anonymous,
             method,
             tracking,
@@ -3373,24 +3489,21 @@ def pledge_component_contribution(conn: sqlite3.Connection, user: dict[str, Any]
             ts_now,
             ship_note,
             pledge_receipt_no,
+            bill_url,
+            bill_name,
+            json.dumps(co_contributors),
             ts_now,
         ),
     )
 
-    if pledge_type == "joint_share":
-        total_joint_inr = conn.execute(
-            "SELECT COALESCE(SUM(pledged_share_inr), 0) AS s FROM component_contributions WHERE request_id = ?",
-            (request_id,),
-        ).fetchone()["s"]
-        new_pledged_qty = int(req["quantity_needed"]) if (est_cost > 0 and total_joint_inr >= est_cost) else int(req["quantity_pledged"])
-        new_req_status = "pledged" if int(req["quantity_received"]) == 0 else "partially_received"
+    new_pledged = int(req["quantity_pledged"]) + qty
+    new_req_status = "pledged" if int(req["quantity_received"]) == 0 else "partially_received"
+    if is_joint_collab:
         conn.execute(
-            "UPDATE component_requests SET quantity_pledged = ?, status = ? WHERE id = ?",
-            (new_pledged_qty, new_req_status, request_id),
+            "UPDATE component_requests SET quantity_pledged = ?, status = ?, allow_joint_pledge = 1, target_contributors = ? WHERE id = ?",
+            (new_pledged, new_req_status, 1 + len(co_contributors), request_id),
         )
     else:
-        new_pledged = int(req["quantity_pledged"]) + qty
-        new_req_status = "pledged" if int(req["quantity_received"]) == 0 else "partially_received"
         conn.execute(
             "UPDATE component_requests SET quantity_pledged = ?, status = ? WHERE id = ?",
             (new_pledged, new_req_status, request_id),
@@ -3399,8 +3512,8 @@ def pledge_component_contribution(conn: sqlite3.Connection, user: dict[str, Any]
     receipt = _build_pledge_receipt(conn, cur.lastrowid, user, unmask_for_submitter=True)
     display_ref = "Anonymous SIT Alumnus" if is_anonymous else f"{alumni_name} ({alumni_reg_no})" if alumni_reg_no else alumni_name
     msg = (
-        f"Joint equipment co-pledge (₹{share_inr:,}) recorded for {display_ref} — Unique Receipt No. {pledge_receipt_no}. Dr. Praveen Shenoy will coordinate direct vendor delivery to the Head of Department office once the consortium completes."
-        if pledge_type == "joint_share"
+        f"Single-source joint alumni shipment ({1 + len(co_contributors)} alumni) confirmed with Lead {display_ref} — Unique Shipment No. {pledge_receipt_no}. Address the parcel exclusively to Dr. Praveen Shenoy, Head of Department, SIT Valachil."
+        if is_joint_collab
         else f"Component pledge confirmed for {display_ref} — Unique Shipment No. {pledge_receipt_no}. Address the parcel exclusively to Dr. Praveen Shenoy, Head of Department, SIT Valachil."
     )
     return {
@@ -3408,6 +3521,12 @@ def pledge_component_contribution(conn: sqlite3.Connection, user: dict[str, Any]
         "request_code": req["request_code"],
         "pledge_receipt_no": pledge_receipt_no,
         "pledge_type": pledge_type,
+        "allow_joint_pledge": is_joint_collab,
+        "is_joint_collab": is_joint_collab,
+        "collaborators_count": 1 + len(co_contributors),
+        "co_contributors": receipt["co_contributors"],
+        "bill_file_url": bill_url,
+        "bill_filename": bill_name,
         "is_anonymous": bool(is_anonymous),
         "shipment_stage": ship_stage,
         "alumni_name": "Anonymous SIT Alumnus" if is_anonymous else alumni_name,
@@ -3422,20 +3541,22 @@ def create_voluntary_alumni_shipment(
     user: dict[str, Any] | None,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
-    """Allow alumni to proactively log and ship hardware of their own choice directly to the HOD (individually or as a joint group)."""
+    """Allow a Lead Alumnus (solo or with co-contributing alumni codes) to log and ship hardware of their choice directly to the HOD with compulsory bill."""
     if not payload.get("in_kind_confirmed"):
         raise APIError(
             400,
             "Please confirm that this contribution is a direct in-kind physical hardware shipment with no monetary transaction involved.",
         )
 
-    allow_joint = bool(payload.get("allow_joint_pledge"))
-    req_fields = ["component_name", "category", "specifications"]
-    if not allow_joint:
-        req_fields.extend(["quantity_pledged", "dispatch_method"])
-    _require_fields(payload, req_fields)
+    _require_fields(payload, ["component_name", "category", "specifications", "quantity_pledged"])
+
+    # Compulsory component purchase bill / vendor invoice attachment
+    bill_url, bill_name = _save_component_bill(payload)
 
     alum = _resolve_alumni_identity(conn, user, payload, org_field="alumni_org")
+    co_contributors = _resolve_co_contributors(conn, payload, alum["email"])
+    is_joint_collab = bool(co_contributors)
+    pledge_type = "joint_share" if is_joint_collab else "full_unit"
 
     cat = str(payload["category"]).strip()
     if cat not in VALID_COMPONENT_CATEGORIES:
@@ -3448,37 +3569,20 @@ def create_voluntary_alumni_shipment(
     if qty < 1 or qty > 200:
         raise APIError(400, "Quantity must be between 1 and 200.")
 
-    if allow_joint:
-        method = "Joint Alumni Co-Pledge (Direct Vendor Procurement)"
-        try:
-            est_cost = int(payload.get("estimated_cost_inr") or 0)
-            share_inr = int(payload.get("pledged_share_inr") or 0)
-            target_contribs = max(2, min(int(payload.get("target_contributors") or 4), 25))
-        except (TypeError, ValueError):
-            raise APIError(400, "Indicative cost, target co-sponsors, and opening co-pledge share must be whole numbers.")
-        if est_cost < 2000:
-            raise APIError(400, "Indicative equipment value must be at least ₹2,000 for a Joint Alumni Group Contribution.")
-        if share_inr < 1000 or share_inr > est_cost:
-            raise APIError(400, f"Your opening co-pledge share must be between ₹1,000 and ₹{est_cost:,}.")
-        pledge_type = "joint_share"
-        req_qty_pledged = qty if share_inr >= est_cost else 0
-    else:
-        method = str(payload["dispatch_method"]).strip()
-        if method not in VALID_DISPATCH_METHODS:
-            raise APIError(400, f"Invalid dispatch_method. Choose from: {', '.join(VALID_DISPATCH_METHODS)}")
-        est_cost = 0
-        share_inr = 0
-        target_contribs = 1
-        pledge_type = "full_unit"
-        req_qty_pledged = qty
+    method = str(
+        payload.get("dispatch_method")
+        or ("Joint Alumni Collaboration (Single-Source Shipment)" if is_joint_collab else "Direct Courier Shipment")
+    ).strip()
+    if method not in VALID_DISPATCH_METHODS:
+        raise APIError(400, f"Invalid dispatch_method. Choose from: {', '.join(VALID_DISPATCH_METHODS)}")
 
     raw_club = str(payload.get("club_slug", "hod_discretion")).strip().lower()
     if raw_club in ("", "hod_discretion", "department", "any"):
         club_slug = "saosc"
         hod_assign_lab = 1
         default_proj = (
-            "Joint Alumni Group Contribution (HOD Lab Assignment)"
-            if allow_joint
+            "Joint Alumni Collaboration — Single-Source Shipment (HOD Lab Assignment)"
+            if is_joint_collab
             else "Voluntary Alumni Laboratory Contribution (HOD Lab Assignment)"
         )
     elif raw_club in VALID_CLUBS:
@@ -3487,8 +3591,8 @@ def create_voluntary_alumni_shipment(
         club_row = conn.execute("SELECT short_name FROM clubs WHERE slug = ?", (club_slug,)).fetchone()
         cname = club_row["short_name"] if club_row else club_slug.upper()
         default_proj = (
-            f"Joint Alumni Group Contribution for {cname}"
-            if allow_joint
+            f"Joint Alumni Collaboration for {cname} (Single-Source Shipment)"
+            if is_joint_collab
             else f"Voluntary Alumni Contribution for {cname}"
         )
     else:
@@ -3517,17 +3621,19 @@ def create_voluntary_alumni_shipment(
     unit = str(payload.get("unit", "units")).strip() or "units"
     project_name = str(payload.get("project_name", "")).strip() or default_proj
 
-    if allow_joint:
-        contrib_status = "pledged"
-        ship_stage = "pledged"
-        ship_note = f"Initiated Joint Alumni Group Contribution with opening share ₹{share_inr:,}; open online for fellow alumni to co-pledge."
-    else:
-        contrib_status = "in_transit" if tracking else "pledged"
-        ship_stage = "in_transit" if tracking else "pledged"
+    contrib_status = "in_transit" if tracking else "pledged"
+    ship_stage = "in_transit" if tracking else "pledged"
+    if is_joint_collab:
         ship_note = (
-            f"Voluntary shipment dispatched ({method}) to Head of Department with tracking reference {tracking}."
+            f"Single-source joint alumni shipment ({1 + len(co_contributors)} alumni) dispatched to HOD with bill attached; ref {tracking}."
             if tracking
-            else f"Voluntary alumni shipment logged ({method}); preparing dispatch to Dr. Praveen Shenoy (HOD), SIT Valachil."
+            else f"Single-source joint alumni shipment ({1 + len(co_contributors)} alumni) logged with bill attached; preparing dispatch to Dr. Praveen Shenoy (HOD)."
+        )
+    else:
+        ship_note = (
+            f"Voluntary shipment dispatched ({method}) to Head of Department with bill attached; ref {tracking}."
+            if tracking
+            else f"Voluntary alumni shipment logged ({method}) with bill attached; preparing dispatch to Dr. Praveen Shenoy (HOD)."
         )
 
     ts_now = now_ts()
@@ -3542,7 +3648,7 @@ def create_voluntary_alumni_shipment(
             requested_by_user_id, requested_by_name, requested_by_usn,
             approval_status, status, created_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'Standard', ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, 'published', 'pledged', ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'Standard', ?, ?, 0, ?, 1, ?, ?, ?, ?, ?, 'published', 'pledged', ?)
         """,
         (
             req_code,
@@ -3554,12 +3660,11 @@ def create_voluntary_alumni_shipment(
             str(payload["specifications"]).strip(),
             ref_url,
             qty,
-            req_qty_pledged,
+            qty,
             unit,
             eta,
-            1 if allow_joint else 0,
-            est_cost,
-            target_contribs,
+            1 if is_joint_collab else 0,
+            1 + len(co_contributors),
             condition,
             hod_assign_lab,
             alum["user_id"],
@@ -3576,9 +3681,10 @@ def create_voluntary_alumni_shipment(
             request_id, alumni_user_id, alumni_reg_no, alumni_name, alumni_email, alumni_batch, alumni_org,
             alumni_linkedin, pledge_type, quantity_pledged, pledged_share_inr, is_anonymous,
             dispatch_method, courier_tracking, expected_delivery_date, notes,
-            status, shipment_stage, shipment_updated_at, shipment_note, pledge_receipt_no, in_kind_confirmed, created_at
+            status, shipment_stage, shipment_updated_at, shipment_note, pledge_receipt_no,
+            bill_file_url, bill_filename, co_contributors_json, in_kind_confirmed, created_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
         """,
         (
             req_id,
@@ -3591,7 +3697,6 @@ def create_voluntary_alumni_shipment(
             alum["linkedin_url"],
             pledge_type,
             qty,
-            share_inr,
             is_anonymous,
             method,
             tracking,
@@ -3602,6 +3707,9 @@ def create_voluntary_alumni_shipment(
             ts_now,
             ship_note,
             pledge_receipt_no,
+            bill_url,
+            bill_name,
+            json.dumps(co_contributors),
             ts_now,
         ),
     )
@@ -3613,8 +3721,8 @@ def create_voluntary_alumni_shipment(
         else (f"{alum['name']} ({alum['alumni_reg_no']})" if alum["alumni_reg_no"] else alum["name"])
     )
     msg = (
-        f"Joint Alumni Group Contribution {req_code} opened for {display_ref} — Unique Receipt No. {pledge_receipt_no}. Fellow alumni may now pitch together online; final delivery will be addressed exclusively to Dr. Praveen Shenoy (HOD)."
-        if allow_joint
+        f"Single-source joint alumni shipment {req_code} ({1 + len(co_contributors)} alumni) confirmed with Lead {display_ref} — Unique Shipment No. {pledge_receipt_no}. Address the parcel exclusively to Dr. Praveen Shenoy, Head of Department, SIT Valachil."
+        if is_joint_collab
         else f"Voluntary hardware shipment {req_code} confirmed for {display_ref} — Unique Shipment No. {pledge_receipt_no}. Address the parcel exclusively to Dr. Praveen Shenoy, Head of Department, SIT Valachil."
     )
     return {
@@ -3623,7 +3731,12 @@ def create_voluntary_alumni_shipment(
         "request_code": req_code,
         "pledge_receipt_no": pledge_receipt_no,
         "is_alumni_initiated": True,
-        "allow_joint_pledge": allow_joint,
+        "allow_joint_pledge": is_joint_collab,
+        "is_joint_collab": is_joint_collab,
+        "collaborators_count": 1 + len(co_contributors),
+        "co_contributors": receipt["co_contributors"],
+        "bill_file_url": bill_url,
+        "bill_filename": bill_name,
         "pledge_type": pledge_type,
         "hod_assign_lab": bool(hod_assign_lab),
         "item_condition": condition,
@@ -3804,28 +3917,55 @@ def confirm_component_receipt(conn: sqlite3.Connection, user: dict[str, Any] | N
     ts_now = now_ts()
 
     # Build privacy-respecting donor attribution for the inducted laboratory inventory record
-    all_anon = all(bool(tc["is_anonymous"]) for tc in target_contribs)
-    if len(target_contribs) > 1:
+    # Combines Lead Alumnus + any Co-Contributing Alumni stored in co_contributors_json
+    all_people: list[dict[str, Any]] = []
+    for tc in target_contribs:
+        all_people.append(
+            {
+                "name": tc["alumni_name"],
+                "reg_no": tc["alumni_reg_no"] or "",
+                "email": tc["alumni_email"],
+                "batch": tc["alumni_batch"],
+                "org": tc["alumni_org"],
+                "linkedin": tc["alumni_linkedin"] or "",
+                "is_anonymous": bool(tc["is_anonymous"]),
+            }
+        )
+        for co in _parse_co_contributors(tc["co_contributors_json"]):
+            all_people.append(
+                {
+                    "name": co.get("name") or "SIT Alumnus",
+                    "reg_no": co.get("alumni_reg_no") or "",
+                    "email": co.get("email") or "",
+                    "batch": co.get("batch_year"),
+                    "org": co.get("org") or "SIT Aeronautical Engineering Alumnus",
+                    "linkedin": co.get("linkedin_url") or "",
+                    "is_anonymous": bool(co.get("is_anonymous")),
+                }
+            )
+
+    all_anon = all(p["is_anonymous"] for p in all_people)
+    if len(all_people) > 1:
         public_names = [
-            (f"Anonymous Alumnus (Batch {tc['alumni_batch']})" if tc["alumni_batch"] else "Anonymous Alumnus")
-            if tc["is_anonymous"]
-            else tc["alumni_name"]
-            for tc in target_contribs
+            (f"Anonymous Alumnus (Batch {p['batch']})" if p["batch"] else "Anonymous Alumnus")
+            if p["is_anonymous"]
+            else p["name"]
+            for p in all_people
         ]
-        inv_donor_name = f"Joint Alumni Consortium: {', '.join(public_names)}"
-        inv_donor_reg = " · ".join(tc["alumni_reg_no"] for tc in target_contribs if tc["alumni_reg_no"] and not tc["is_anonymous"])
-        inv_donor_email = next((tc["alumni_email"] for tc in target_contribs if not tc["is_anonymous"]), "")
-        inv_donor_batch = next((tc["alumni_batch"] for tc in target_contribs if tc["alumni_batch"]), None)
-        inv_donor_org = " · ".join(dict.fromkeys(tc["alumni_org"] for tc in target_contribs if tc["alumni_org"] and not tc["is_anonymous"])) or "SIT Aeronautical Alumni Consortium"
-        inv_donor_li = next((tc["alumni_linkedin"] for tc in target_contribs if tc["alumni_linkedin"] and not tc["is_anonymous"]), "")
+        inv_donor_name = f"Joint Alumni Collaboration: {', '.join(public_names)}"
+        inv_donor_reg = " · ".join(p["reg_no"] for p in all_people if p["reg_no"] and not p["is_anonymous"])
+        inv_donor_email = next((p["email"] for p in all_people if not p["is_anonymous"]), "")
+        inv_donor_batch = next((p["batch"] for p in all_people if p["batch"]), None)
+        inv_donor_org = " · ".join(dict.fromkeys(p["org"] for p in all_people if p["org"] and not p["is_anonymous"])) or "SIT Aeronautical Alumni Collaboration"
+        inv_donor_li = next((p["linkedin"] for p in all_people if p["linkedin"] and not p["is_anonymous"]), "")
     else:
-        tc0 = target_contribs[0]
-        inv_donor_name = tc0["alumni_name"]
-        inv_donor_reg = tc0["alumni_reg_no"] or ""
-        inv_donor_email = tc0["alumni_email"]
-        inv_donor_batch = tc0["alumni_batch"]
-        inv_donor_org = tc0["alumni_org"]
-        inv_donor_li = tc0["alumni_linkedin"] or ""
+        p0 = all_people[0]
+        inv_donor_name = p0["name"]
+        inv_donor_reg = p0["reg_no"]
+        inv_donor_email = p0["email"]
+        inv_donor_batch = p0["batch"]
+        inv_donor_org = p0["org"]
+        inv_donor_li = p0["linkedin"]
 
     # Directly induct the received component into the recipient club's serialized inventory vault
     inv_cur = conn.execute(
@@ -3893,7 +4033,7 @@ def confirm_component_receipt(conn: sqlite3.Connection, user: dict[str, Any] | N
     # Issue official Badge of Honour & personalized HOD note to every authenticated donor
     badge_title = str(payload.get("badge_title", "")).strip()
     if badge_title not in VALID_BADGE_TITLES:
-        badge_title = "Joint Consortium Patron" if len(target_contribs) > 1 or is_joint else "Equipment Benefactor"
+        badge_title = "Joint Collaboration Patron" if (len(all_people) > 1 or is_joint) else "Equipment Benefactor"
 
     custom_personal_note = str(payload.get("hod_personal_note", "")).strip()
     ack = str(payload.get("recognition_message", "")).strip() or (
