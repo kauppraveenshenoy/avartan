@@ -283,6 +283,11 @@ class AvartanHandler(BaseHTTPRequestHandler):
             self._send_json(200, api.lookup_alumni(conn, q))
             return
 
+        m_comp_rec = re.fullmatch(r"/api/alumni/component-contributions/(\d+)/receipt", path)
+        if m_comp_rec:
+            self._send_json(200, api.get_component_pledge_receipt(conn, user, int(m_comp_rec.group(1))))
+            return
+
         if path == "/api/idt/projects":
             stage = (query.get("stage") or [None])[0]
             club = (query.get("club") or [None])[0]

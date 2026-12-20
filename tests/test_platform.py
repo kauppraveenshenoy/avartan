@@ -1351,6 +1351,85 @@ class AvartanPlatformTest(unittest.TestCase):
             "Voluntary shipment anonymous patron Badge of Honour + HOD note missing from leaderboard",
         )
 
+    def test_18_instant_unique_receipt_hod_only_shipping_and_joint_group_contributions(self) -> None:
+        # 1. Verify Alumni Portal shipping address is exclusively Dr. Praveen Shenoy (HOD)
+        _, portal, _ = self._req("GET", "/api/alumni/portal")
+        ship = portal["shipping_address"]
+        self.assertIn("Dr. Praveen Shenoy", ship["recipient"])
+        self.assertIn("Head of Department", ship["recipient"])
+        self.assertIn("exclusively", ship.get("hod_only_policy", "").lower())
+
+        # 2. Alumnus 1 initiates a Joint Alumni Group Voluntary Contribution -> gets instant unique AVT-SHP-... receipt
+        st_j1, j1, _ = self._req(
+            "POST",
+            "/api/alumni/voluntary-shipments",
+            {
+                "alumni_identifier": "AVT-ALM-2019-001",
+                "allow_joint_pledge": True,
+                "component_name": "FLIR A50 Thermal Imaging Camera for Composite Inspection",
+                "category": "Propulsion & Test Instrumentation",
+                "club_slug": "hod_discretion",
+                "item_condition": "Brand New",
+                "manufacturer_model": "Teledyne FLIR A50-R",
+                "quantity_pledged": 1,
+                "unit": "system",
+                "estimated_cost_inr": 80000,
+                "target_contributors": 2,
+                "pledged_share_inr": 45000,
+                "specifications": "464x348 thermal radiometric camera with Ethernet PoE for nozzle & composite thermal NDT.",
+                "in_kind_confirmed": True,
+            },
+        )
+        self.assertEqual(st_j1, 201, f"Joint voluntary group creation failed: {j1}")
+        self.assertTrue(j1["pledge_receipt_no"].startswith("AVT-SHP-"))
+        self.assertTrue(j1["allow_joint_pledge"])
+        self.assertEqual(j1["receipt"]["pledge_receipt_no"], j1["pledge_receipt_no"])
+        self.assertIn("Dr. Praveen Shenoy", j1["receipt"]["shipping_address"]["recipient"])
+        vol_req_id = j1["request_id"]
+        c1_id = j1["id"]
+
+        # 3. Alumnus 2 pitches together online on that same voluntary group gift -> gets a DISTINCT unique AVT-SHP-... receipt
+        st_j2, j2, _ = self._req(
+            "POST",
+            f"/api/alumni/component-requests/{vol_req_id}/pledge",
+            {
+                "alumni_identifier": "AVT-ALM-2022-003",
+                "pledge_type": "joint_share",
+                "pledged_share_inr": 35000,
+                "in_kind_confirmed": True,
+            },
+        )
+        self.assertEqual(st_j2, 201, f"Second alumnus online co-pledge failed: {j2}")
+        self.assertTrue(j2["pledge_receipt_no"].startswith("AVT-SHP-"))
+        self.assertNotEqual(j1["pledge_receipt_no"], j2["pledge_receipt_no"])
+        self.assertEqual(j2["receipt"]["pledge_receipt_no"], j2["pledge_receipt_no"])
+        self.assertEqual(j2["receipt"]["joint_contributors_count"], 2)
+        self.assertEqual(j2["receipt"]["joint_pledged_inr"], 80000)
+
+        # 4. Re-fetching receipt via GET /api/alumni/component-contributions/{id}/receipt works cleanly
+        st_rec, rec_res, _ = self._req("GET", f"/api/alumni/component-contributions/{c1_id}/receipt")
+        self.assertEqual(st_rec, 200, f"Receipt fetch failed: {rec_res}")
+        self.assertEqual(rec_res["receipt"]["pledge_receipt_no"], j1["pledge_receipt_no"])
+        self.assertIn("Dr. Praveen Shenoy", rec_res["receipt"]["shipping_address"]["recipient"])
+
+        # 5. Opening a Joint Online Co-Pledge directly on a standard open lab request (AVT-COMP-003) works too
+        open_req = next(r for r in portal["component_requests"] if r["request_code"] == "AVT-COMP-003")
+        st_open_j, open_j, _ = self._req(
+            "POST",
+            f"/api/alumni/component-requests/{open_req['id']}/pledge",
+            {
+                "alumni_identifier": "AVT-ALM-2021-002",
+                "open_joint_group": True,
+                "pledged_share_inr": 16000,
+                "target_contributors": 2,
+                "in_kind_confirmed": True,
+            },
+        )
+        self.assertEqual(st_open_j, 201, f"Promoting open request to joint group failed: {open_j}")
+        self.assertTrue(open_j["pledge_receipt_no"].startswith("AVT-SHP-"))
+        self.assertEqual(open_j["pledge_type"], "joint_share")
+        self.assertNotIn(open_j["pledge_receipt_no"], {j1["pledge_receipt_no"], j2["pledge_receipt_no"]})
+
 
 if __name__ == "__main__":
     unittest.main()

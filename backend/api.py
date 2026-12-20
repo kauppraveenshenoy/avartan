@@ -56,7 +56,8 @@ DEPARTMENT_SHIPPING_ADDRESS = {
     "street": "Valachil, Merlapadavu",
     "city_pin": "Mangaluru — 574143, Karnataka, India",
     "contact_email": "hod.aero@sitmng.ac.in",
-    "instruction": "Please mention the Club Name and Request Reference Code (e.g., AVT-COMP-001) on the shipping label for direct laboratory receipt and formal recognition.",
+    "hod_only_policy": "All hardware shipments must be addressed exclusively to Dr. Praveen Shenoy, Head of Department — never to individual students or club rooms.",
+    "instruction": "Address all parcels strictly to Dr. Praveen Shenoy (Head of Department) only, and write your Unique Shipment Receipt Number (e.g., AVT-SHP-2026-0001) on the label for HOD receipt authentication and laboratory induction.",
 }
 SITMNG_IDT_PORTAL_URL = "https://sitmng.ac.in/idt/"
 VALID_SIDE_STAGES = (
@@ -3082,6 +3083,126 @@ def review_component_request_approval(conn: sqlite3.Connection, user: dict[str, 
     return {"message": f"Component request {row['request_code']} has been {action_label}."}
 
 
+def _next_pledge_receipt_no(conn: sqlite3.Connection) -> str:
+    yr = datetime.now().year
+    seq = conn.execute(
+        "SELECT COUNT(*) AS cnt FROM component_contributions WHERE COALESCE(pledge_receipt_no, '') != ''"
+    ).fetchone()["cnt"] + 1
+    while True:
+        cand = f"AVT-SHP-{yr}-{seq:04d}"
+        if not conn.execute("SELECT 1 FROM component_contributions WHERE pledge_receipt_no = ?", (cand,)).fetchone():
+            return cand
+        seq += 1
+
+
+def _build_pledge_receipt(
+    conn: sqlite3.Connection,
+    contribution_id: int,
+    user: dict[str, Any] | None,
+    *,
+    unmask_for_submitter: bool = False,
+) -> dict[str, Any]:
+    row = conn.execute(
+        """
+        SELECT cc.*, cr.request_code, cr.component_name, cr.project_name, cr.category,
+               cr.manufacturer_model, cr.unit, cr.quantity_needed, cr.allow_joint_pledge,
+               cr.estimated_cost_inr, cr.target_contributors, cr.is_alumni_initiated,
+               cr.item_condition, cr.hod_assign_lab, cr.club_slug,
+               c.short_name AS club_short_name, c.name AS club_name
+        FROM component_contributions cc
+        JOIN component_requests cr ON cr.id = cc.request_id
+        JOIN clubs c ON c.slug = cr.club_slug
+        WHERE cc.id = ?
+        """,
+        (contribution_id,),
+    ).fetchone()
+    if not row:
+        raise APIError(404, "Shipment / pledge receipt record not found.")
+
+    c = dict(row)
+    is_hod = auth.is_hod(user)
+    is_owner = bool(
+        user
+        and (
+            (c.get("alumni_user_id") and c["alumni_user_id"] == user["id"])
+            or (user.get("email") and user["email"].lower() == (c.get("alumni_email") or "").lower())
+        )
+    )
+    anon = bool(c.get("is_anonymous"))
+    can_see_real = unmask_for_submitter or is_hod or is_owner
+    batch = c.get("alumni_batch")
+    anon_label = f"Anonymous SIT Alumnus (Batch {batch})" if batch else "Anonymous SIT Alumnus"
+
+    donor_name = c["alumni_name"] if (not anon or can_see_real) else anon_label
+    donor_reg = (c.get("alumni_reg_no") or "") if (not anon or can_see_real) else ""
+    donor_email = c["alumni_email"] if (not anon or can_see_real) else ""
+    donor_org = c["alumni_org"] if (not anon or can_see_real) else "Verified SIT Aeronautical Alumni Network"
+    privacy_note = (
+        "Publicly Anonymous (your verified Alumni ID is recorded privately on this receipt and with the Head of Department only)."
+        if (anon and can_see_real)
+        else ("Publicly Anonymous Alumnus" if anon else "")
+    )
+
+    pool_stats = conn.execute(
+        "SELECT COUNT(*) AS cnt, COALESCE(SUM(pledged_share_inr), 0) AS total_inr FROM component_contributions WHERE request_id = ?",
+        (c["request_id"],),
+    ).fetchone()
+
+    target_lab_label = (
+        "Head of Department Discretion (Assigned on Arrival)"
+        if (c.get("hod_assign_lab") and c.get("status") != "received")
+        else c["club_name"]
+    )
+    receipt_no = c.get("pledge_receipt_no") or f"AVT-SHP-{datetime.now().year}-{c['id']:04d}"
+
+    return {
+        "contribution_id": c["id"],
+        "pledge_receipt_no": receipt_no,
+        "request_code": c["request_code"],
+        "issued_at": c["created_at"],
+        "is_alumni_initiated": bool(c.get("is_alumni_initiated")),
+        "is_joint_consortium": bool(c.get("allow_joint_pledge")) or c.get("pledge_type") == "joint_share",
+        "pledge_type": c["pledge_type"],
+        "donor_name": donor_name,
+        "alumni_reg_no": donor_reg,
+        "donor_email": donor_email,
+        "donor_org": donor_org,
+        "donor_batch": batch,
+        "is_anonymous": anon,
+        "privacy_note": privacy_note,
+        "component_name": c["component_name"],
+        "manufacturer_model": c.get("manufacturer_model") or "",
+        "category": c["category"],
+        "item_condition": c.get("item_condition") or "Brand New",
+        "project_name": c["project_name"],
+        "target_lab_label": target_lab_label,
+        "quantity_pledged": c["quantity_pledged"],
+        "unit": c["unit"],
+        "pledged_share_inr": int(c.get("pledged_share_inr") or 0),
+        "estimated_cost_inr": int(c.get("estimated_cost_inr") or 0),
+        "target_contributors": int(c.get("target_contributors") or 1),
+        "joint_contributors_count": int(pool_stats["cnt"] or 1),
+        "joint_pledged_inr": int(pool_stats["total_inr"] or 0),
+        "dispatch_method": c["dispatch_method"],
+        "courier_tracking": c.get("courier_tracking") or "",
+        "expected_delivery_date": c.get("expected_delivery_date") or "",
+        "shipment_stage": c.get("shipment_stage") or c["status"],
+        "status": c["status"],
+        "hod_receipt_code": c.get("hod_receipt_code") or "",
+        "inducted_asset_tag": c.get("inducted_asset_tag") or "",
+        "shipping_address": DEPARTMENT_SHIPPING_ADDRESS,
+        "non_monetary_note": "Official In-Kind Hardware Contribution Receipt — Strictly non-monetary; no funds are collected through Avartan. All shipments must be addressed exclusively to Dr. Praveen Shenoy, Head of Department.",
+    }
+
+
+def get_component_pledge_receipt(
+    conn: sqlite3.Connection,
+    user: dict[str, Any] | None,
+    contribution_id: int,
+) -> dict[str, Any]:
+    return {"receipt": _build_pledge_receipt(conn, contribution_id, user, unmask_for_submitter=False)}
+
+
 def pledge_component_contribution(conn: sqlite3.Connection, user: dict[str, Any] | None, request_id: int, payload: dict[str, Any]) -> dict[str, Any]:
     req = conn.execute("SELECT * FROM component_requests WHERE id = ? AND approval_status = 'published'", (request_id,)).fetchone()
     if not req:
@@ -3093,7 +3214,32 @@ def pledge_component_contribution(conn: sqlite3.Connection, user: dict[str, Any]
         raise APIError(400, "Please confirm that this contribution is a direct in-kind component shipment or vendor co-procurement with no money collected by the platform.")
 
     allow_joint = bool(req["allow_joint_pledge"])
-    pledge_type = str(payload.get("pledge_type") or ("joint_share" if allow_joint and payload.get("pledged_share_inr") else "full_unit")).strip().lower()
+    open_joint_group = bool(payload.get("open_joint_group"))
+    est_cost = int(req["estimated_cost_inr"] or 0)
+    if open_joint_group and not allow_joint:
+        if int(req["quantity_pledged"] or 0) > 0:
+            raise APIError(400, "A direct unit pledge is already active on this request.")
+        if est_cost < 2000:
+            try:
+                est_cost = int(payload.get("estimated_cost_inr") or 0)
+            except (TypeError, ValueError):
+                est_cost = 0
+        if est_cost < 2000:
+            raise APIError(400, "Indicative equipment value of at least ₹2,000 is required to open a Joint Alumni Group Co-Pledge.")
+        try:
+            target_contribs = max(2, min(int(payload.get("target_contributors") or 3), 25))
+        except (TypeError, ValueError):
+            target_contribs = 3
+        conn.execute(
+            "UPDATE component_requests SET allow_joint_pledge = 1, estimated_cost_inr = ?, target_contributors = ? WHERE id = ?",
+            (est_cost, target_contribs, request_id),
+        )
+        allow_joint = True
+
+    pledge_type = str(
+        payload.get("pledge_type")
+        or ("joint_share" if (open_joint_group or (allow_joint and payload.get("pledged_share_inr"))) else "full_unit")
+    ).strip().lower()
     if pledge_type not in ("full_unit", "joint_share"):
         raise APIError(400, "Invalid pledge_type. Choose full_unit or joint_share.")
     if pledge_type == "joint_share" and not allow_joint:
@@ -3111,7 +3257,6 @@ def pledge_component_contribution(conn: sqlite3.Connection, user: dict[str, Any]
             raise APIError(400, "Co-pledge share amount must be a whole number in INR.")
         if share_inr < 1000:
             raise APIError(400, "Joint co-pledge share must be at least ₹1,000.")
-        est_cost = int(req["estimated_cost_inr"] or 0)
         already_inr = conn.execute(
             "SELECT COALESCE(SUM(pledged_share_inr), 0) AS s FROM component_contributions WHERE request_id = ?",
             (request_id,),
@@ -3195,15 +3340,16 @@ def pledge_component_contribution(conn: sqlite3.Connection, user: dict[str, Any]
         ship_note = "Courier tracking reference provided; parcel in transit to SIT Valachil." if tracking else "Component pledge recorded; awaiting procurement or dispatch."
 
     ts_now = now_ts()
+    pledge_receipt_no = _next_pledge_receipt_no(conn)
     cur = conn.execute(
         """
         INSERT INTO component_contributions (
             request_id, alumni_user_id, alumni_reg_no, alumni_name, alumni_email, alumni_batch, alumni_org,
             alumni_linkedin, pledge_type, quantity_pledged, pledged_share_inr, is_anonymous,
             dispatch_method, courier_tracking, expected_delivery_date, notes,
-            status, shipment_stage, shipment_updated_at, shipment_note, in_kind_confirmed, created_at
+            status, shipment_stage, shipment_updated_at, shipment_note, pledge_receipt_no, in_kind_confirmed, created_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
         """,
         (
             request_id,
@@ -3226,6 +3372,7 @@ def pledge_component_contribution(conn: sqlite3.Connection, user: dict[str, Any]
             ship_stage,
             ts_now,
             ship_note,
+            pledge_receipt_no,
             ts_now,
         ),
     )
@@ -3235,7 +3382,6 @@ def pledge_component_contribution(conn: sqlite3.Connection, user: dict[str, Any]
             "SELECT COALESCE(SUM(pledged_share_inr), 0) AS s FROM component_contributions WHERE request_id = ?",
             (request_id,),
         ).fetchone()["s"]
-        est_cost = int(req["estimated_cost_inr"] or 0)
         new_pledged_qty = int(req["quantity_needed"]) if (est_cost > 0 and total_joint_inr >= est_cost) else int(req["quantity_pledged"])
         new_req_status = "pledged" if int(req["quantity_received"]) == 0 else "partially_received"
         conn.execute(
@@ -3250,20 +3396,23 @@ def pledge_component_contribution(conn: sqlite3.Connection, user: dict[str, Any]
             (new_pledged, new_req_status, request_id),
         )
     conn.commit()
+    receipt = _build_pledge_receipt(conn, cur.lastrowid, user, unmask_for_submitter=True)
     display_ref = "Anonymous SIT Alumnus" if is_anonymous else f"{alumni_name} ({alumni_reg_no})" if alumni_reg_no else alumni_name
     msg = (
-        f"Joint equipment co-pledge (₹{share_inr:,}) recorded for {display_ref} on {req['request_code']}. Dr. Praveen Shenoy will coordinate direct vendor procurement once the consortium completes."
+        f"Joint equipment co-pledge (₹{share_inr:,}) recorded for {display_ref} — Unique Receipt No. {pledge_receipt_no}. Dr. Praveen Shenoy will coordinate direct vendor delivery to the Head of Department office once the consortium completes."
         if pledge_type == "joint_share"
-        else f"Component pledge mapped to {display_ref} for {req['request_code']}. Please include {req['request_code']} on the parcel addressed to Dr. Praveen Shenoy, Department of Aeronautical Engineering, SIT Valachil."
+        else f"Component pledge confirmed for {display_ref} — Unique Shipment No. {pledge_receipt_no}. Address the parcel exclusively to Dr. Praveen Shenoy, Head of Department, SIT Valachil."
     )
     return {
         "id": cur.lastrowid,
         "request_code": req["request_code"],
+        "pledge_receipt_no": pledge_receipt_no,
         "pledge_type": pledge_type,
         "is_anonymous": bool(is_anonymous),
         "shipment_stage": ship_stage,
         "alumni_name": "Anonymous SIT Alumnus" if is_anonymous else alumni_name,
         "alumni_reg_no": "" if is_anonymous else alumni_reg_no,
+        "receipt": receipt,
         "message": msg,
     }
 
@@ -3273,14 +3422,18 @@ def create_voluntary_alumni_shipment(
     user: dict[str, Any] | None,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
-    """Allow alumni to proactively log and ship hardware of their own choice directly to SIT."""
+    """Allow alumni to proactively log and ship hardware of their own choice directly to the HOD (individually or as a joint group)."""
     if not payload.get("in_kind_confirmed"):
         raise APIError(
             400,
             "Please confirm that this contribution is a direct in-kind physical hardware shipment with no monetary transaction involved.",
         )
 
-    _require_fields(payload, ["component_name", "category", "specifications", "quantity_pledged", "dispatch_method"])
+    allow_joint = bool(payload.get("allow_joint_pledge"))
+    req_fields = ["component_name", "category", "specifications"]
+    if not allow_joint:
+        req_fields.extend(["quantity_pledged", "dispatch_method"])
+    _require_fields(payload, req_fields)
 
     alum = _resolve_alumni_identity(conn, user, payload, org_field="alumni_org")
 
@@ -3288,27 +3441,56 @@ def create_voluntary_alumni_shipment(
     if cat not in VALID_COMPONENT_CATEGORIES:
         raise APIError(400, f"Invalid category. Choose from: {', '.join(VALID_COMPONENT_CATEGORIES)}")
 
-    method = str(payload["dispatch_method"]).strip()
-    if method not in VALID_DISPATCH_METHODS:
-        raise APIError(400, f"Invalid dispatch_method. Choose from: {', '.join(VALID_DISPATCH_METHODS)}")
-
     try:
-        qty = int(payload["quantity_pledged"])
+        qty = int(payload.get("quantity_pledged") or 1)
     except (TypeError, ValueError):
         raise APIError(400, "Quantity must be a whole number.")
     if qty < 1 or qty > 200:
         raise APIError(400, "Quantity must be between 1 and 200.")
 
+    if allow_joint:
+        method = "Joint Alumni Co-Pledge (Direct Vendor Procurement)"
+        try:
+            est_cost = int(payload.get("estimated_cost_inr") or 0)
+            share_inr = int(payload.get("pledged_share_inr") or 0)
+            target_contribs = max(2, min(int(payload.get("target_contributors") or 4), 25))
+        except (TypeError, ValueError):
+            raise APIError(400, "Indicative cost, target co-sponsors, and opening co-pledge share must be whole numbers.")
+        if est_cost < 2000:
+            raise APIError(400, "Indicative equipment value must be at least ₹2,000 for a Joint Alumni Group Contribution.")
+        if share_inr < 1000 or share_inr > est_cost:
+            raise APIError(400, f"Your opening co-pledge share must be between ₹1,000 and ₹{est_cost:,}.")
+        pledge_type = "joint_share"
+        req_qty_pledged = qty if share_inr >= est_cost else 0
+    else:
+        method = str(payload["dispatch_method"]).strip()
+        if method not in VALID_DISPATCH_METHODS:
+            raise APIError(400, f"Invalid dispatch_method. Choose from: {', '.join(VALID_DISPATCH_METHODS)}")
+        est_cost = 0
+        share_inr = 0
+        target_contribs = 1
+        pledge_type = "full_unit"
+        req_qty_pledged = qty
+
     raw_club = str(payload.get("club_slug", "hod_discretion")).strip().lower()
     if raw_club in ("", "hod_discretion", "department", "any"):
         club_slug = "saosc"
         hod_assign_lab = 1
-        default_proj = "Voluntary Alumni Laboratory Contribution (HOD Lab Assignment)"
+        default_proj = (
+            "Joint Alumni Group Contribution (HOD Lab Assignment)"
+            if allow_joint
+            else "Voluntary Alumni Laboratory Contribution (HOD Lab Assignment)"
+        )
     elif raw_club in VALID_CLUBS:
         club_slug = raw_club
         hod_assign_lab = 0
         club_row = conn.execute("SELECT short_name FROM clubs WHERE slug = ?", (club_slug,)).fetchone()
-        default_proj = f"Voluntary Alumni Contribution for {club_row['short_name'] if club_row else club_slug.upper()}"
+        cname = club_row["short_name"] if club_row else club_slug.upper()
+        default_proj = (
+            f"Joint Alumni Group Contribution for {cname}"
+            if allow_joint
+            else f"Voluntary Alumni Contribution for {cname}"
+        )
     else:
         raise APIError(400, "Target laboratory must be saosc, lakshya, parallax, or hod_discretion.")
 
@@ -3335,15 +3517,21 @@ def create_voluntary_alumni_shipment(
     unit = str(payload.get("unit", "units")).strip() or "units"
     project_name = str(payload.get("project_name", "")).strip() or default_proj
 
-    contrib_status = "in_transit" if tracking else "pledged"
-    ship_stage = "in_transit" if tracking else "pledged"
-    ship_note = (
-        f"Voluntary shipment dispatched ({method}) with tracking reference {tracking}."
-        if tracking
-        else f"Voluntary alumni shipment logged ({method}); preparing dispatch to SIT Valachil."
-    )
+    if allow_joint:
+        contrib_status = "pledged"
+        ship_stage = "pledged"
+        ship_note = f"Initiated Joint Alumni Group Contribution with opening share ₹{share_inr:,}; open online for fellow alumni to co-pledge."
+    else:
+        contrib_status = "in_transit" if tracking else "pledged"
+        ship_stage = "in_transit" if tracking else "pledged"
+        ship_note = (
+            f"Voluntary shipment dispatched ({method}) to Head of Department with tracking reference {tracking}."
+            if tracking
+            else f"Voluntary alumni shipment logged ({method}); preparing dispatch to Dr. Praveen Shenoy (HOD), SIT Valachil."
+        )
 
     ts_now = now_ts()
+    pledge_receipt_no = _next_pledge_receipt_no(conn)
     req_cur = conn.execute(
         """
         INSERT INTO component_requests (
@@ -3354,7 +3542,7 @@ def create_voluntary_alumni_shipment(
             requested_by_user_id, requested_by_name, requested_by_usn,
             approval_status, status, created_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'Standard', ?, 0, 0, 1, 1, ?, ?, ?, ?, ?, 'published', 'pledged', ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'Standard', ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, 'published', 'pledged', ?)
         """,
         (
             req_code,
@@ -3366,9 +3554,12 @@ def create_voluntary_alumni_shipment(
             str(payload["specifications"]).strip(),
             ref_url,
             qty,
-            qty,
+            req_qty_pledged,
             unit,
             eta,
+            1 if allow_joint else 0,
+            est_cost,
+            target_contribs,
             condition,
             hod_assign_lab,
             alum["user_id"],
@@ -3385,9 +3576,9 @@ def create_voluntary_alumni_shipment(
             request_id, alumni_user_id, alumni_reg_no, alumni_name, alumni_email, alumni_batch, alumni_org,
             alumni_linkedin, pledge_type, quantity_pledged, pledged_share_inr, is_anonymous,
             dispatch_method, courier_tracking, expected_delivery_date, notes,
-            status, shipment_stage, shipment_updated_at, shipment_note, in_kind_confirmed, created_at
+            status, shipment_stage, shipment_updated_at, shipment_note, pledge_receipt_no, in_kind_confirmed, created_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'full_unit', ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
         """,
         (
             req_id,
@@ -3398,7 +3589,9 @@ def create_voluntary_alumni_shipment(
             alum["batch_year"],
             alum["org"],
             alum["linkedin_url"],
+            pledge_type,
             qty,
+            share_inr,
             is_anonymous,
             method,
             tracking,
@@ -3408,27 +3601,38 @@ def create_voluntary_alumni_shipment(
             ship_stage,
             ts_now,
             ship_note,
+            pledge_receipt_no,
             ts_now,
         ),
     )
     conn.commit()
+    receipt = _build_pledge_receipt(conn, contrib_cur.lastrowid, user, unmask_for_submitter=True)
     display_ref = (
         "Anonymous SIT Alumnus"
         if is_anonymous
         else (f"{alum['name']} ({alum['alumni_reg_no']})" if alum["alumni_reg_no"] else alum["name"])
     )
+    msg = (
+        f"Joint Alumni Group Contribution {req_code} opened for {display_ref} — Unique Receipt No. {pledge_receipt_no}. Fellow alumni may now pitch together online; final delivery will be addressed exclusively to Dr. Praveen Shenoy (HOD)."
+        if allow_joint
+        else f"Voluntary hardware shipment {req_code} confirmed for {display_ref} — Unique Shipment No. {pledge_receipt_no}. Address the parcel exclusively to Dr. Praveen Shenoy, Head of Department, SIT Valachil."
+    )
     return {
         "id": contrib_cur.lastrowid,
         "request_id": req_id,
         "request_code": req_code,
+        "pledge_receipt_no": pledge_receipt_no,
         "is_alumni_initiated": True,
+        "allow_joint_pledge": allow_joint,
+        "pledge_type": pledge_type,
         "hod_assign_lab": bool(hod_assign_lab),
         "item_condition": condition,
         "shipment_stage": ship_stage,
         "is_anonymous": bool(is_anonymous),
         "alumni_name": "Anonymous SIT Alumnus" if is_anonymous else alum["name"],
         "alumni_reg_no": "" if is_anonymous else alum["alumni_reg_no"],
-        "message": f"Voluntary hardware shipment {req_code} logged for {display_ref}. Please mark {req_code} on the parcel addressed to Dr. Praveen Shenoy, Department of Aeronautical Engineering, SIT Valachil.",
+        "receipt": receipt,
+        "message": msg,
     }
 
 

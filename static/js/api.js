@@ -45,6 +45,7 @@
     createVoluntaryShipment: (payload) => request("POST", "/api/alumni/voluntary-shipments", payload),
     reviewComponentRequest: (id, approval_status) => request("POST", `/api/alumni/component-requests/${id}/approval`, { approval_status }),
     pledgeComponent: (id, payload) => request("POST", `/api/alumni/component-requests/${id}/pledge`, payload),
+    componentPledgeReceipt: (id) => request("GET", `/api/alumni/component-contributions/${id}/receipt`),
     updateShipmentStage: (id, payload) => request("POST", `/api/alumni/component-contributions/${id}/stage`, payload),
     confirmComponentReceipt: (id, payload) => request("POST", `/api/alumni/component-contributions/${id}/receive`, payload || {}),
     idtProjects: (params = {}) => {

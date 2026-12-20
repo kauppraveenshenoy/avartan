@@ -3062,17 +3062,17 @@
         <div class="shipping-inline-box" style="margin-bottom:16px;">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
             <div>
-              <div class="mono" style="font-size:0.68rem;color:#7dd3fc;letter-spacing:0.08em;text-transform:uppercase;font-weight:700;margin-bottom:4px;">Direct Laboratory Shipping Address</div>
+              <div class="mono" style="font-size:0.68rem;color:#fde68a;letter-spacing:0.08em;text-transform:uppercase;font-weight:700;margin-bottom:4px;">Mandatory Shipping Address — Head of Department Only</div>
               <div style="font-size:0.85rem;color:#f8fafc;line-height:1.55;">
                 <strong>${esc(shippingAddress.recipient)}</strong><br/>
                 ${esc(shippingAddress.department)}, ${esc(shippingAddress.institution)}<br/>
                 ${esc(shippingAddress.street)}, ${esc(shippingAddress.city_pin)}
               </div>
-              <div class="mono" style="font-size:0.74rem;color:#fde68a;margin-top:6px;">
-                Parcel Reference Label: ${esc(req.club_short_name)} · ${esc(req.request_code)}
+              <div class="mono" style="font-size:0.73rem;color:#7dd3fc;margin-top:6px;">
+                All shipments must be addressed exclusively to Dr. Praveen Shenoy (HOD) — no other recipient. Your unique Shipment Receipt Number (AVT-SHP-YYYY-XXXX) &amp; printable receipt will be issued immediately upon confirmation.
               </div>
             </div>
-            <button type="button" class="btn btn-hero-ghost btn-xs" id="btn-copy-modal-addr">Copy Address</button>
+            <button type="button" class="btn btn-hero-ghost btn-xs" id="btn-copy-modal-addr">Copy HoD Address</button>
           </div>
         </div>
 
@@ -3165,16 +3165,34 @@
                     <option value="Direct Courier Shipment">Direct Courier Shipment</option>
                   </select>
                 </div>`
-              : `<div class="form-field">
+              : `${
+                  Number(req.quantity_pledged || 0) === 0 && estCost >= 2000
+                    ? `<div class="form-field full">
+                        <label class="checkbox-card" style="background:rgba(14,165,233,0.06);border-color:rgba(14,165,233,0.32);">
+                          <input type="checkbox" name="open_joint_group" id="chk-start-joint-on-req" />
+                          <span><strong>Contribute Together with Fellow Alumni (Joint Online Co-Pledge):</strong> Instead of covering the full ${formatINR(estCost)} alone, commit an opening share and open this item online for other alumni to co-pledge alongside you.</span>
+                        </label>
+                      </div>
+                      <div class="form-field hidden" id="req-joint-share-wrap">
+                        <label>Your Opening Co-Pledge Share (INR ₹, min ₹1,000) *</label>
+                        <input class="input mono" type="number" name="pledged_share_inr" id="req-joint-share-input" min="1000" max="${estCost}" step="500" value="${Math.max(1000, Math.round(estCost / 2 / 500) * 500)}" />
+                      </div>
+                      <div class="form-field hidden" id="req-joint-target-wrap">
+                        <label>Target Number of Alumni Co-Sponsors</label>
+                        <input class="input" type="number" name="target_contributors" min="2" max="15" value="3" />
+                      </div>`
+                    : ""
+                }
+                <div class="form-field" id="req-solo-qty-wrap">
                   <label>Quantity Contributing (${esc(req.unit)}) *</label>
                   <input class="input" type="number" name="quantity_pledged" min="1" max="${remaining}" value="${remaining}" required />
                 </div>
-                <div class="form-field">
+                <div class="form-field" id="req-solo-dispatch-wrap">
                   <label>Delivery / Dispatch Method *</label>
                   <select class="select" name="dispatch_method" required>
-                    <option value="Vendor Direct Delivery">Vendor Direct Delivery (Ordered directly to SIT address)</option>
-                    <option value="Direct Courier Shipment">Direct Courier Shipment</option>
-                    <option value="In-Person Campus Delivery">In-Person Campus Delivery at SIT Valachil</option>
+                    <option value="Vendor Direct Delivery">Vendor Direct Delivery (Ordered directly to Dr. Praveen Shenoy, HOD)</option>
+                    <option value="Direct Courier Shipment">Direct Courier Shipment (Addressed to HOD)</option>
+                    <option value="In-Person Campus Delivery">In-Person Campus Delivery to HOD Office</option>
                   </select>
                 </div>`
           }
@@ -3314,6 +3332,23 @@
           });
         }
 
+        const startJointChk = root.querySelector("#chk-start-joint-on-req");
+        if (startJointChk) {
+          const shareWrap = root.querySelector("#req-joint-share-wrap");
+          const targetWrap = root.querySelector("#req-joint-target-wrap");
+          const soloQtyWrap = root.querySelector("#req-solo-qty-wrap");
+          const soloDispWrap = root.querySelector("#req-solo-dispatch-wrap");
+          const subBtn = root.querySelector("#btn-submit-comp-pledge");
+          startJointChk.addEventListener("change", () => {
+            const on = startJointChk.checked;
+            if (shareWrap) shareWrap.classList.toggle("hidden", !on);
+            if (targetWrap) targetWrap.classList.toggle("hidden", !on);
+            if (soloQtyWrap) soloQtyWrap.classList.toggle("hidden", on);
+            if (soloDispWrap) soloDispWrap.classList.toggle("hidden", on);
+            if (subBtn) subBtn.textContent = on ? "Start Joint Co-Pledge & Issue Receipt" : "Confirm Pledge & Issue Receipt";
+          });
+        }
+
         root.querySelector("#component-pledge-form").addEventListener("submit", async (e) => {
           e.preventDefault();
           if (!mappedProfile) {
@@ -3327,14 +3362,18 @@
             }
           }
           const fd = new FormData(e.target);
+          const openingJoint = !isJoint && fd.get("open_joint_group") === "on";
+          const effectiveJoint = isJoint || openingJoint;
           try {
             const payload = {
               alumni_identifier: mappedProfile.alumni_reg_no || mappedProfile.email,
-              pledge_type: isJoint ? "joint_share" : "full_unit",
-              quantity_pledged: isJoint ? 1 : Number(fd.get("quantity_pledged") || 1),
-              pledged_share_inr: isJoint ? Number(fd.get("pledged_share_inr") || 0) : 0,
+              open_joint_group: openingJoint,
+              pledge_type: effectiveJoint ? "joint_share" : "full_unit",
+              quantity_pledged: effectiveJoint ? 1 : Number(fd.get("quantity_pledged") || 1),
+              pledged_share_inr: effectiveJoint ? Number(fd.get("pledged_share_inr") || 0) : 0,
+              target_contributors: openingJoint ? Number(fd.get("target_contributors") || 3) : undefined,
               is_anonymous: fd.get("is_anonymous") === "on",
-              dispatch_method: fd.get("dispatch_method"),
+              dispatch_method: effectiveJoint ? "Joint Alumni Co-Pledge (Direct Vendor Procurement)" : fd.get("dispatch_method"),
               courier_tracking: fd.get("courier_tracking"),
               expected_delivery_date: fd.get("expected_delivery_date"),
               notes: fd.get("notes"),
@@ -3343,7 +3382,8 @@
             const res = await global.AvartanAPI.pledgeComponent(req.id, payload);
             showToast(res.message, "success");
             closeModal();
-            if (onSuccess) onSuccess();
+            if (onSuccess) await onSuccess();
+            if (res.receipt) openPledgeReceiptModal(res.receipt);
           } catch (err) {
             showToast(err.message, "error");
           }
@@ -3353,33 +3393,42 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Voluntary Alumni Hardware Shipment Modal (Send Component of Your Choice)
+  // Voluntary Alumni Hardware Shipment Modal (Solo or Joint Group Online)
   // ---------------------------------------------------------------------------
-  function openVoluntaryShipmentModal(shippingAddress, user, onSuccess) {
+  function openVoluntaryShipmentModal(shippingAddress, user, onSuccess, opts = {}) {
+    const startJoint = Boolean(opts && opts.startJoint);
     const addr = shippingAddress || {};
     const addrText = formatShippingAddressText(addr);
     openModal({
-      title: "Send Laboratory Hardware of Your Choice (Direct In-Kind Shipment)",
+      title: startJoint
+        ? "Start a Joint Alumni Group Hardware Contribution"
+        : "Contribute Any Hardware of Your Choice (Ship Exclusively to HOD)",
       wide: true,
       bodyHtml: `
         <div class="shipping-inline-box" style="margin-bottom:14px;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-            <span class="mono" style="font-size:0.7rem;color:#7dd3fc;letter-spacing:0.08em;text-transform:uppercase;font-weight:700;">Official Department Shipping Address (SIT Valachil)</span>
-            <button type="button" class="btn btn-hero-ghost btn-xs" id="btn-copy-vol-addr">Copy Address</button>
+            <span class="mono" style="font-size:0.7rem;color:#fde68a;letter-spacing:0.08em;text-transform:uppercase;font-weight:700;">Mandatory Shipping Address — Head of Department Only</span>
+            <button type="button" class="btn btn-hero-ghost btn-xs" id="btn-copy-vol-addr">Copy HoD Address</button>
           </div>
           <div style="font-size:0.84rem;line-height:1.55;">
             <strong>${esc(addr.recipient || "Dr. Praveen Shenoy, Professor & Head of Department")}</strong><br/>
             ${esc(addr.department || "Department of Aeronautical Engineering")}, ${esc(addr.institution || "Srinivas Institute of Technology")}<br/>
             ${esc(addr.street || "Valachil, Merlapadavu")}, ${esc(addr.city_pin || "Mangaluru — 574143, Karnataka, India")}
           </div>
-          <div class="mono" style="font-size:0.73rem;color:#fde68a;margin-top:8px;">
-            A tracking reference code (AVT-GIFT-XXX) will be generated immediately upon submission. Mention it on the parcel label for direct HOD receipt, inventory induction, and Badge of Honour issuance.
+          <div class="mono" style="font-size:0.73rem;color:#7dd3fc;margin-top:8px;">
+            All parcels must be addressed exclusively to Dr. Praveen Shenoy (HOD) — never to students or club rooms. A unique Shipment Receipt Number (AVT-SHP-YYYY-XXXX) &amp; printable receipt will be issued immediately upon submission.
           </div>
         </div>
 
         <div id="vol-ship-identity-slot" style="margin-bottom:14px;"></div>
 
         <form id="voluntary-shipment-form" class="form-grid">
+          <div class="form-field full">
+            <label class="checkbox-card" style="background:rgba(14,165,233,0.07);border-color:rgba(14,165,233,0.35);">
+              <input type="checkbox" name="allow_joint_pledge" id="chk-vol-joint" ${startJoint ? "checked" : ""} />
+              <span><strong>Contribute Together with Fellow Alumni (Joint Group Online Co-Pledge):</strong> Open this hardware contribution online so multiple alumni can pitch in together toward high-value equipment before direct vendor delivery to the Head of Department.</span>
+            </label>
+          </div>
           <div class="form-field full">
             <label>Component, Sensor, Actuator, or Instrument Name *</label>
             <input class="input" name="component_name" required placeholder="e.g., Pixhawk 6C Flight Controller, Rigol 100 MHz Oscilloscope, or Brushless Motor Kit" />
@@ -3424,24 +3473,36 @@
             <label>Unit</label>
             <input class="input" name="unit" value="units" placeholder="units / kits / pairs / instruments" />
           </div>
+          <div class="form-field ${startJoint ? "" : "hidden"}" id="vol-joint-cost-wrap">
+            <label>Indicative Total Equipment Value (INR ₹) *</label>
+            <input class="input mono" type="number" name="estimated_cost_inr" id="vol-joint-cost" min="2000" step="1000" value="80000" ${startJoint ? "required" : ""} />
+          </div>
+          <div class="form-field ${startJoint ? "" : "hidden"}" id="vol-joint-share-wrap">
+            <label>Your Opening Co-Pledge Share (INR ₹) *</label>
+            <input class="input mono" type="number" name="pledged_share_inr" id="vol-joint-share" min="1000" step="500" value="25000" ${startJoint ? "required" : ""} />
+          </div>
+          <div class="form-field ${startJoint ? "" : "hidden"}" id="vol-joint-target-wrap">
+            <label>Target Number of Alumni Co-Sponsors</label>
+            <input class="input" type="number" name="target_contributors" min="2" max="25" value="4" />
+          </div>
           <div class="form-field full">
             <label>Technical Specifications &amp; Included Accessories *</label>
             <textarea class="textarea" name="specifications" required placeholder="Mention voltage, interfaces, calibration state, cables, probes, or suggested student application..."></textarea>
           </div>
-          <div class="form-field">
-            <label>Delivery / Dispatch Method *</label>
+          <div class="form-field ${startJoint ? "hidden" : ""}" id="vol-dispatch-wrap">
+            <label>Delivery / Dispatch Method (Addressed to HOD) *</label>
             <select class="select" name="dispatch_method" required>
-              <option value="Direct Courier Shipment">Direct Courier Shipment (DTDC / BlueDart / India Post)</option>
-              <option value="Vendor Direct Delivery">Vendor Direct Delivery (Ordered directly to SIT)</option>
-              <option value="In-Person Campus Delivery">In-Person Delivery at SIT Campus</option>
+              <option value="Direct Courier Shipment">Direct Courier Shipment to Dr. Praveen Shenoy (HOD)</option>
+              <option value="Vendor Direct Delivery">Vendor Direct Delivery to Dr. Praveen Shenoy (HOD)</option>
+              <option value="In-Person Campus Delivery">In-Person Delivery to HOD Office, SIT Valachil</option>
             </select>
           </div>
           <div class="form-field">
-            <label>Expected Delivery Date</label>
-            <input class="input" type="date" name="expected_delivery_date" value="${defaultDueDate(7)}" />
+            <label>Expected Delivery / Target Date</label>
+            <input class="input" type="date" name="expected_delivery_date" value="${defaultDueDate(startJoint ? 21 : 7)}" />
           </div>
           <div class="form-field">
-            <label>Courier AWB / Order Reference (Optional)</label>
+            <label>Courier AWB / Vendor Reference (Optional)</label>
             <input class="input mono" name="courier_tracking" placeholder="e.g., BlueDart AWB #... (can add later too)" />
           </div>
           <div class="form-field">
@@ -3455,18 +3516,18 @@
           <div class="form-field full">
             <label class="checkbox-card" style="background:var(--surface-alt);border-color:var(--border-strong);">
               <input type="checkbox" name="is_anonymous" />
-              <span><strong>Prefer Anonymous Public Recognition:</strong> Display as <em>Anonymous SIT Alumnus (Batch Year)</em> on public donor walls, leaderboards, and laboratory inventory tags. Your verified Alumni ID remains visible only to Dr. Praveen Shenoy for official receipt records.</span>
+              <span><strong>Prefer Anonymous Public Recognition:</strong> Display as <em>Anonymous SIT Alumnus (Batch Year)</em> on public donor walls, leaderboards, and laboratory inventory tags. Your verified Alumni ID remains visible only on your private receipt and to Dr. Praveen Shenoy.</span>
             </label>
           </div>
           <div class="form-field full">
             <label class="checkbox-card">
               <input type="checkbox" name="in_kind_confirmed" checked required />
-              <span><strong>Direct In-Kind Confirmation:</strong> I confirm this is a voluntary physical hardware shipment directly to the Department of Aeronautical Engineering, SIT Mangaluru, with no monetary transaction handled through Avartan.</span>
+              <span><strong>Direct In-Kind Confirmation:</strong> I confirm this is a voluntary physical hardware shipment (or direct vendor co-procurement) addressed exclusively to Dr. Praveen Shenoy, Head of Department, SIT Mangaluru, with no monetary transaction handled through Avartan.</span>
             </label>
           </div>
           <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
             <button type="button" class="btn btn-secondary" id="cancel-vol-ship">Cancel</button>
-            <button type="submit" class="btn btn-primary" id="btn-submit-vol-ship">Log Voluntary Shipment &amp; Get Tracking Code</button>
+            <button type="submit" class="btn btn-primary" id="btn-submit-vol-ship">${startJoint ? "Open Joint Group Contribution & Issue Receipt" : "Confirm Shipment & Issue Instant Receipt"}</button>
           </div>
         </form>
       `,
@@ -3481,9 +3542,33 @@
           copyBtn.addEventListener("click", async () => {
             try {
               await navigator.clipboard.writeText(addrText);
-              showToast("Department shipping address copied to clipboard.", "success");
+              showToast("Head of Department shipping address copied to clipboard.", "success");
             } catch (_) {
-              window.prompt("Copy the Department of Aeronautical Engineering shipping address:", addrText);
+              window.prompt("Copy the Head of Department shipping address:", addrText);
+            }
+          });
+        }
+        const jointChk = root.querySelector("#chk-vol-joint");
+        const costWrap = root.querySelector("#vol-joint-cost-wrap");
+        const shareWrap = root.querySelector("#vol-joint-share-wrap");
+        const targetWrap = root.querySelector("#vol-joint-target-wrap");
+        const dispWrap = root.querySelector("#vol-dispatch-wrap");
+        const costInp = root.querySelector("#vol-joint-cost");
+        const shareInp = root.querySelector("#vol-joint-share");
+        const submitBtn = root.querySelector("#btn-submit-vol-ship");
+        if (jointChk) {
+          jointChk.addEventListener("change", () => {
+            const on = jointChk.checked;
+            if (costWrap) costWrap.classList.toggle("hidden", !on);
+            if (shareWrap) shareWrap.classList.toggle("hidden", !on);
+            if (targetWrap) targetWrap.classList.toggle("hidden", !on);
+            if (dispWrap) dispWrap.classList.toggle("hidden", on);
+            if (costInp) costInp.required = on;
+            if (shareInp) shareInp.required = on;
+            if (submitBtn) {
+              submitBtn.textContent = on
+                ? "Open Joint Group Contribution & Issue Receipt"
+                : "Confirm Shipment & Issue Instant Receipt";
             }
           });
         }
@@ -3491,9 +3576,11 @@
           e.preventDefault();
           if (!(await resolver.ensureResolved())) return;
           const fd = new FormData(e.target);
+          const isJointVol = fd.get("allow_joint_pledge") === "on";
           try {
             const res = await global.AvartanAPI.createVoluntaryShipment({
               alumni_identifier: resolver.getIdentifier(),
+              allow_joint_pledge: isJointVol,
               component_name: fd.get("component_name"),
               category: fd.get("category"),
               club_slug: fd.get("club_slug"),
@@ -3501,8 +3588,13 @@
               manufacturer_model: fd.get("manufacturer_model"),
               quantity_pledged: Number(fd.get("quantity_pledged") || 1),
               unit: fd.get("unit"),
+              estimated_cost_inr: isJointVol ? Number(fd.get("estimated_cost_inr") || 0) : 0,
+              pledged_share_inr: isJointVol ? Number(fd.get("pledged_share_inr") || 0) : 0,
+              target_contributors: isJointVol ? Number(fd.get("target_contributors") || 4) : 1,
               specifications: fd.get("specifications"),
-              dispatch_method: fd.get("dispatch_method"),
+              dispatch_method: isJointVol
+                ? "Joint Alumni Co-Pledge (Direct Vendor Procurement)"
+                : fd.get("dispatch_method"),
               expected_delivery_date: fd.get("expected_delivery_date"),
               courier_tracking: fd.get("courier_tracking"),
               reference_url: fd.get("reference_url"),
@@ -3512,9 +3604,193 @@
             });
             showToast(res.message, "success");
             closeModal();
-            if (onSuccess) onSuccess();
+            if (onSuccess) await onSuccess();
+            if (res.receipt) openPledgeReceiptModal(res.receipt);
           } catch (err) {
             showToast(err.message, "error");
+          }
+        });
+      },
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Official Instant Pledge & Shipment Receipt Modal (Issued Immediately on Pledge)
+  // ---------------------------------------------------------------------------
+  function openPrintablePledgeReceipt(r) {
+    const win = window.open("", "_blank", "width=860,height=780");
+    if (!win) {
+      showToast("Popup blocked — allow popups to print or save receipt PDF.", "error");
+      return;
+    }
+    const addr = r.shipping_address || {};
+    const commitment =
+      r.pledge_type === "joint_share" && r.pledged_share_inr
+        ? `Joint Alumni Group Co-Pledge Share: ${formatINR(r.pledged_share_inr)} (Pool: ${formatINR(r.joint_pledged_inr)} / ${formatINR(r.estimated_cost_inr)})`
+        : `${r.quantity_pledged} ${r.unit} (${r.item_condition})`;
+    win.document.write(`<!DOCTYPE html>
+      <html><head><title>Avartan Shipment Pledge Receipt — ${esc(r.pledge_receipt_no)}</title>
+      <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color:#0a162c; max-width:740px; margin:24px auto; padding:0 18px; }
+        .head { background:#06132b; color:#fff; padding:22px 24px; border-radius:12px; display:flex; justify-content:space-between; align-items:flex-start; gap:14px; }
+        .code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size:20px; font-weight:800; color:#fde68a; letter-spacing:0.04em; }
+        .box { border:1px solid #cbd5e1; border-radius:10px; padding:14px 16px; margin-top:14px; }
+        .label-box { border:2px dashed #0f172a; border-radius:10px; padding:16px 18px; margin-top:16px; background:#f8fafc; }
+        table { width:100%; border-collapse:collapse; font-size:13px; }
+        td { padding:6px 4px; border-bottom:1px solid #e2e8f0; vertical-align:top; }
+        td.k { width:34%; font-weight:700; color:#475569; }
+        @media print { .no-print { display:none; } }
+      </style></head><body>
+        <div class="head">
+          <div>
+            <div style="font-size:11px;letter-spacing:0.09em;text-transform:uppercase;color:#7dd3fc;">AVARTAN · SRINIVAS INSTITUTE OF TECHNOLOGY, MANGALURU</div>
+            <h1 style="margin:6px 0 4px;font-size:21px;">Official In-Kind Shipment Pledge Receipt</h1>
+            <div style="font-size:12px;color:#cbd5e1;">Department of Aeronautical Engineering · Issued: ${esc(r.issued_at)}</div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:10px;text-transform:uppercase;color:#94a3b8;letter-spacing:0.08em;">Unique Shipment No.</div>
+            <div class="code">${esc(r.pledge_receipt_no)}</div>
+            <div style="font-size:11px;color:#7dd3fc;margin-top:3px;">Ref: ${esc(r.request_code)}</div>
+          </div>
+        </div>
+
+        <div class="box">
+          <table>
+            <tr><td class="k">Contributing Alumnus</td><td><strong>${esc(r.donor_name)}</strong>${r.alumni_reg_no ? ` (${esc(r.alumni_reg_no)})` : ""}${r.donor_batch ? ` · SIT Batch ${esc(r.donor_batch)}` : ""}</td></tr>
+            <tr><td class="k">Organization</td><td>${esc(r.donor_org)}</td></tr>
+            <tr><td class="k">Component / Equipment</td><td><strong>${esc(r.component_name)}</strong>${r.manufacturer_model ? ` · ${esc(r.manufacturer_model)}` : ""}</td></tr>
+            <tr><td class="k">Category &amp; Target Lab</td><td>${esc(r.category)} · ${esc(r.target_lab_label)}</td></tr>
+            <tr><td class="k">Commitment Details</td><td><strong>${esc(commitment)}</strong></td></tr>
+            <tr><td class="k">Dispatch Method</td><td>${esc(r.dispatch_method)}${r.courier_tracking ? ` · Ref: ${esc(r.courier_tracking)}` : ""}${r.expected_delivery_date ? ` · ETA: ${esc(r.expected_delivery_date)}` : ""}</td></tr>
+          </table>
+          ${r.privacy_note ? `<div style="margin-top:8px;font-size:11px;color:#0369a1;">Privacy Note: ${esc(r.privacy_note)}</div>` : ""}
+        </div>
+
+        <div class="label-box">
+          <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.08em;color:#b45309;margin-bottom:6px;">
+            Mandatory Shipping Label — Address Exclusively to Head of Department (No Other Recipient)
+          </div>
+          <div style="font-size:14px;line-height:1.6;">
+            <strong>TO: ${esc(addr.recipient || "Dr. Praveen Shenoy, Professor & Head of Department")}</strong><br/>
+            ${esc(addr.department || "Department of Aeronautical Engineering")}<br/>
+            ${esc(addr.institution || "Srinivas Institute of Technology")}<br/>
+            ${esc(addr.street || "Valachil, Merlapadavu")}, ${esc(addr.city_pin || "Mangaluru — 574143, Karnataka, India")}<br/>
+            Email: ${esc(addr.contact_email || "hod.aero@sitmng.ac.in")}
+          </div>
+          <div style="margin-top:10px;padding-top:8px;border-top:1px solid #cbd5e1;font-family:monospace;font-size:13px;font-weight:700;">
+            PARCEL REFERENCE: ${esc(r.pledge_receipt_no)} &nbsp;|&nbsp; ITEM CODE: ${esc(r.request_code)}
+          </div>
+        </div>
+
+        <p style="font-size:11px;color:#475569;margin-top:14px;">${esc(r.non_monetary_note)}</p>
+        <div class="no-print" style="text-align:right;margin-top:14px;">
+          <button onclick="window.print()" style="padding:9px 18px;font-weight:700;cursor:pointer;">Print / Save PDF Receipt</button>
+        </div>
+      </body></html>`);
+    win.document.close();
+  }
+
+  function openPledgeReceiptModal(r) {
+    if (!r) return;
+    const addr = r.shipping_address || {};
+    const labelText = [
+      `TO: ${addr.recipient || "Dr. Praveen Shenoy, Professor & Head of Department"}`,
+      addr.department || "Department of Aeronautical Engineering",
+      addr.institution || "Srinivas Institute of Technology",
+      `${addr.street || "Valachil, Merlapadavu"}, ${addr.city_pin || "Mangaluru — 574143, Karnataka, India"}`,
+      `Contact: ${addr.contact_email || "hod.aero@sitmng.ac.in"}`,
+      `UNIQUE SHIPMENT NO.: ${r.pledge_receipt_no} | ITEM REF: ${r.request_code}`,
+    ].join("\n");
+
+    const commitment =
+      r.pledge_type === "joint_share" && r.pledged_share_inr
+        ? `Joint Group Co-Pledge Share: ${formatINR(r.pledged_share_inr)}`
+        : `×${r.quantity_pledged} ${r.unit} (${r.item_condition || "Brand New"})`;
+
+    openModal({
+      title: `Official Shipment Pledge Receipt — ${r.pledge_receipt_no}`,
+      wide: true,
+      bodyHtml: `
+        <div class="receipt-code-hero">
+          <div>
+            <div class="mono" style="font-size:0.68rem;color:#6ee7b7;letter-spacing:0.1em;text-transform:uppercase;font-weight:700;">
+              Pledge Confirmed · Official Instant Alumni Receipt
+            </div>
+            <div class="receipt-code-val mono">${esc(r.pledge_receipt_no)}</div>
+            <div style="font-size:0.8rem;color:rgba(226,232,240,0.85);margin-top:2px;">
+              Item Ref: <span class="mono">${esc(r.request_code)}</span> · Issued: <span class="mono">${esc(r.issued_at)}</span>
+            </div>
+          </div>
+          <div class="toolbar-group">
+            <button type="button" class="btn btn-hero-ghost btn-xs" id="btn-copy-receipt-no">Copy Unique No.</button>
+            <button type="button" class="btn btn-hero btn-xs" id="btn-print-pledge-receipt">Print / Save PDF Receipt</button>
+          </div>
+        </div>
+
+        <div class="callout callout-info" style="margin-bottom:14px;">
+          <div class="grid-2" style="gap:10px;font-size:0.83rem;">
+            <div>
+              <div style="font-size:0.7rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--ink-subtle);font-weight:700;">Alumnus Contributor</div>
+              <strong>${esc(r.donor_name)}</strong>${r.alumni_reg_no ? ` <span class="mono">(${esc(r.alumni_reg_no)})</span>` : ""}<br/>
+              <span style="color:var(--ink-muted);">${esc(r.donor_org)}${r.donor_batch ? ` · Batch ${esc(r.donor_batch)}` : ""}</span>
+            </div>
+            <div>
+              <div style="font-size:0.7rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--ink-subtle);font-weight:700;">Hardware Commitment</div>
+              <strong>${esc(r.component_name)}</strong><br/>
+              <span style="color:var(--ink-muted);">${esc(commitment)} · ${esc(r.target_lab_label)}</span>
+            </div>
+            <div>
+              <div style="font-size:0.7rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--ink-subtle);font-weight:700;">Dispatch &amp; Tracking</div>
+              ${esc(r.dispatch_method)}${r.courier_tracking ? `<br/><span class="mono" style="font-size:0.76rem;">Ref: ${esc(r.courier_tracking)}</span>` : ""}
+            </div>
+            <div>
+              <div style="font-size:0.7rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--ink-subtle);font-weight:700;">Expected Delivery / Stage</div>
+              <span class="mono">${esc(r.expected_delivery_date || "To be updated")}</span> · ${statusBadge(r.shipment_stage || r.status)}
+            </div>
+          </div>
+          ${r.privacy_note ? `<div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(2,132,199,0.2);font-size:0.77rem;color:#0369a1;">${esc(r.privacy_note)}</div>` : ""}
+        </div>
+
+        <div class="shipping-inline-box" style="margin-bottom:14px;border:1px solid rgba(253,230,138,0.45);">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+            <span class="mono" style="font-size:0.7rem;color:#fde68a;letter-spacing:0.08em;text-transform:uppercase;font-weight:700;">
+              Mandatory Shipping Address — Head of Department Only (No Other Recipient)
+            </span>
+            <button type="button" class="btn btn-hero-ghost btn-xs" id="btn-copy-hod-label">Copy HoD Shipping Label</button>
+          </div>
+          <div style="font-size:0.86rem;line-height:1.58;color:#ffffff;">
+            <strong>${esc(addr.recipient || "Dr. Praveen Shenoy, Professor & Head of Department")}</strong><br/>
+            ${esc(addr.department || "Department of Aeronautical Engineering")}, ${esc(addr.institution || "Srinivas Institute of Technology")}<br/>
+            ${esc(addr.street || "Valachil, Merlapadavu")}, ${esc(addr.city_pin || "Mangaluru — 574143, Karnataka, India")}
+          </div>
+          <div class="mono" style="font-size:0.75rem;color:#6ee7b7;margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.14);">
+            WRITE ON PARCEL LABEL: ${esc(r.pledge_receipt_no)} · ${esc(r.request_code)} · ATTN: DR. PRAVEEN SHENOY (HOD)
+          </div>
+        </div>
+
+        <p style="margin:0 0 14px;font-size:0.78rem;color:var(--ink-muted);">${esc(r.non_monetary_note)}</p>
+
+        <div style="display:flex;justify-content:flex-end;gap:10px;">
+          <button type="button" class="btn btn-secondary" id="btn-close-pledge-receipt">Done</button>
+        </div>
+      `,
+      onMount(root) {
+        root.querySelector("#btn-close-pledge-receipt").addEventListener("click", closeModal);
+        root.querySelector("#btn-print-pledge-receipt").addEventListener("click", () => openPrintablePledgeReceipt(r));
+        root.querySelector("#btn-copy-receipt-no").addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(r.pledge_receipt_no);
+            showToast(`Unique Shipment Number ${r.pledge_receipt_no} copied.`, "success");
+          } catch (_) {
+            window.prompt("Copy Unique Shipment Number:", r.pledge_receipt_no);
+          }
+        });
+        root.querySelector("#btn-copy-hod-label").addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(labelText);
+            showToast("Head of Department shipping label copied to clipboard.", "success");
+          } catch (_) {
+            window.prompt("Copy Head of Department shipping label:", labelText);
           }
         });
       },
@@ -4008,6 +4284,7 @@
     openComponentRequestModal,
     openComponentPledgeModal,
     openVoluntaryShipmentModal,
+    openPledgeReceiptModal,
     openUpdateShipmentStageModal,
     openConfirmComponentReceiptModal,
     openBadgeOfHonourModal,

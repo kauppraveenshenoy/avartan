@@ -1662,6 +1662,7 @@
       const statusFilters = [
         { key: "all", label: "All Statuses" },
         { key: "open", label: "Open Requests" },
+        { key: "joint", label: "Joint Group Co-Pledges" },
         { key: "voluntary", label: "Voluntary Alumni Gifts" },
         { key: "transit", label: "Pledged / In Transit" },
         { key: "received", label: "Received" },
@@ -1671,6 +1672,7 @@
         const statusOk =
           state.compStatusFilter === "all" ||
           (state.compStatusFilter === "open" && r.status === "open") ||
+          (state.compStatusFilter === "joint" && Boolean(r.allow_joint_pledge)) ||
           (state.compStatusFilter === "voluntary" && Boolean(r.is_alumni_initiated)) ||
           (state.compStatusFilter === "transit" && (r.status === "pledged" || r.status === "partially_received")) ||
           (state.compStatusFilter === "received" && r.status === "received");
@@ -1680,56 +1682,71 @@
       pillarHtml = `
         <div class="shipping-address-card animate-in">
           <div>
-            <span class="charter-badge" style="margin-bottom:8px;">Direct In-Kind Component Contributions</span>
-            <h3 style="margin:0 0 8px;color:#fff;font-size:1.32rem;">Ship Requested or Voluntary Hardware Directly to SIT Laboratories</h3>
+            <span class="charter-badge" style="margin-bottom:8px;">Direct In-Kind Hardware · Instant Shipment Receipt</span>
+            <h3 style="margin:0 0 8px;color:#fff;font-size:1.32rem;">Ship Requested or Voluntary Hardware Exclusively to the Head of Department</h3>
             <p style="margin:0 0 12px;color:rgba(226,232,240,0.88);font-size:0.87rem;line-height:1.6;">
-              Fulfill verified hardware requirements posted by <strong>SAOSC</strong>, <strong>Srinivas Lakshya Innovation Centre</strong>, and <strong>Aero Parallax</strong>—or proactively ship any sensor, actuator, toolkit, or test instrument of your choice directly to the department address with no financial transaction handled through the platform. Every received shipment is authenticated by Dr. Praveen Shenoy, inducted into laboratory inventory, and recognized with an official <strong>Badge of Honour</strong>.
+              Fulfill verified requirements for <strong>SAOSC</strong>, <strong>Srinivas Lakshya</strong>, and <strong>Aero Parallax</strong>, pitch together with fellow alumni online in a <strong>Joint Group Co-Pledge</strong>, or send any sensor or test instrument of your choice. Every pledge immediately issues a unique <strong>Shipment Receipt Number (<code class="mono" style="color:#fde68a;">AVT-SHP-YYYY-XXXX</code>)</strong> and printable receipt addressed exclusively to <strong>Dr. Praveen Shenoy (HOD)</strong>.
             </p>
             <div class="toolbar-group">
-              <button type="button" class="btn btn-hero btn-sm" id="btn-open-voluntary-shipment">+ Send Hardware of Your Choice</button>
-              <button type="button" class="btn btn-hero-ghost btn-sm" id="btn-copy-shipping-addr">Copy Delivery Address</button>
+              <button type="button" class="btn btn-contribute-spotlight btn-sm" id="btn-open-voluntary-shipment">+ Contribute Any Component (Ship to HOD)</button>
+              <button type="button" class="btn btn-hero btn-sm" id="btn-open-voluntary-joint">Start Joint Group Co-Pledge Online</button>
+              <button type="button" class="btn btn-hero-ghost btn-sm" id="btn-copy-shipping-addr">Copy HoD Address</button>
               ${
                 !user
-                  ? `<button type="button" class="btn btn-hero-ghost btn-sm" id="btn-alumni-register-once">Register Once (Connect LinkedIn)</button>`
+                  ? `<button type="button" class="btn btn-hero-ghost btn-sm" id="btn-alumni-register-once">Register Once (LinkedIn)</button>`
                   : ""
               }
               ${
                 requestableClubs.length
-                  ? `<button type="button" class="btn btn-hero-ghost btn-sm" id="btn-open-comp-request">+ Submit Component Request</button>`
+                  ? `<button type="button" class="btn btn-hero-ghost btn-sm" id="btn-open-comp-request">+ Submit Lab Request</button>`
                   : ""
               }
             </div>
           </div>
-          <div class="shipping-address-box">
-            <div class="mono" style="font-size:0.68rem;color:#7dd3fc;letter-spacing:0.09em;text-transform:uppercase;font-weight:700;margin-bottom:6px;">Official Departmental Delivery Address</div>
+          <div class="shipping-address-box" style="border:1px solid rgba(253,230,138,0.42);">
+            <div class="mono" style="font-size:0.68rem;color:#fde68a;letter-spacing:0.09em;text-transform:uppercase;font-weight:700;margin-bottom:6px;">Mandatory Shipping Address — Head of Department Only</div>
             <div style="font-size:0.88rem;color:#ffffff;line-height:1.6;">
               <strong>${esc(ship.recipient)}</strong><br/>
               ${esc(ship.department)}<br/>
               ${esc(ship.institution)}<br/>
               ${esc(ship.street)}, ${esc(ship.city_pin)}
             </div>
-            <div class="mono" style="font-size:0.73rem;color:#fde68a;margin-top:10px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.12);line-height:1.45;">
+            <div class="mono" style="font-size:0.72rem;color:#6ee7b7;margin-top:9px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.12);line-height:1.45;">
+              ${esc(ship.hod_only_policy || "All hardware shipments must be addressed exclusively to Dr. Praveen Shenoy, Head of Department.")}
+            </div>
+            <div class="mono" style="font-size:0.71rem;color:#fde68a;margin-top:6px;line-height:1.45;">
               ${esc(ship.instruction)}
             </div>
             <div class="mono" style="font-size:0.72rem;color:#bae6fd;margin-top:6px;">
-              Coordination Email: ${esc(ship.contact_email)}
+              HOD Coordination Email: ${esc(ship.contact_email)}
             </div>
           </div>
         </div>
 
-        <div class="section-header">
-          <div>
-            <div class="section-kicker">VERIFIED STUDENT REQUIREMENTS &amp; VOLUNTARY ALUMNI SHIPMENTS</div>
-            <h2 class="section-title">Laboratory Component Requests &amp; Voluntary Alumni Gifts</h2>
-            <p class="section-desc">Fulfill an active laboratory specification below or log a voluntary shipment of hardware of your own choice directly to Srinivas Institute of Technology.</p>
+        <div class="voluntary-spotlight-banner animate-in">
+          <div style="flex:1;min-width:280px;">
+            <div class="voluntary-spotlight-kicker">&#9733; Contribute Any Component · Solo or Joint Alumni Group Online</div>
+            <h3 style="margin:0 0 5px;font-size:1.18rem;color:var(--ink);">Have Hardware of Your Own Choice to Send — or Want to Pitch Together with Batchmates Online?</h3>
+            <p style="margin:0;font-size:0.85rem;color:var(--ink-muted);line-height:1.55;">
+              Send any sensor, actuator, avionics kit, or test instrument directly to <strong>Dr. Praveen Shenoy (Head of Department)</strong>, or open a <strong>Joint Alumni Group Contribution</strong> online so multiple alumni can co-pledge together. A unique Shipment Number (<code class="mono">AVT-SHP-YYYY-XXXX</code>) and printable PDF receipt are issued immediately on submission.
+            </p>
           </div>
           <div class="toolbar-group">
-            <button type="button" class="btn btn-primary btn-sm" id="btn-open-voluntary-shipment-head">+ Send Hardware of Your Choice</button>
+            <button type="button" class="btn btn-contribute-spotlight" id="btn-open-voluntary-shipment-head">+ Contribute Any Component</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-open-voluntary-joint-head">Start Joint Group Co-Pledge</button>
             ${
               requestableClubs.length
-                ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-open-comp-request-head">+ Request Project Component</button>`
+                ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-open-comp-request-head">+ Request Lab Component</button>`
                 : ""
             }
+          </div>
+        </div>
+
+        <div class="section-header" style="margin-top:6px;">
+          <div>
+            <div class="section-kicker">VERIFIED STUDENT REQUIREMENTS · JOINT CO-PLEDGES · VOLUNTARY GIFTS</div>
+            <h2 class="section-title">Laboratory Component Requests &amp; Voluntary Alumni Shipments</h2>
+            <p class="section-desc">Fulfill an open laboratory specification solo, pitch together with fellow alumni online in a Joint Group Co-Pledge, or track incoming shipments addressed to the Head of Department.</p>
           </div>
         </div>
 
@@ -1847,23 +1864,24 @@
                                     </span>
                                     ${UI.statusBadge(cc.shipment_stage || cc.status)}
                                   </div>
-                                  <div style="color:var(--ink-muted);margin-top:3px;">
-                                    ${esc(cc.alumni_org)} · ${esc(cc.dispatch_method)}
-                                    ${cc.courier_tracking ? `<br/><span class="mono" style="font-size:0.72rem;">Ref: ${esc(cc.courier_tracking)}</span>` : ""}
-                                    ${
-                                      cc.status === "received"
-                                        ? `<br/><span style="color:var(--emerald);font-weight:600;">Authenticated Received (${esc(cc.received_at || "")})${cc.hod_receipt_code ? ` · ${esc(cc.hod_receipt_code)}` : ""}${cc.inducted_asset_tag ? ` · Inducted to Inventory: ${esc(cc.inducted_asset_tag)}` : ""}</span>`
-                                        : ""
-                                    }
-                                  </div>
-                                  ${renderShipmentStepper(cc, r)}
-                                  ${
-                                    cc.status !== "received" && r.can_confirm_receipt
-                                      ? `<div style="margin-top:8px;">
-                                          <button type="button" class="btn btn-success btn-xs" data-confirm-comp-receipt="${cc.id}" data-comp-req-id="${r.id}">Authenticate Receipt &amp; Issue Badge of Honour</button>
-                                        </div>`
-                                      : ""
-                                  }
+                                    <div style="color:var(--ink-muted);margin-top:3px;">
+                                      ${cc.pledge_receipt_no ? `<span class="mono" style="font-weight:700;color:var(--ink);">Shipment No.: ${esc(cc.pledge_receipt_no)}</span> · ` : ""}${esc(cc.alumni_org)} · ${esc(cc.dispatch_method)}
+                                      ${cc.courier_tracking ? `<br/><span class="mono" style="font-size:0.72rem;">Ref: ${esc(cc.courier_tracking)}</span>` : ""}
+                                      ${
+                                        cc.status === "received"
+                                          ? `<br/><span style="color:var(--emerald);font-weight:600;">Authenticated Received (${esc(cc.received_at || "")})${cc.hod_receipt_code ? ` · ${esc(cc.hod_receipt_code)}` : ""}${cc.inducted_asset_tag ? ` · Inducted to Inventory: ${esc(cc.inducted_asset_tag)}` : ""}</span>`
+                                          : ""
+                                      }
+                                    </div>
+                                    ${renderShipmentStepper(cc, r)}
+                                    <div class="toolbar-group" style="margin-top:8px;">
+                                      <button type="button" class="btn btn-secondary btn-xs" data-open-pledge-receipt="${cc.id}">View / Print Receipt${cc.pledge_receipt_no ? ` (${esc(cc.pledge_receipt_no)})` : ""}</button>
+                                      ${
+                                        cc.status !== "received" && r.can_confirm_receipt
+                                          ? `<button type="button" class="btn btn-success btn-xs" data-confirm-comp-receipt="${cc.id}" data-comp-req-id="${r.id}">Authenticate Receipt &amp; Issue Badge of Honour</button>`
+                                          : ""
+                                      }
+                                    </div>
                                 </div>`
                                 )
                                 .join("")}
@@ -2227,7 +2245,8 @@
               A unified portal for SIT Aeronautical Engineering alumni to ship requested project components directly to student laboratories, share career opportunities, collaborate with <strong>Dr. Praveen Shenoy</strong> on R&amp;D, conduct technical workshops, and receive official <strong>Avartan Honours</strong>.
             </p>
             <div class="hero-actions">
-              <button type="button" class="btn btn-hero" id="btn-hero-comp-tab">Contribute a Component</button>
+              <button type="button" class="btn btn-contribute-spotlight" id="btn-hero-voluntary-ship">+ Contribute Any Component</button>
+              <button type="button" class="btn btn-hero" id="btn-hero-comp-tab">Browse Lab Requests</button>
               <button type="button" class="btn btn-hero-ghost" id="btn-hero-post-job">+ Post Career Opening</button>
               <button type="button" class="btn btn-hero-ghost" id="btn-hero-propose-rd">Propose R&amp;D Collaboration</button>
             </div>
@@ -4067,12 +4086,16 @@
                   <div class="feed-item" style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;">
                     <div>
                       <span class="asset-tag-pill">${esc(sh.request_code)}</span>
+                      ${sh.pledge_receipt_no ? `<span class="asset-tag-pill" style="margin-left:6px;background:rgba(16,185,129,0.12);color:#047857;border-color:rgba(16,185,129,0.3);">${esc(sh.pledge_receipt_no)}</span>` : ""}
                       <span class="badge badge-blue" style="margin-left:6px;">${esc(sh.status === "in_transit" ? "In Transit" : "Pledged")}</span>
                       ${sh.is_alumni_initiated ? `<span class="badge badge-green" style="margin-left:6px;">Voluntary Alumni Shipment</span>` : ""}
                       <strong style="display:block;margin-top:4px;">${esc(sh.component_name)} (×${sh.quantity_pledged} ${esc(sh.unit)}) — ${esc(sh.hod_assign_lab ? "HOD Discretion (Assign Lab on Receipt)" : sh.club_short_name)}</strong>
                       <small style="color:var(--ink-muted)">Contributed by <strong>${esc(sh.alumni_name)}</strong>${sh.alumni_reg_no ? ` (<span class="mono">${esc(sh.alumni_reg_no)}</span>)` : ""} · ${esc(sh.alumni_org)} · ${esc(sh.dispatch_method)}${sh.courier_tracking ? ` · Ref: ${esc(sh.courier_tracking)}` : ""}</small>
                     </div>
-                    <button type="button" class="btn btn-success btn-xs" data-confirm-comp-receipt="${sh.id}">Authenticate Receipt &amp; Induct to Inventory</button>
+                    <div class="toolbar-group">
+                      <button type="button" class="btn btn-secondary btn-xs" data-open-pledge-receipt="${sh.id}">View Receipt</button>
+                      <button type="button" class="btn btn-success btn-xs" data-confirm-comp-receipt="${sh.id}">Authenticate Receipt &amp; Induct to Inventory</button>
+                    </div>
                   </div>`
                   )
                   .join("")}
@@ -4805,7 +4828,11 @@
       });
     });
 
-    [document.getElementById("btn-open-voluntary-shipment"), document.getElementById("btn-open-voluntary-shipment-head")]
+    [
+      document.getElementById("btn-hero-voluntary-ship"),
+      document.getElementById("btn-open-voluntary-shipment"),
+      document.getElementById("btn-open-voluntary-shipment-head"),
+    ]
       .filter(Boolean)
       .forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -4817,10 +4844,40 @@
               state.compClubFilter = "all";
               state.compStatusFilter = "all";
               await loadAllAndRender();
-            }
+            },
+            { startJoint: false }
           );
         });
       });
+
+    [document.getElementById("btn-open-voluntary-joint"), document.getElementById("btn-open-voluntary-joint-head")]
+      .filter(Boolean)
+      .forEach((btn) => {
+        btn.addEventListener("click", () => {
+          UI.openVoluntaryShipmentModal(
+            state.alumniPortalData && state.alumniPortalData.shipping_address,
+            user,
+            async () => {
+              state.alumniSubtab = "components";
+              state.compClubFilter = "all";
+              state.compStatusFilter = "all";
+              await loadAllAndRender();
+            },
+            { startJoint: true }
+          );
+        });
+      });
+
+    document.querySelectorAll("[data-open-pledge-receipt]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          const res = await API.componentPledgeReceipt(Number(btn.getAttribute("data-open-pledge-receipt")));
+          if (res.receipt) UI.openPledgeReceiptModal(res.receipt);
+        } catch (err) {
+          UI.showToast(err.message, "error");
+        }
+      });
+    });
 
     [document.getElementById("btn-open-comp-request"), document.getElementById("btn-open-comp-request-head")]
       .filter(Boolean)

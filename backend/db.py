@@ -414,6 +414,7 @@ CREATE TABLE IF NOT EXISTS component_contributions (
     inducted_item_id INTEGER REFERENCES inventory_items(id),
     inducted_asset_tag TEXT DEFAULT '',
     hod_receipt_code TEXT DEFAULT '',
+    pledge_receipt_no TEXT DEFAULT '',
     in_kind_confirmed INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL
 );
@@ -603,6 +604,7 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
     _add_col("component_contributions", "inducted_item_id", "INTEGER REFERENCES inventory_items(id)")
     _add_col("component_contributions", "inducted_asset_tag", "TEXT DEFAULT ''")
     _add_col("component_contributions", "hod_receipt_code", "TEXT DEFAULT ''")
+    _add_col("component_contributions", "pledge_receipt_no", "TEXT DEFAULT ''")
 
     # Backfill Alumni Registration IDs for any existing alumni users missing one
     rows = conn.execute(
@@ -616,6 +618,25 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
             yr = r["batch_year"] or datetime.now().year
             reg_no = f"AVT-ALM-{yr}-{existing_cnt + offset:03d}"
             conn.execute("UPDATE users SET alumni_reg_no = ? WHERE id = ?", (reg_no, r["id"]))
+
+    # Backfill unique Shipment / Pledge Receipt Numbers (AVT-SHP-YYYY-XXXX) for existing contributions
+    shp_rows = conn.execute(
+        "SELECT id, created_at FROM component_contributions WHERE COALESCE(pledge_receipt_no, '') = '' ORDER BY id ASC"
+    ).fetchall()
+    if shp_rows:
+        seq = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM component_contributions WHERE COALESCE(pledge_receipt_no, '') != ''"
+        ).fetchone()["cnt"]
+        for r in shp_rows:
+            seq += 1
+            yr = str(r["created_at"] or "")[:4]
+            yr_num = int(yr) if yr.isdigit() else datetime.now().year
+            while True:
+                cand = f"AVT-SHP-{yr_num}-{seq:04d}"
+                if not conn.execute("SELECT 1 FROM component_contributions WHERE pledge_receipt_no = ?", (cand,)).fetchone():
+                    break
+                seq += 1
+            conn.execute("UPDATE component_contributions SET pledge_receipt_no = ? WHERE id = ?", (cand, r["id"]))
 
 
 def init_db(db_path: str | Path | None = None, seed: bool = True) -> Path:
@@ -1474,7 +1495,7 @@ def seed_component_requests(conn: sqlite3.Connection) -> None:
             req_id["AVT-COMP-005"], uid.get("deepak.alumni@aerospace.in"), "AVT-ALM-2019-001", "Deepak M. K.", "deepak.alumni@aerospace.in", 2019,
             "Founder & Systems Engineer, Lakshya Space", "https://linkedin.com/in/deepak-mk-lakshyaspace",
             "full_unit", 1, 22000, 0,
-            "Direct Courier Shipment", "DTDC Express #D88421094 — Delivered to Lab 202", dstr(-14),
+            "Direct Courier Shipment", "DTDC Express #D88421094 — Delivered to HOD Office (SIT Valachil)", dstr(-14),
             "Calibrated 100 kg S-type load cell with mounting rod ends contributed for Lakshya-SR2 static-fire tests.",
             "received", "inducted", ts(-13), "Authenticated by Dr. Praveen Shenoy and inducted into Lab 202.",
             dstr(-13), uid.get("hod.aero@sitmng.ac.in"),
@@ -1488,7 +1509,7 @@ def seed_component_requests(conn: sqlite3.Connection) -> None:
             "XR Simulation Architect, SkySim Labs", "https://linkedin.com/in/varun-acharya-xr",
             "full_unit", 2, 12000, 0,
             "Vendor Direct Delivery", "Amazon Business Direct Delivery — Ref AVT-COMP-006", dstr(-10),
-            "Contributed 2 active optical link cables directly to Lab 305 for Aero Parallax VR turbine benches.",
+            "Contributed 2 active optical link cables via HOD Office for Aero Parallax VR turbine benches.",
             "received", "inducted", ts(-9), "Authenticated by Dr. Praveen Shenoy and inducted into Aero Parallax Lab 305.",
             dstr(-9), uid.get("hod.aero@sitmng.ac.in"),
             "Verified and inducted into Aero Parallax Studio (Lab 305) by the Head of Department.",
@@ -1566,6 +1587,14 @@ def seed_component_requests(conn: sqlite3.Connection) -> None:
         """,
         comp_contribs,
     )
+
+    # Assign unique sequential Shipment / Pledge Receipt Numbers (AVT-SHP-YYYY-XXXX) to all seeded pledges
+    yr_now = datetime.now().year
+    for idx, crow in enumerate(conn.execute("SELECT id FROM component_contributions ORDER BY id ASC").fetchall(), start=1):
+        conn.execute(
+            "UPDATE component_contributions SET pledge_receipt_no = ? WHERE id = ?",
+            (f"AVT-SHP-{yr_now}-{idx:04d}", crow["id"]),
+        )
 
     # Induct the 3 HOD-verified received alumni components directly into their club inventory vaults with full donor mapping
     seeded_inducts = [
