@@ -143,17 +143,22 @@ class AvartanHandler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
 
-        ctype, _ = mimetypes.guess_type(str(target))
-        if not ctype:
-            ctype = "application/octet-stream"
-        if ctype.startswith("text/") or ctype in ("application/javascript", "image/svg+xml"):
-            ctype = f"{ctype}; charset=utf-8"
+        if target.suffix == ".webmanifest":
+            ctype = "application/manifest+json; charset=utf-8"
+        else:
+            ctype, _ = mimetypes.guess_type(str(target))
+            if not ctype:
+                ctype = "application/octet-stream"
+            if ctype.startswith("text/") or ctype in ("application/javascript", "image/svg+xml"):
+                ctype = f"{ctype}; charset=utf-8"
 
         data = target.read_bytes()
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-cache")
+        if rel_path.lstrip("/") == "sw.js":
+            self.send_header("Service-Worker-Allowed", "/")
         self.end_headers()
         self.wfile.write(data)
 
@@ -175,6 +180,18 @@ class AvartanHandler(BaseHTTPRequestHandler):
         path = parsed.path
         query = parse_qs(parsed.query)
         host_club = detect_host_club(self.headers.get("Host", ""), path, query)
+
+        if path == "/manifest.webmanifest":
+            self._serve_static_file("manifest.webmanifest")
+            return
+
+        if path == "/sw.js":
+            self._serve_static_file("sw.js")
+            return
+
+        if path == "/favicon.ico":
+            self._serve_static_file("icons/favicon-32.png")
+            return
 
         if path.startswith("/static/"):
             self._serve_static_file(path[len("/static/"):])

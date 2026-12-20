@@ -44,6 +44,13 @@
   ];
 
   function detectInitialContext() {
+    try {
+      const params = new URLSearchParams(window.location.search || "");
+      const qClub = (params.get("club") || "").trim().toLowerCase();
+      if (["saosc", "lakshya", "parallax"].includes(qClub)) return qClub;
+    } catch (_) {
+      /* ignore */
+    }
     const injected = global.__INITIAL_HOST_CLUB__;
     if (["saosc", "lakshya", "parallax"].includes(injected)) return injected;
     const seg = (window.location.pathname || "/").replace(/^\/+/, "").split("/")[0].toLowerCase();
@@ -51,9 +58,26 @@
     return "hub";
   }
 
+  function detectInitialTab(ctx) {
+    try {
+      const params = new URLSearchParams(window.location.search || "");
+      const view = (params.get("view") || "").trim().toLowerCase();
+      if (ctx === "hub" && ["overview", "equipment", "alumni", "idt", "contributors", "apply", "governance"].includes(view)) {
+        return view;
+      }
+      if (ctx !== "hub" && ["overview", "whatwedo", "workshops", "members", "inventory", "alumni"].includes(view)) {
+        return view;
+      }
+    } catch (_) {
+      /* ignore */
+    }
+    return "overview";
+  }
+
+  const initialContext = detectInitialContext();
   const state = {
-    context: detectInitialContext(), // 'hub' | 'saosc' | 'lakshya' | 'parallax'
-    tab: "overview",
+    context: initialContext, // 'hub' | 'saosc' | 'lakshya' | 'parallax'
+    tab: detectInitialTab(initialContext),
     invSubtab: "catalog",
     invSearch: "",
     invCategory: "all",
@@ -576,6 +600,11 @@
               .join("")}
           </div>
           <div class="user-bar-actions">
+            ${
+              global.AvartanPWA && global.AvartanPWA.isStandalone()
+                ? `<button type="button" class="sub-pill pwa-active-pill" id="btn-install-chrome-app" title="Running as Installed Avartan Chrome App"><span class="sub-dot" style="background:#34d399"></span>Chrome App</button>`
+                : `<button type="button" class="sub-pill pwa-install-pill" id="btn-install-chrome-app" title="Install Avartan as a standalone Google Chrome App">&#8595; Install Chrome App</button>`
+            }
             ${
               user
                 ? `<button type="button" class="account-pill-dark" id="btn-open-account" aria-label="Account menu">
@@ -4370,6 +4399,7 @@
                 <a class="footer-link-btn" href="https://sitmng.ac.in/idt/" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">SITMNG IDT Portal &nearr;</a>
                 <button type="button" class="footer-link-btn" data-open-alumni-proposal="hub">Propose Workshop or Tech Talk</button>
                 <button type="button" class="footer-link-btn" data-switch-hub-apply="1">Apply for Club Membership</button>
+                <button type="button" class="footer-link-btn" id="btn-footer-install-chrome-app" style="color:#7dd3fc;">&#8595; Install Avartan Chrome App (Desktop)</button>
                 <span style="font-size:0.78rem;color:#6ee7b7;margin-top:4px;">Direct Component Support &amp; Mentorship Alumni Network</span>
               </div>
             </div>
@@ -4653,6 +4683,16 @@
 
     document.querySelectorAll("[data-tab]").forEach((el) => {
       el.addEventListener("click", () => switchTab(el.getAttribute("data-tab")));
+    });
+
+    const pwaInstallBtns = [
+      document.getElementById("btn-install-chrome-app"),
+      document.getElementById("btn-footer-install-chrome-app"),
+    ].filter(Boolean);
+    pwaInstallBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (global.AvartanPWA) global.AvartanPWA.install();
+      });
     });
 
     const authBtn = document.getElementById("btn-open-auth");
@@ -5894,6 +5934,11 @@
   });
 
   window.addEventListener("hashchange", () => checkDeepLinkProfile());
+  window.addEventListener("avartan-pwa-change", () => {
+    if (state.bootstrap && !document.querySelector(".modal-backdrop:not(.hidden)")) {
+      render();
+    }
+  });
 
   // Boot
   applyTheme(state.context);

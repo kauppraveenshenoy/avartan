@@ -1496,6 +1496,53 @@ class AvartanPlatformTest(unittest.TestCase):
         self.assertEqual(open_j["co_contributors"][0]["name"], "Deepak M. K.")
         self._track_bill(open_j["bill_file_url"])
 
+    def test_19_chrome_app_pwa_manifest_service_worker_and_icons(self) -> None:
+        # 1. Root SPA HTML links manifest.webmanifest, theme-color, apple-touch-icon, and pwa.js
+        st_html, html, _ = self._req("GET", "/")
+        self.assertEqual(st_html, 200)
+        self.assertIn('rel="manifest" href="/manifest.webmanifest"', html)
+        self.assertIn('name="theme-color"', html)
+        self.assertIn("/static/js/pwa.js", html)
+
+        # 2. /manifest.webmanifest served with application/manifest+json, standalone display, PNG icons, & shortcuts
+        st_m, manifest_raw, m_hdrs = self._req("GET", "/manifest.webmanifest")
+        self.assertEqual(st_m, 200, f"Manifest fetch failed: {manifest_raw}")
+        self.assertIn("application/manifest+json", m_hdrs.get("content-type", ""))
+        manifest = json.loads(manifest_raw) if isinstance(manifest_raw, str) else manifest_raw
+        self.assertEqual(manifest["short_name"], "Avartan")
+        self.assertEqual(manifest["display"], "standalone")
+        self.assertEqual(manifest["scope"], "/")
+        self.assertGreaterEqual(len(manifest["icons"]), 4)
+        self.assertGreaterEqual(len(manifest["shortcuts"]), 5)
+
+        # Verify every declared PNG icon is reachable and is a valid PNG binary
+        for icon in manifest["icons"]:
+            conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+            conn.request("GET", icon["src"])
+            resp = conn.getresponse()
+            raw = resp.read()
+            conn.close()
+            self.assertEqual(resp.status, 200, f"Icon missing: {icon['src']}")
+            self.assertIn("image/png", resp.getheader("Content-Type", ""))
+            self.assertTrue(raw.startswith(b"\x89PNG\r\n\x1a\n"), f"Invalid PNG header for {icon['src']}")
+
+        # 3. Root /sw.js served as JavaScript with Service-Worker-Allowed: /
+        st_sw, sw_js, sw_hdrs = self._req("GET", "/sw.js")
+        self.assertEqual(st_sw, 200)
+        self.assertIn("javascript", sw_hdrs.get("content-type", ""))
+        self.assertEqual(sw_hdrs.get("service-worker-allowed"), "/")
+        self.assertIn("avartan-chrome-app", sw_js)
+        self.assertIn("/api/", sw_js)
+
+        # 4. /favicon.ico returns valid PNG (no 404s in Chrome)
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request("GET", "/favicon.ico")
+        fresp = conn.getresponse()
+        fraw = fresp.read()
+        conn.close()
+        self.assertEqual(fresp.status, 200)
+        self.assertTrue(fraw.startswith(b"\x89PNG\r\n\x1a\n"))
+
 
 if __name__ == "__main__":
     unittest.main()

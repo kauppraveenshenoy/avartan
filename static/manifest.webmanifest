@@ -1,0 +1,79 @@
+{
+  "id": "/",
+  "name": "Avartan — SIT Aeronautical Engineering",
+  "short_name": "Avartan",
+  "description": "Unified Aeronautical Engineering Platform for SAOSC, Srinivas Lakshya Innovation Centre, Aero Parallax, Digital Sensor Vaults, and the Alumni Hardware Portal at Srinivas Institute of Technology, Mangaluru.",
+  "lang": "en-IN",
+  "dir": "ltr",
+  "start_url": "/?source=chrome_app",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#07152e",
+  "theme_color": "#07152e",
+  "categories": ["education", "productivity", "utilities"],
+  "icons": [
+    {
+      "src": "/static/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/icons/icon-192-maskable.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/static/icons/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Alumni Hardware Portal",
+      "short_name": "Alumni Portal",
+      "description": "Contribute components, view instant receipts, jobs, R&D, and Orbital Honours",
+      "url": "/?view=alumni",
+      "icons": [{ "src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Lab Gear & Sensor Borrow",
+      "short_name": "Lab Gear",
+      "description": "Browse and apply to borrow sensors and actuators across SIT aero clubs",
+      "url": "/?view=equipment",
+      "icons": [{ "src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "SAOSC — Drones & RC",
+      "short_name": "SAOSC",
+      "description": "Open Srinivas Aero Open Source Community laboratory portal",
+      "url": "/?club=saosc",
+      "icons": [{ "src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Srinivas Lakshya",
+      "short_name": "Lakshya",
+      "description": "Open Srinivas Lakshya Innovation Centre (CubeSats & Rocketry)",
+      "url": "/?club=lakshya",
+      "icons": [{ "src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Aero Parallax XR",
+      "short_name": "Parallax",
+      "description": "Open Aero Parallax AR/VR Aerospace Digital Twin Studio",
+      "url": "/?club=parallax",
+      "icons": [{ "src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

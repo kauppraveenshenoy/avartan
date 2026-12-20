@@ -3892,3 +3892,51 @@ tbody tr:hover {
     grid-template-columns: 1fr;
   }
 }
+
+/* ============================================================================
+   Avartan Chrome App (PWA) Install Controls & Modal Polish
+   ============================================================================ */
+.pwa-install-pill {
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(125, 211, 252, 0.42);
+  color: #e0f2fe;
+  font-weight: 600;
+}
+
+.pwa-install-pill:hover {
+  background: rgba(56, 189, 248, 0.28);
+  color: #ffffff;
+  border-color: rgba(125, 211, 252, 0.72);
+}
+
+.pwa-active-pill {
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.42);
+  color: #a7f3d0;
+  font-weight: 600;
+}
+
+.pwa-hero-card {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 18px 20px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, #07152e 0%, #0f2b57 100%);
+  border: 1px solid rgba(125, 211, 252, 0.34);
+  margin-bottom: 14px;
+}
+
+.pwa-hero-icon {
+  border-radius: 18px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(125, 211, 252, 0.35);
+  flex-shrink: 0;
+}
+
+@media (display-mode: standalone) {
+  body {
+    overscroll-behavior-y: none;
+  }
+}
