@@ -51,7 +51,7 @@ class AvartanPlatformTest(unittest.TestCase):
                 pass
 
     def _track_bill(self, bill_url: str) -> None:
-        if bill_url and bill_url.startswith("/static/uploads/bills/"):
+        if bill_url and (bill_url.startswith("/static/uploads/bills/") or bill_url.startswith("/static/uploads/resumes/")):
             p = Path(__file__).resolve().parent.parent / bill_url.lstrip("/")
             self.__class__._created_bill_files.append(p)
 
@@ -1542,6 +1542,151 @@ class AvartanPlatformTest(unittest.TestCase):
         conn.close()
         self.assertEqual(fresp.status, 200)
         self.assertTrue(fraw.startswith(b"\x89PNG\r\n\x1a\n"))
+
+    def test_20_alumni_internship_prerequisites_resume_linkedin_and_idt(self) -> None:
+        # 1. Student USN lookup returns verified active club memberships & SITMNG IDT projects
+        st_lkp, lkp, _ = self._req("GET", "/api/alumni/lookup?q=4SN23AE014")
+        self.assertEqual(st_lkp, 200, f"Student USN lookup failed: {lkp}")
+        prof = lkp["profile"]
+        self.assertEqual(prof["full_name"], "Karthik Nayak")
+        self.assertTrue(any(m["club_slug"] == "saosc" for m in prof.get("memberships", [])))
+        idt_list = prof.get("idt_projects", [])
+        self.assertTrue(any(p["discovery_code"] == "SIDE-2026-SIT-AE-005" for p in idt_list))
+        karthik_idt_id = next(p["id"] for p in idt_list if p["discovery_code"] == "SIDE-2026-SIT-AE-005")
+
+        # 2. Seeded internship openings include structured prerequisites & Karthik's seeded dossier attachments
+        hod_cookie = self._login("hod.aero@sitmng.ac.in")
+        _, hod_portal, _ = self._req("GET", "/api/alumni/portal", cookie=hod_cookie)
+        first_job = next(j for j in hod_portal["jobs"] if "ArduPilot" in j["title"])
+        self.assertGreaterEqual(len(first_job["prerequisites_list"]), 2)
+        self.assertTrue(first_job["require_resume"])
+        self.assertTrue(first_job["require_linkedin"])
+        self.assertGreaterEqual(len(first_job["applicants"]), 1)
+        seeded_app = first_job["applicants"][0]
+        self.assertEqual(seeded_app["resume_file_url"], "/static/docs/sample-student-resume.pdf")
+        self.assertTrue(any(p["discovery_code"] == "SIDE-2026-SIT-AE-005" for p in seeded_app["idt_projects"]))
+
+        # 3. Alumnus posts an Internship with strict Prerequisites (Resume + LinkedIn + IDT + Active SAOSC Member)
+        st_job, created_job, _ = self._req(
+            "POST",
+            "/api/alumni/jobs",
+            {
+                "alumni_identifier": "AVT-ALM-2021-002",
+                "company": "AeroDynamics India",
+                "role_type": "Internship",
+                "title": "Autonomous UAV Vision & Thermal Sensing Intern",
+                "location_mode": "Bengaluru (Hybrid)",
+                "target_club": "saosc",
+                "duration": "10 Weeks · Summer 2027",
+                "min_semester": "5th–7th Semester B.E. Aero",
+                "experience_level": "Pre-Final & Final Year",
+                "skills_required": "ArduPilot, Python, OpenCV, Thermal Imaging",
+                "prerequisites": "1) Active SAOSC member with outdoor flight test experience\n2) Published SITMNG IDT prototype or field discovery\n3) Attach updated Resume PDF and LinkedIn profile",
+                "require_resume": True,
+                "require_linkedin": True,
+                "require_idt": True,
+                "club_membership_required": True,
+                "deadline": "2027-05-01",
+                "description": "Hands-on UAV autonomy internship mentored directly by SIT alumni engineers.",
+            },
+        )
+        self.assertEqual(st_job, 201, f"Job creation with prerequisites failed: {created_job}")
+        self.assertTrue(created_job["require_resume"])
+        self.assertTrue(created_job["require_idt"])
+        self.assertTrue(created_job["club_membership_required"])
+        job_id = created_job["id"]
+
+        # 4. Non-member student (4SN24AE018) is strictly blocked (403) when club_membership_required=True
+        st_non_mem, _, _ = self._req(
+            "POST",
+            f"/api/alumni/jobs/{job_id}/interest",
+            {
+                "participant_identifier": "4SN24AE018",
+                "resume_filename": "meghana_cv.pdf",
+                "resume_content_base64": SAMPLE_PDF_B64,
+                "linkedin_url": "https://linkedin.com/in/meghana-bhat",
+                "idt_external_url": "https://sitmng.ac.in/idt/",
+                "prerequisites_confirmed": True,
+                "note": "Interested in UAV vision.",
+            },
+        )
+        self.assertEqual(st_non_mem, 403)
+
+        # 5. Active SAOSC member missing Resume -> 400; missing IDT -> 400; unconfirmed prerequisites -> 400
+        st_no_res, _, _ = self._req(
+            "POST",
+            f"/api/alumni/jobs/{job_id}/interest",
+            {
+                "participant_identifier": "4SN23AE014",
+                "linkedin_url": "https://linkedin.com/in/karthik-nayak-aero",
+                "idt_project_ids": [karthik_idt_id],
+                "prerequisites_confirmed": True,
+                "note": "Applying without resume.",
+            },
+        )
+        self.assertEqual(st_no_res, 400)
+
+        st_no_idt, _, _ = self._req(
+            "POST",
+            f"/api/alumni/jobs/{job_id}/interest",
+            {
+                "participant_identifier": "4SN23AE014",
+                "resume_filename": "karthik_resume.pdf",
+                "resume_content_base64": SAMPLE_PDF_B64,
+                "linkedin_url": "https://linkedin.com/in/karthik-nayak-aero",
+                "prerequisites_confirmed": True,
+                "note": "Applying without IDT.",
+            },
+        )
+        self.assertEqual(st_no_idt, 400)
+
+        st_no_pre, _, _ = self._req(
+            "POST",
+            f"/api/alumni/jobs/{job_id}/interest",
+            {
+                "participant_identifier": "4SN23AE014",
+                "resume_filename": "karthik_resume.pdf",
+                "resume_content_base64": SAMPLE_PDF_B64,
+                "linkedin_url": "https://linkedin.com/in/karthik-nayak-aero",
+                "idt_project_ids": [karthik_idt_id],
+                "prerequisites_confirmed": False,
+                "note": "Prerequisites not confirmed.",
+            },
+        )
+        self.assertEqual(st_no_pre, 400)
+
+        # 6. Complete club member application with Resume PDF + LinkedIn + connected IDT + Prerequisites Confirmed -> 201
+        st_ok, app_res, _ = self._req(
+            "POST",
+            f"/api/alumni/jobs/{job_id}/interest",
+            {
+                "participant_identifier": "4SN23AE014",
+                "resume_filename": "karthik_uav_resume.pdf",
+                "resume_content_base64": SAMPLE_PDF_B64,
+                "linkedin_url": "https://linkedin.com/in/karthik-nayak-aero",
+                "portfolio_url": "https://github.com/karthik-saosc",
+                "idt_project_ids": [karthik_idt_id],
+                "idt_external_url": "https://sitmng.ac.in/idt/",
+                "prerequisites_confirmed": True,
+                "note": "Led SAOSC Garuda-X4 flights and built coastal thermal mapping UAV under SIDE-2026-SIT-AE-005.",
+            },
+        )
+        self.assertEqual(st_ok, 201, f"Full club member internship application failed: {app_res}")
+        self.assertTrue(app_res["resume_file_url"].startswith("/static/uploads/resumes/"))
+        self._track_bill(app_res["resume_file_url"])
+        self.assertEqual(app_res["idt_project_ids"], [karthik_idt_id])
+
+        # 7. Posting alumnus immediately sees Resume PDF, LinkedIn, SAOSC badge, and linked IDT project
+        sanjana_cookie = self._login("sanjana.alumni@uavtech.in")
+        _, alum_portal, _ = self._req("GET", "/api/alumni/portal", cookie=sanjana_cookie)
+        posted = next(j for j in alum_portal["jobs"] if j["id"] == job_id)
+        self.assertEqual(len(posted["applicants"]), 1)
+        cand = posted["applicants"][0]
+        self.assertEqual(cand["usn"], "4SN23AE014")
+        self.assertEqual(cand["resume_file_url"], app_res["resume_file_url"])
+        self.assertEqual(cand["linkedin_url"], "https://linkedin.com/in/karthik-nayak-aero")
+        self.assertTrue(any("SAOSC" in c for c in cand["clubs"]))
+        self.assertEqual(cand["idt_projects"][0]["discovery_code"], "SIDE-2026-SIT-AE-005")
 
 
 if __name__ == "__main__":

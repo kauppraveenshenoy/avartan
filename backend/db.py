@@ -299,6 +299,13 @@ CREATE TABLE IF NOT EXISTS alumni_job_openings (
     location_mode TEXT NOT NULL,
     target_club TEXT NOT NULL DEFAULT 'all',
     experience_level TEXT NOT NULL DEFAULT 'Final Year / Freshers',
+    duration TEXT NOT NULL DEFAULT '',
+    min_semester TEXT NOT NULL DEFAULT '',
+    prerequisites TEXT NOT NULL DEFAULT '',
+    require_resume INTEGER NOT NULL DEFAULT 1,
+    require_linkedin INTEGER NOT NULL DEFAULT 1,
+    require_idt INTEGER NOT NULL DEFAULT 0,
+    club_membership_required INTEGER NOT NULL DEFAULT 0,
     skills_required TEXT NOT NULL,
     application_target TEXT NOT NULL,
     deadline TEXT NOT NULL,
@@ -315,6 +322,14 @@ CREATE TABLE IF NOT EXISTS job_interests (
     usn TEXT NOT NULL,
     email TEXT NOT NULL,
     note TEXT DEFAULT '',
+    resume_file_url TEXT DEFAULT '',
+    resume_filename TEXT DEFAULT '',
+    resume_url TEXT DEFAULT '',
+    linkedin_url TEXT DEFAULT '',
+    portfolio_url TEXT DEFAULT '',
+    idt_project_ids_json TEXT DEFAULT '[]',
+    idt_external_url TEXT DEFAULT '',
+    prerequisites_confirmed INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL,
     UNIQUE(job_id, usn)
 );
@@ -612,6 +627,21 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
     _add_col("component_contributions", "bill_file_url", "TEXT DEFAULT ''")
     _add_col("component_contributions", "bill_filename", "TEXT DEFAULT ''")
     _add_col("component_contributions", "co_contributors_json", "TEXT DEFAULT '[]'")
+    _add_col("alumni_job_openings", "duration", "TEXT NOT NULL DEFAULT ''")
+    _add_col("alumni_job_openings", "min_semester", "TEXT NOT NULL DEFAULT ''")
+    _add_col("alumni_job_openings", "prerequisites", "TEXT NOT NULL DEFAULT ''")
+    _add_col("alumni_job_openings", "require_resume", "INTEGER NOT NULL DEFAULT 1")
+    _add_col("alumni_job_openings", "require_linkedin", "INTEGER NOT NULL DEFAULT 1")
+    _add_col("alumni_job_openings", "require_idt", "INTEGER NOT NULL DEFAULT 0")
+    _add_col("alumni_job_openings", "club_membership_required", "INTEGER NOT NULL DEFAULT 0")
+    _add_col("job_interests", "resume_file_url", "TEXT DEFAULT ''")
+    _add_col("job_interests", "resume_filename", "TEXT DEFAULT ''")
+    _add_col("job_interests", "resume_url", "TEXT DEFAULT ''")
+    _add_col("job_interests", "linkedin_url", "TEXT DEFAULT ''")
+    _add_col("job_interests", "portfolio_url", "TEXT DEFAULT ''")
+    _add_col("job_interests", "idt_project_ids_json", "TEXT DEFAULT '[]'")
+    _add_col("job_interests", "idt_external_url", "TEXT DEFAULT ''")
+    _add_col("job_interests", "prerequisites_confirmed", "INTEGER NOT NULL DEFAULT 1")
 
     # Backfill Alumni Registration IDs for any existing alumni users missing one
     rows = conn.execute(
@@ -1258,6 +1288,9 @@ def seed_data(conn: sqlite3.Connection) -> None:
             uid["sanjana.alumni@uavtech.in"], "Sanjana Pai", "sanjana.alumni@uavtech.in", 2021,
             "AeroDynamics India", "Junior Flight Controls & ArduPilot Integration Engineer",
             "Full-Time", "Bengaluru (Hybrid)", "saosc", "Final Year / 2026–2027 Freshers",
+            "Full-Time Role (Immediate / Post-Graduation)", "7th–8th Sem / Recent Graduates",
+            "1) Active hands-on flight-testing experience with Pixhawk / ArduPilot or PX4 in SAOSC or aero projects.\n2) Solid fundamentals in PID tuning, MAVLink telemetry, and sensor calibration.\n3) Minimum 6.5 CGPA with no active backlogs; attach updated Resume PDF & LinkedIn profile.",
+            1, 1, 0, 1,
             "ArduPilot, PX4, Pixhawk, MAVLink, Flight Testing, Python",
             "careers@aerodynamics.in (Mention SIT Avartan Referral — Sanjana Pai)", dstr(28),
             "Seeking hands-on aeronautical graduates who have integrated Pixhawk flight controllers, tuned PID loops, and run outdoor UAV trials. Direct alumni referral to our GNC hiring panel.",
@@ -1267,15 +1300,21 @@ def seed_data(conn: sqlite3.Connection) -> None:
             uid["deepak.alumni@aerospace.in"], "Deepak M. K.", "deepak.alumni@aerospace.in", 2019,
             "Lakshya Space", "Summer Propulsion & CubeSat Structures Intern",
             "Internship", "Bengaluru / Mangaluru Remote-Hybrid", "lakshya", "5th–7th Semester Aero Students",
+            "8 Weeks · Summer / Winter Technical Internship", "5th–7th Semester B.E. Aero",
+            "1) Completed CAD modeling in SolidWorks and basic structural/thermal simulation (ANSYS or OpenRocket).\n2) Demonstrated hardware fabrication, 3D printing, or DAQ instrumentation work in Srinivas Lakshya or IDT.\n3) Attach Resume PDF, LinkedIn profile, and link at least one IDT / laboratory prototype.",
+            1, 1, 1, 1,
             "OpenRocket, SolidWorks, ANSYS, 3D Printing, LoRa Telemetry",
             "internships@lakshyaspace.in", dstr(21),
-            "8-week intensive internship working alongside SIT alumni engineers on small-satellite deployables, composite airframes, and static-fire DAQ validation. Applicants are encouraged to share their Avartan Verified Portfolio.",
+            "8-week intensive internship working alongside SIT alumni engineers on small-satellite deployables, composite airframes, and static-fire DAQ validation. Applicants are encouraged to share their Avartan Verified Portfolio and IDT work.",
             "open", 1, ts(-6)
         ),
         (
             uid["varun.alumni@xrflight.io"], "Varun Acharya", "varun.alumni@xrflight.io", 2022,
             "SkySim Labs", "Aerospace XR Visualization & Unity Developer (Referral)",
             "Direct Alumni Referral", "Hyderabad / Remote", "parallax", "Final Year & Pre-Final Year",
+            "Full-Time / 6-Month Project Internship", "5th–8th Semester / Freshers",
+            "1) Portfolio demonstrating at least one Unity XR, OpenXR, WebGL, or Blender aerospace 3D scene.\n2) Working knowledge of C# or JavaScript and CAD-to-mesh optimization.\n3) Attach Resume PDF, LinkedIn, and GitHub / IDT prototype link.",
+            1, 1, 0, 0,
             "Unity XR, OpenXR, Blender CAD Cleanup, C#, WebGL",
             "varun.alumni@xrflight.io", dstr(35),
             "Our flight-simulation team is hiring aeronautical engineers passionate about interactive VR cockpit trainers and jet-engine digital twins. Share your Avartan Recruiter Portfolio link directly.",
@@ -1286,10 +1325,11 @@ def seed_data(conn: sqlite3.Connection) -> None:
         """
         INSERT INTO alumni_job_openings (
             alumni_user_id, alumni_name, alumni_email, alumni_batch, company, title,
-            role_type, location_mode, target_club, experience_level, skills_required,
-            application_target, deadline, description, status, hod_verified, created_at
+            role_type, location_mode, target_club, experience_level, duration, min_semester,
+            prerequisites, require_resume, require_linkedin, require_idt, club_membership_required,
+            skills_required, application_target, deadline, description, status, hod_verified, created_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         jobs,
     )
@@ -1297,8 +1337,21 @@ def seed_data(conn: sqlite3.Connection) -> None:
     first_job = conn.execute("SELECT id FROM alumni_job_openings ORDER BY id LIMIT 1").fetchone()
     if first_job:
         conn.execute(
-            "INSERT INTO job_interests (job_id, student_name, usn, email, note, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (first_job["id"], "Karthik Nayak", "4SN23AE014", "karthik.saosc@sitmng.ac.in", "Sharing my HOD-verified Avartan portfolio featuring Garuda-X4 ArduPilot autonomy & LiDAR landing.", ts(-1)),
+            """
+            INSERT INTO job_interests (
+                job_id, student_name, usn, email, note,
+                resume_file_url, resume_filename, resume_url, linkedin_url, portfolio_url,
+                idt_project_ids_json, idt_external_url, prerequisites_confirmed, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+            """,
+            (
+                first_job["id"], "Karthik Nayak", "4SN23AE014", "karthik.saosc@sitmng.ac.in",
+                "Sharing my HOD-verified Avartan portfolio featuring Garuda-X4 ArduPilot autonomy & LiDAR landing.",
+                "/static/docs/sample-student-resume.pdf", "Karthik_Nayak_4SN23AE014_Resume.pdf", "",
+                "https://linkedin.com/in/karthik-nayak-aero", "https://github.com/karthik-saosc",
+                "[]", "https://sitmng.ac.in/idt/", ts(-1),
+            ),
         )
 
     rd_collabs = [
@@ -1360,6 +1413,16 @@ def seed_data(conn: sqlite3.Connection) -> None:
     seed_component_requests(conn)
     seed_idt_projects(conn)
     seed_borrow_requests(conn)
+
+    # Link Karthik Nayak's seeded IDT project (SIDE-2026-SIT-AE-005) to his seeded job application
+    karthik_idt = conn.execute(
+        "SELECT id FROM idt_projects WHERE discovery_code = 'SIDE-2026-SIT-AE-005'"
+    ).fetchone()
+    if karthik_idt:
+        conn.execute(
+            "UPDATE job_interests SET idt_project_ids_json = ? WHERE UPPER(usn) = '4SN23AE014'",
+            (json.dumps([karthik_idt["id"]]),),
+        )
 
 
 def seed_component_requests(conn: sqlite3.Connection) -> None:

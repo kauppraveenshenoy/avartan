@@ -2388,39 +2388,64 @@
   // Exclusive Main-Domain Alumni Portal Modals:
   // Post Job, Apply with Verified Portfolio, R&D Desk, Official Citation, HOD Award
   // ---------------------------------------------------------------------------
+  function readResumeFileAsPayload(fileInput) {
+    return new Promise((resolve, reject) => {
+      const file = fileInput && fileInput.files && fileInput.files[0];
+      if (!file) {
+        resolve({});
+        return;
+      }
+      if (file.size > 4_500_000) {
+        reject(new Error("Resume file exceeds 4.5 MB. Please upload a smaller PDF or paste a Resume link."));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = String(reader.result || "");
+        const b64 = result.includes(",") ? result.split(",")[1] : result;
+        resolve({
+          resume_filename: file.name,
+          resume_content_base64: b64,
+        });
+      };
+      reader.onerror = () => reject(new Error("Could not read selected resume file."));
+      reader.readAsDataURL(file);
+    });
+  }
+
   function openPostJobModal(user, onSuccess) {
     openModal({
-      title: "Post Job, Internship or Referral Opening for SIT Students",
+      title: "Post Internship, Career Role or Referral with Prerequisites",
       wide: true,
       bodyHtml: `
         <div class="callout callout-info" style="margin-bottom:14px;">
-          <strong>Direct Alumni Opportunity:</strong> Sharing internships, full-time openings, or referrals connects you directly with students holding Department-Verified Portfolios and is recognized on the <strong>Avartan Orbital Honour Wall</strong>.
+          <strong>Direct Alumni Opportunity:</strong> Enter your Alumni Code or SIT USN once to post an internship, full-time opening, or referral. Define clear <strong>Prerequisites</strong> and choose required student attachments (Resume PDF, LinkedIn, SITMNG IDT Project, or active club membership). Your contribution is permanently recognized on the <strong>Avartan Orbital Honour Wall</strong>.
         </div>
         <div id="post-job-identity-slot" style="margin-bottom:14px;"></div>
         <form id="post-job-form" class="form-grid">
           <div class="form-field">
             <label>Hiring Company / Organization *</label>
-            <input class="input" name="company" id="post-job-company" required value="${esc(user ? user.company_or_title : "")}" placeholder="e.g., AeroDynamics India / HAL / Startup" />
+            <input class="input" name="company" id="post-job-company" required value="${esc(user ? user.company_or_title : "")}" placeholder="e.g., AeroDynamics India / HAL / Lakshya Space" />
           </div>
           <div class="form-field">
             <label>Opportunity Type *</label>
             <select class="select" name="role_type" required>
-              <option value="Full-Time">Full-Time</option>
               <option value="Internship">Internship</option>
+              <option value="Full-Time">Full-Time</option>
               <option value="Direct Alumni Referral">Direct Alumni Referral</option>
               <option value="Project Fellowship">Project Fellowship</option>
             </select>
           </div>
           <div class="form-field full">
-            <label>Role / Opening Title *</label>
-            <input class="input" name="title" required placeholder="e.g., Junior UAV Flight Controls Engineer / Summer Propulsion Intern" />
+            <label>Role / Internship Title *</label>
+            <input class="input" name="title" required placeholder="e.g., Summer UAV Flight Controls Intern / Junior Propulsion Engineer" />
           </div>
           <div class="form-field">
             <label>Location &amp; Mode *</label>
             <input class="input" name="location_mode" required placeholder="e.g., Bengaluru (Hybrid) / Remote" />
           </div>
           <div class="form-field">
-            <label>Best Fit Club Background</label>
+            <label>Target Club / Laboratory Background</label>
             <select class="select" name="target_club">
               <option value="all">All Aeronautical Engineering Students</option>
               <option value="saosc">SAOSC (Drones &amp; RC Planes)</option>
@@ -2429,28 +2454,68 @@
             </select>
           </div>
           <div class="form-field">
-            <label>Experience / Eligibility</label>
-            <input class="input" name="experience_level" value="Final Year / Freshers" placeholder="e.g., 5th–7th Sem Intern / 0–2 Yrs" />
+            <label>Duration / Schedule</label>
+            <input class="input" name="duration" placeholder="e.g., 8 Weeks (Summer) / 6-Month Project / Full-Time" />
+          </div>
+          <div class="form-field">
+            <label>Eligible Semesters / Batch</label>
+            <input class="input" name="min_semester" placeholder="e.g., 5th–7th Semester B.E. Aero / 2026–2027 Graduates" />
+          </div>
+          <div class="form-field">
+            <label>Experience Level</label>
+            <input class="input" name="experience_level" value="5th–8th Sem Students / Freshers" placeholder="e.g., Pre-Final & Final Year / 0–2 Yrs" />
           </div>
           <div class="form-field">
             <label>Application Deadline *</label>
             <input class="input" type="date" name="deadline" value="${defaultDueDate(21)}" required />
           </div>
           <div class="form-field full">
-            <label>Key Skills Required (comma-separated) *</label>
-            <input class="input" name="skills_required" required placeholder="ArduPilot, SolidWorks, ANSYS, Python, Unity XR" />
+            <label>Key Technical Skills Required (comma-separated) *</label>
+            <input class="input" name="skills_required" required placeholder="ArduPilot, SolidWorks, ANSYS, Python, MATLAB, Unity XR" />
           </div>
+
+          <div class="form-field full">
+            <div class="prereq-builder-box">
+              <div class="mono" style="font-size:0.7rem;color:#0369a1;letter-spacing:0.08em;text-transform:uppercase;font-weight:700;margin-bottom:6px;">
+                Prerequisites &amp; Applicant Screening Criteria (Visible to All Club Members Before Applying)
+              </div>
+              <div class="form-field full" style="margin-bottom:10px;">
+                <label>Mandatory Prerequisites &amp; Eligibility Criteria (one per line) *</label>
+                <textarea class="textarea" name="prerequisites" required placeholder="1) Active hands-on project or hardware lab experience (SAOSC / Lakshya / Parallax / IDT)&#10;2) Working knowledge of SolidWorks, ANSYS, ArduPilot, or Python&#10;3) Minimum 6.5 CGPA and availability for full internship duration"></textarea>
+              </div>
+              <div style="font-size:0.78rem;font-weight:700;color:var(--ink);margin-bottom:6px;">Required Student Attachments &amp; Eligibility Gates:</div>
+              <div class="grid-2" style="gap:8px;">
+                <label class="checkbox-card" style="padding:8px 10px;">
+                  <input type="checkbox" name="require_resume" checked />
+                  <span><strong>Require Resume PDF / CV Link</strong><br/><small style="color:var(--ink-muted);">Student must upload Resume PDF or provide CV link.</small></span>
+                </label>
+                <label class="checkbox-card" style="padding:8px 10px;">
+                  <input type="checkbox" name="require_linkedin" checked />
+                  <span><strong>Require LinkedIn Profile URL</strong><br/><small style="color:var(--ink-muted);">Auto-mapped from student's Avartan profile or entered directly.</small></span>
+                </label>
+                <label class="checkbox-card" style="padding:8px 10px;">
+                  <input type="checkbox" name="require_idt" />
+                  <span><strong>Require SITMNG IDT / SIDE Project</strong><br/><small style="color:var(--ink-muted);">Student must link at least one IDT project or Discovery Code.</small></span>
+                </label>
+                <label class="checkbox-card" style="padding:8px 10px;">
+                  <input type="checkbox" name="club_membership_required" />
+                  <span><strong>Restrict to Active Club Members</strong><br/><small style="color:var(--ink-muted);">Verify active membership in the selected SIT Aero club.</small></span>
+                </label>
+              </div>
+            </div>
+          </div>
+
           <div class="form-field full">
             <label>Application Link or Referral Email (defaults to your registered email if blank)</label>
             <input class="input" name="application_target" id="post-job-app-target" value="${esc(user ? user.email : "")}" placeholder="https://careers... or referral@company.com" />
           </div>
           <div class="form-field full">
             <label>Role Description &amp; Advice for SIT Applicants *</label>
-            <textarea class="textarea" name="description" required placeholder="Share what the team builds and what club projects stand out to hiring managers..."></textarea>
+            <textarea class="textarea" name="description" required placeholder="Share what the team builds, internship deliverables, and what club or IDT projects stand out..."></textarea>
           </div>
           <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
             <button type="button" class="btn btn-secondary" id="cancel-job">Cancel</button>
-            <button type="submit" class="btn btn-primary">Publish Career Opening</button>
+            <button type="submit" class="btn btn-primary">Publish Opening with Prerequisites</button>
           </div>
         </form>
       `,
@@ -2474,8 +2539,26 @@
           if (!(await resolver.ensureResolved())) return;
           const fd = new FormData(e.target);
           try {
-            const payload = Object.fromEntries(fd.entries());
-            payload.alumni_identifier = resolver.getIdentifier();
+            const payload = {
+              alumni_identifier: resolver.getIdentifier(),
+              company: fd.get("company"),
+              role_type: fd.get("role_type"),
+              title: fd.get("title"),
+              location_mode: fd.get("location_mode"),
+              target_club: fd.get("target_club"),
+              duration: fd.get("duration"),
+              min_semester: fd.get("min_semester"),
+              experience_level: fd.get("experience_level"),
+              deadline: fd.get("deadline"),
+              skills_required: fd.get("skills_required"),
+              prerequisites: fd.get("prerequisites"),
+              require_resume: fd.get("require_resume") === "on",
+              require_linkedin: fd.get("require_linkedin") === "on",
+              require_idt: fd.get("require_idt") === "on",
+              club_membership_required: fd.get("club_membership_required") === "on",
+              application_target: fd.get("application_target"),
+              description: fd.get("description"),
+            };
             const res = await global.AvartanAPI.createAlumniJob(payload);
             showToast(res.message, "success");
             closeModal();
@@ -2489,37 +2572,221 @@
   }
 
   function openApplyJobModal(job, user, onSuccess) {
+    const prereqItems = Array.isArray(job.prerequisites_list) && job.prerequisites_list.length
+      ? job.prerequisites_list
+      : (job.prerequisites || "").split("\n").map((s) => s.trim()).filter(Boolean);
+    const reqBadges = [
+      job.require_resume ? `<span class="badge badge-amber">Resume PDF / Link Required</span>` : `<span class="badge badge-slate">Resume Optional</span>`,
+      job.require_linkedin ? `<span class="badge badge-blue">LinkedIn Required</span>` : `<span class="badge badge-slate">LinkedIn Optional</span>`,
+      job.require_idt ? `<span class="badge badge-green">IDT Project Required</span>` : `<span class="badge badge-slate">IDT Project Recommended</span>`,
+      job.club_membership_required ? `<span class="badge badge-red">Active ${esc(job.target_club_label)} Members Only</span>` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+
     openModal({
-      title: `Express Interest — ${job.title}`,
+      title: `Apply with Resume, LinkedIn, IDT & Verified Portfolio — ${job.title}`,
+      wide: true,
       bodyHtml: `
         <div class="callout callout-info" style="margin-bottom:14px;">
-          <strong>${esc(job.company)}</strong> · ${esc(job.role_type)} · ${esc(job.location_mode)}<br/>
-          Shared by SIT Alumnus <strong>${esc(job.alumni_name)}</strong>. Mapping your Enrollment Number (USN) automatically attaches your <strong>Department-Verified Portfolio</strong>.
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
+            <div>
+              <strong style="font-size:0.96rem;">${esc(job.company)}</strong> · ${esc(job.role_type)} · ${esc(job.location_mode)}<br/>
+              <span style="font-size:0.82rem;">Shared by SIT Alumnus <strong>${esc(job.alumni_name)}</strong>${job.duration ? ` · ${esc(job.duration)}` : ""}${job.min_semester ? ` · ${esc(job.min_semester)}` : ""}</span>
+            </div>
+            <span class="badge badge-slate">${esc(job.target_club_label)}</span>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">${reqBadges}</div>
+          ${
+            prereqItems.length
+              ? `<div style="margin-top:10px;padding-top:8px;border-top:1px solid rgba(2,132,199,0.22);font-size:0.81rem;">
+                   <strong style="display:block;color:var(--ink);margin-bottom:4px;">Prerequisites Specified by ${esc(job.alumni_name)}:</strong>
+                   <ul style="margin:0;padding-left:18px;color:var(--ink-muted);line-height:1.55;">
+                     ${prereqItems.map((p) => `<li>${esc(p)}</li>`).join("")}
+                   </ul>
+                 </div>`
+              : ""
+          }
         </div>
-        <div id="apply-job-identity-slot" style="margin-bottom:14px;"></div>
+
+        <div id="apply-job-identity-slot" style="margin-bottom:10px;"></div>
+        <div id="apply-member-status-slot" style="margin-bottom:12px;"></div>
+
         <form id="apply-job-form" class="form-grid">
           <div class="form-field full">
-            <label>Statement of Interest &amp; Relevant Laboratory Projects</label>
-            <textarea class="textarea" name="note" placeholder="Highlight your SAOSC, Srinivas Lakshya, Aero Parallax, or IDT projects, competitions, and laboratory instrumentation experience..."></textarea>
+            <div class="alumni-lookup-box" style="background:#f8fafc;border-color:rgba(2,132,199,0.28);">
+              <div class="mono" style="font-size:0.69rem;color:#0369a1;letter-spacing:0.08em;text-transform:uppercase;font-weight:700;margin-bottom:8px;">
+                Resume / CV Attachment ${job.require_resume ? "(Required — Upload PDF OR Paste Resume Link) *" : "(Recommended)"}
+              </div>
+              <div class="grid-2" style="gap:10px;">
+                <div class="form-field">
+                  <label>Upload Resume (PDF, DOC, DOCX · max 4.5 MB)</label>
+                  <input class="input" type="file" id="apply-resume-file" accept=".pdf,.doc,.docx,image/png,image/jpeg" />
+                </div>
+                <div class="form-field">
+                  <label>OR Resume / CV Cloud Link (Google Drive / Portfolio)</label>
+                  <input class="input" name="resume_url" id="apply-resume-url" placeholder="https://drive.google.com/file/..." />
+                </div>
+              </div>
+            </div>
           </div>
+
+          <div class="form-field">
+            <label>LinkedIn Profile URL ${job.require_linkedin ? "*" : "(Recommended)"}</label>
+            <input class="input" name="linkedin_url" id="apply-linkedin-input" ${job.require_linkedin ? "required" : ""} value="${esc(user && user.linkedin_url ? user.linkedin_url : "")}" placeholder="https://linkedin.com/in/your-profile" />
+          </div>
+          <div class="form-field">
+            <label>GitHub / Engineering Portfolio URL (Optional)</label>
+            <input class="input" name="portfolio_url" id="apply-portfolio-input" value="${esc(user && user.github_url ? user.github_url : "")}" placeholder="https://github.com/your-handle" />
+          </div>
+
+          <div class="form-field full">
+            <div class="alumni-lookup-box" style="background:#f0fdfa;border-color:rgba(13,148,136,0.32);">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                <span class="mono" style="font-size:0.69rem;color:#0f766e;letter-spacing:0.08em;text-transform:uppercase;font-weight:700;">
+                  Connect Your SITMNG IDT / SIDE Projects ${job.require_idt ? "(Required — Select or Paste Link) *" : "(Optional — Boosts Shortlisting)"}
+                </span>
+                <a href="https://sitmng.ac.in/idt/" target="_blank" rel="noopener noreferrer" style="font-size:0.75rem;font-weight:600;color:#0f766e;">SITMNG IDT Portal &nearr;</a>
+              </div>
+              <div id="apply-idt-list" style="margin-bottom:8px;font-size:0.8rem;color:var(--ink-muted);">
+                Map your SIT Enrollment Number (USN) above to automatically load your Avartan IDT / SIDE projects.
+              </div>
+              <div class="form-field">
+                <label>External SITMNG IDT Link or Discovery Code (Optional${job.require_idt ? " if Avartan IDT selected above" : ""})</label>
+                <input class="input mono" name="idt_external_url" id="apply-idt-ext" placeholder="e.g., https://sitmng.ac.in/idt/... or SIDE-2026-SIT-AE-005" />
+              </div>
+            </div>
+          </div>
+
+          <div class="form-field full">
+            <label>Statement of Interest &amp; Relevant Club / Laboratory Experience *</label>
+            <textarea class="textarea" name="note" required placeholder="Highlight how you meet the alumnus's prerequisites, your SAOSC / Srinivas Lakshya / Aero Parallax builds, sensor bench experience, or IDT prototype outcomes..."></textarea>
+          </div>
+
+          ${
+            prereqItems.length
+              ? `<div class="form-field full">
+                  <label class="checkbox-card" style="background:#fffbeb;border-color:#f59e0b;">
+                    <input type="checkbox" name="prerequisites_confirmed" id="chk-prereq-confirm" required />
+                    <span><strong>Prerequisites Confirmation:</strong> I confirm that I meet the prerequisites specified by ${esc(job.alumni_name)} above and authorize sharing my Department-Verified Avartan Portfolio, Resume, LinkedIn, and connected IDT records.</span>
+                  </label>
+                </div>`
+              : ""
+          }
+
           <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
             <button type="button" class="btn btn-secondary" id="cancel-japp">Cancel</button>
-            <button type="submit" class="btn btn-primary">Submit with Verified Portfolio</button>
+            <button type="submit" class="btn btn-primary" id="btn-submit-job-app">Submit Application &amp; Portfolio</button>
           </div>
         </form>
       `,
       onMount(root) {
-        const resolver = mountIdentityResolver(root.querySelector("#apply-job-identity-slot"), user, { mode: "participant" });
+        const liInput = root.querySelector("#apply-linkedin-input");
+        const portInput = root.querySelector("#apply-portfolio-input");
+        const idtListEl = root.querySelector("#apply-idt-list");
+        const memSlotEl = root.querySelector("#apply-member-status-slot");
+
+        const renderStudentEnrichment = (prof) => {
+          if (!prof) return;
+          if (liInput && !liInput.value.trim() && prof.linkedin_url) liInput.value = prof.linkedin_url;
+          if (portInput && !portInput.value.trim() && prof.github_url) portInput.value = prof.github_url;
+
+          const mems = Array.isArray(prof.memberships) ? prof.memberships : [];
+          if (memSlotEl) {
+            if (mems.length) {
+              memSlotEl.innerHTML = `
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:0.78rem;">
+                  <span style="color:var(--ink-muted);font-weight:600;">Verified Club Memberships:</span>
+                  ${mems.map((m) => `<span class="badge badge-green">${esc(m.club_short_name)} · ${esc(String(m.club_role || "member").replace("_", " "))}</span>`).join("")}
+                </div>`;
+            } else if (job.club_membership_required) {
+              memSlotEl.innerHTML = `<div class="callout callout-warn" style="margin:0;font-size:0.8rem;padding:8px 10px;">Note: This opening is restricted to active <strong>${esc(job.target_club_label)}</strong> members. No active club membership is currently linked to this USN.</div>`;
+            } else {
+              memSlotEl.innerHTML = "";
+            }
+          }
+
+          const idts = Array.isArray(prof.idt_projects) ? prof.idt_projects : [];
+          if (idtListEl) {
+            if (idts.length) {
+              idtListEl.innerHTML = `
+                <div style="display:flex;flex-direction:column;gap:6px;">
+                  ${idts
+                    .map(
+                      (p) => `
+                    <label class="checkbox-card" style="padding:7px 10px;background:#ffffff;border-color:rgba(13,148,136,0.28);">
+                      <input type="checkbox" name="idt_project_id" value="${p.id}" checked />
+                      <span>
+                        <span class="asset-tag-pill" style="margin-right:4px;">${esc(p.discovery_code)}</span>
+                        <strong>${esc(p.title)}</strong>
+                        <span style="display:block;font-size:0.74rem;color:var(--ink-muted);">${esc(p.side_stage)} · Aligned Lab: ${esc(String(p.linked_club || "AE").toUpperCase())}</span>
+                      </span>
+                    </label>`
+                    )
+                    .join("")}
+                </div>`;
+            } else {
+              idtListEl.innerHTML = `<span>No Avartan IDT Showcase projects found under this USN yet. You can paste your <a href="https://sitmng.ac.in/idt/" target="_blank" rel="noopener noreferrer" style="color:#0f766e;font-weight:600;">sitmng.ac.in/idt/</a> link or Discovery Code below.</span>`;
+            }
+          }
+        };
+
+        const hydrateFromUsn = async (prof) => {
+          if (!prof) return;
+          if (Array.isArray(prof.idt_projects) && Array.isArray(prof.memberships)) {
+            renderStudentEnrichment(prof);
+            return;
+          }
+          const q = prof.usn || prof.email || "";
+          if (!q) return;
+          try {
+            const res = await global.AvartanAPI.lookupAlumni(q);
+            if (res && res.profile) renderStudentEnrichment(res.profile);
+          } catch (_) {
+            renderStudentEnrichment(prof);
+          }
+        };
+
+        const resolver = mountIdentityResolver(root.querySelector("#apply-job-identity-slot"), user, {
+          mode: "participant",
+          stepLabel: "Step 1 — Map Student Profile (SIT Enrollment No. / USN)",
+          onMapped: hydrateFromUsn,
+        });
+
         root.querySelector("#cancel-japp").addEventListener("click", closeModal);
         root.querySelector("#apply-job-form").addEventListener("submit", async (e) => {
           e.preventDefault();
           if (!(await resolver.ensureResolved())) return;
           const fd = new FormData(e.target);
-          const manual = resolver.getManualParticipant();
-          const payload = manual
-            ? { ...manual, note: fd.get("note") }
-            : { participant_identifier: resolver.getIdentifier(), note: fd.get("note") };
+          const resumeFileInput = root.querySelector("#apply-resume-file");
+          const resumeUrl = String(fd.get("resume_url") || "").trim();
+          const hasResumeFile = Boolean(resumeFileInput && resumeFileInput.files && resumeFileInput.files.length > 0);
+          if (job.require_resume && !hasResumeFile && !resumeUrl) {
+            showToast("Please upload your Resume PDF or paste a Resume link before submitting.", "error");
+            return;
+          }
+          const selectedIdtIds = Array.from(root.querySelectorAll('input[name="idt_project_id"]:checked')).map((el) => Number(el.value));
+          const idtExt = String(fd.get("idt_external_url") || "").trim();
+          if (job.require_idt && selectedIdtIds.length === 0 && !idtExt) {
+            showToast("Please select an IDT project or paste your SITMNG IDT link / Discovery Code.", "error");
+            return;
+          }
+
           try {
+            const resumePayload = await readResumeFileAsPayload(resumeFileInput);
+            const manual = resolver.getManualParticipant();
+            const base = manual ? { ...manual } : { participant_identifier: resolver.getIdentifier() };
+            const payload = {
+              ...base,
+              note: fd.get("note"),
+              resume_url: resumeUrl,
+              linkedin_url: fd.get("linkedin_url"),
+              portfolio_url: fd.get("portfolio_url"),
+              idt_project_ids: selectedIdtIds,
+              idt_external_url: idtExt,
+              prerequisites_confirmed: prereqItems.length ? fd.get("prerequisites_confirmed") === "on" : true,
+              ...resumePayload,
+            };
             const res = await global.AvartanAPI.applyAlumniJob(job.id, payload);
             showToast(res.message, "success");
             closeModal();

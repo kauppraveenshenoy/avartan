@@ -341,7 +341,7 @@ def lookup_alumni(conn: sqlite3.Connection, query: str | None) -> dict[str, Any]
     row = conn.execute(
         """
         SELECT id, alumni_reg_no, full_name, email, usn, batch_year, company_or_title,
-               linkedin_url, avatar_url, global_role
+               linkedin_url, github_url, instagram_url, avatar_url, global_role
         FROM users
         WHERE is_active = 1
           AND (
@@ -363,6 +363,34 @@ def lookup_alumni(conn: sqlite3.Connection, query: str | None) -> dict[str, Any]
         conn.execute("UPDATE users SET alumni_reg_no = ? WHERE id = ?", (reg_no, row["id"]))
         conn.commit()
 
+    memberships = [
+        dict(m)
+        for m in conn.execute(
+            """
+            SELECT cm.club_slug, cm.club_role, c.short_name AS club_short_name
+            FROM club_memberships cm
+            JOIN clubs c ON c.slug = cm.club_slug
+            WHERE cm.user_id = ? AND cm.status = 'active'
+            ORDER BY cm.id ASC
+            """,
+            (row["id"],),
+        ).fetchall()
+    ]
+
+    usn_val = (row["usn"] or "").strip()
+    idt_projects = [
+        dict(p)
+        for p in conn.execute(
+            """
+            SELECT id, discovery_code, title, side_stage, linked_club, approval_status
+            FROM idt_projects
+            WHERE student_user_id = ? OR (COALESCE(?, '') != '' AND UPPER(COALESCE(student_usn, '')) = UPPER(?))
+            ORDER BY created_at DESC
+            """,
+            (row["id"], usn_val, usn_val),
+        ).fetchall()
+    ]
+
     return {
         "found": True,
         "profile": {
@@ -370,12 +398,16 @@ def lookup_alumni(conn: sqlite3.Connection, query: str | None) -> dict[str, Any]
             "alumni_reg_no": reg_no,
             "full_name": row["full_name"],
             "email": row["email"],
-            "usn": row["usn"] or "",
+            "usn": usn_val,
             "batch_year": row["batch_year"],
             "company_or_title": row["company_or_title"] or "",
             "linkedin_url": row["linkedin_url"] or "",
+            "github_url": row["github_url"] or "",
+            "instagram_url": row["instagram_url"] or "",
             "avatar_url": row["avatar_url"] or "",
             "global_role": row["global_role"],
+            "memberships": memberships,
+            "idt_projects": idt_projects,
         },
     }
 
@@ -3045,6 +3077,51 @@ def get_alumni_portal(conn: sqlite3.Connection, user: dict[str, Any] | None) -> 
             for r in conn.execute("SELECT job_id FROM job_interests WHERE UPPER(usn) = ?", (user_usn,)).fetchall()
         }
 
+    def _enrich_applicant(app_row: sqlite3.Row) -> dict[str, Any]:
+        ad = dict(app_row)
+        usn_up = (ad.get("usn") or "").strip().upper()
+        u_row = conn.execute(
+            "SELECT id, linkedin_url, github_url FROM users WHERE UPPER(COALESCE(usn, '')) = ? OR LOWER(email) = ? LIMIT 1",
+            (usn_up, (ad.get("email") or "").strip().lower()),
+        ).fetchone()
+        if not ad.get("linkedin_url") and u_row and u_row["linkedin_url"]:
+            ad["linkedin_url"] = u_row["linkedin_url"]
+        if not ad.get("portfolio_url") and u_row and u_row["github_url"]:
+            ad["portfolio_url"] = u_row["github_url"]
+        clubs_list = []
+        if u_row:
+            clubs_list = [
+                f"{m['short_name']} ({m['club_role'].replace('_', ' ').title()})"
+                for m in conn.execute(
+                    """
+                    SELECT c.short_name, cm.club_role
+                    FROM club_memberships cm
+                    JOIN clubs c ON c.slug = cm.club_slug
+                    WHERE cm.user_id = ? AND cm.status = 'active'
+                    """,
+                    (u_row["id"],),
+                ).fetchall()
+            ]
+        ad["clubs"] = clubs_list
+        raw_ids = ad.get("idt_project_ids_json") or "[]"
+        try:
+            pid_list = [int(x) for x in json.loads(raw_ids) if str(x).isdigit()]
+        except (TypeError, ValueError):
+            pid_list = []
+        idt_list = []
+        if pid_list:
+            ph = ",".join("?" for _ in pid_list)
+            idt_list = [
+                dict(p)
+                for p in conn.execute(
+                    f"SELECT id, discovery_code, title, side_stage, linked_club FROM idt_projects WHERE id IN ({ph})",
+                    pid_list,
+                ).fetchall()
+            ]
+        ad["idt_projects"] = idt_list
+        ad["prerequisites_confirmed"] = bool(ad.get("prerequisites_confirmed", 1))
+        return ad
+
     jobs = []
     for r in conn.execute(
         """
@@ -3057,10 +3134,27 @@ def get_alumni_portal(conn: sqlite3.Connection, user: dict[str, Any] | None) -> 
     ).fetchall():
         jd = dict(r)
         jd["skills_list"] = [s.strip() for s in (jd.get("skills_required") or "").split(",") if s.strip()]
+        jd["prerequisites_list"] = [
+            ln.strip().lstrip("•-*").strip()
+            for ln in (jd.get("prerequisites") or "").splitlines()
+            if ln.strip()
+        ]
+        jd["require_resume"] = bool(jd.get("require_resume"))
+        jd["require_linkedin"] = bool(jd.get("require_linkedin"))
+        jd["require_idt"] = bool(jd.get("require_idt"))
+        jd["club_membership_required"] = bool(jd.get("club_membership_required"))
         jd["has_applied"] = jd["id"] in applied_job_ids
+        jd["my_application"] = None
+        if user_usn and jd["has_applied"]:
+            my_row = conn.execute(
+                "SELECT * FROM job_interests WHERE job_id = ? AND UPPER(usn) = ? LIMIT 1",
+                (jd["id"], user_usn),
+            ).fetchone()
+            if my_row:
+                jd["my_application"] = _enrich_applicant(my_row)
         if auth.is_faculty_or_hod(user) or (user and user.get("email", "").lower() == jd["alumni_email"].lower()):
             jd["applicants"] = [
-                dict(a)
+                _enrich_applicant(a)
                 for a in conn.execute(
                     "SELECT * FROM job_interests WHERE job_id = ? ORDER BY created_at DESC",
                     (jd["id"],),
@@ -4085,6 +4179,50 @@ def confirm_component_receipt(conn: sqlite3.Connection, user: dict[str, Any] | N
     }
 
 
+def _normalize_external_url(raw: Any) -> str:
+    val = str(raw or "").strip()
+    if not val:
+        return ""
+    if not val.startswith(("https://", "http://")):
+        return f"https://{val}"
+    return val
+
+
+def _save_applicant_resume(payload: dict[str, Any]) -> tuple[str, str]:
+    """Save an uploaded student Resume / CV (PDF, DOC, DOCX, PNG, JPG, max 4.5 MB) to static/uploads/resumes."""
+    b64_raw = str(payload.get("resume_content_base64", "")).strip()
+    orig_name = str(payload.get("resume_filename", "")).strip()
+    existing_url = str(payload.get("resume_file_url", "")).strip()
+
+    if b64_raw:
+        if "," in b64_raw and b64_raw.startswith("data:"):
+            b64_raw = b64_raw.split(",", 1)[1]
+        if not orig_name:
+            orig_name = "student-resume.pdf"
+        ext = Path(orig_name).suffix.lower()
+        if ext not in (".pdf", ".doc", ".docx", ".png", ".jpg", ".jpeg", ".webp"):
+            raise APIError(400, "Resume file must be PDF, DOC, DOCX, PNG, or JPG.")
+        try:
+            data = base64.b64decode(b64_raw, validate=True)
+        except Exception:
+            raise APIError(400, "Invalid base64 encoding for uploaded resume file.")
+        if not data:
+            raise APIError(400, "Uploaded resume file is empty.")
+        if len(data) > 4_500_000:
+            raise APIError(413, "Resume file exceeds 4.5 MB limit.")
+        safe_stem = re.sub(r"[^a-zA-Z0-9_-]", "_", Path(orig_name).stem)[:36] or "resume"
+        out_name = f"resume_{secrets.token_hex(6)}_{safe_stem}{ext}"
+        resumes_dir = UPLOADS_DIR / "resumes"
+        resumes_dir.mkdir(parents=True, exist_ok=True)
+        (resumes_dir / out_name).write_bytes(data)
+        return f"/static/uploads/resumes/{out_name}", orig_name
+
+    if existing_url and existing_url.startswith("/static/"):
+        return existing_url, orig_name or Path(existing_url).name
+
+    return "", ""
+
+
 def create_alumni_job(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
     _require_fields(payload, ["title", "role_type", "location_mode", "skills_required", "deadline", "description"])
     role_type = str(payload["role_type"]).strip()
@@ -4097,15 +4235,23 @@ def create_alumni_job(conn: sqlite3.Connection, user: dict[str, Any] | None, pay
     alum = _resolve_alumni_identity(conn, user, payload, org_field="company")
     company = str(payload.get("company") or alum["org"]).strip()
     app_target = str(payload.get("application_target") or alum["email"]).strip()
+    duration = str(payload.get("duration", "")).strip()
+    min_semester = str(payload.get("min_semester", "")).strip()
+    prerequisites = str(payload.get("prerequisites", "")).strip()
+    require_resume = 1 if payload.get("require_resume") else 0
+    require_linkedin = 1 if payload.get("require_linkedin") else 0
+    require_idt = 1 if payload.get("require_idt") else 0
+    club_membership_required = 1 if payload.get("club_membership_required") else 0
 
     cur = conn.execute(
         """
         INSERT INTO alumni_job_openings (
             alumni_user_id, alumni_name, alumni_email, alumni_batch, company, title,
-            role_type, location_mode, target_club, experience_level, skills_required,
-            application_target, deadline, description, status, hod_verified, created_at
+            role_type, location_mode, target_club, experience_level, duration, min_semester,
+            prerequisites, require_resume, require_linkedin, require_idt, club_membership_required,
+            skills_required, application_target, deadline, description, status, hod_verified, created_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', 1, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', 1, ?)
         """,
         (
             alum["user_id"],
@@ -4118,6 +4264,13 @@ def create_alumni_job(conn: sqlite3.Connection, user: dict[str, Any] | None, pay
             str(payload["location_mode"]).strip(),
             target_club,
             str(payload.get("experience_level", "Final Year / Freshers")).strip() or "Final Year / Freshers",
+            duration,
+            min_semester,
+            prerequisites,
+            require_resume,
+            require_linkedin,
+            require_idt,
+            club_membership_required,
             str(payload["skills_required"]).strip(),
             app_target,
             str(payload["deadline"]).strip(),
@@ -4130,7 +4283,12 @@ def create_alumni_job(conn: sqlite3.Connection, user: dict[str, Any] | None, pay
         "id": cur.lastrowid,
         "alumni_name": alum["name"],
         "alumni_reg_no": alum["alumni_reg_no"],
-        "message": f"Career opening '{payload['title']}' at {company} has been published by {alum['name']} and recorded on the Avartan Honour Roll.",
+        "prerequisites": prerequisites,
+        "require_resume": bool(require_resume),
+        "require_linkedin": bool(require_linkedin),
+        "require_idt": bool(require_idt),
+        "club_membership_required": bool(club_membership_required),
+        "message": f"Career opening '{payload['title']}' at {company} has been published by {alum['name']} with prerequisites and recorded on the Avartan Honour Roll.",
     }
 
 
@@ -4140,19 +4298,123 @@ def apply_alumni_job(conn: sqlite3.Connection, user: dict[str, Any] | None, job_
         raise APIError(404, "Open career listing not found.")
     student_name, usn, email = _resolve_participant_identity(conn, user, payload)
 
+    student_user = conn.execute(
+        "SELECT * FROM users WHERE UPPER(COALESCE(usn, '')) = ? OR LOWER(email) = ? LIMIT 1",
+        (usn.upper(), email.lower()),
+    ).fetchone()
+
+    # Check active club membership if the posting alumnus strictly restricted the role to active club members
+    if job["club_membership_required"]:
+        if not student_user:
+            raise APIError(403, "This opportunity is restricted to verified active SIT Aeronautical club members.")
+        target_club = (job["target_club"] or "all").strip().lower()
+        if target_club in VALID_CLUBS:
+            mem = conn.execute(
+                "SELECT 1 FROM club_memberships WHERE user_id = ? AND club_slug = ? AND status = 'active'",
+                (student_user["id"], target_club),
+            ).fetchone()
+            if not mem:
+                club_row = conn.execute("SELECT short_name FROM clubs WHERE slug = ?", (target_club,)).fetchone()
+                cname = club_row["short_name"] if club_row else target_club.upper()
+                raise APIError(403, f"Prerequisite not met: this opening is restricted to active {cname} club members.")
+        else:
+            mem_any = conn.execute(
+                "SELECT 1 FROM club_memberships WHERE user_id = ? AND status = 'active'",
+                (student_user["id"],),
+            ).fetchone()
+            if not mem_any:
+                raise APIError(403, "Prerequisite not met: this opening is restricted to active SAOSC, Srinivas Lakshya, or Aero Parallax club members.")
+
+    # Prerequisites confirmation check
+    if (job["prerequisites"] or "").strip() and payload.get("prerequisites_confirmed") is False:
+        raise APIError(400, "Please confirm that you meet the prerequisites specified by the alumnus.")
+
+    # Resume PDF upload or Resume URL
+    resume_file_url, resume_filename = _save_applicant_resume(payload)
+    resume_url = _normalize_external_url(payload.get("resume_url"))
+    if job["require_resume"] and not (resume_file_url or resume_url):
+        raise APIError(400, "Please upload your Resume PDF or provide a Resume link — required by the posting alumnus.")
+
+    # LinkedIn profile (uses explicit input or falls back to student's saved profile LinkedIn)
+    linkedin_url = _normalize_external_url(payload.get("linkedin_url"))
+    if not linkedin_url and student_user and student_user["linkedin_url"]:
+        linkedin_url = student_user["linkedin_url"]
+    if job["require_linkedin"] and not linkedin_url:
+        raise APIError(400, "Please connect your LinkedIn profile URL — required by the posting alumnus.")
+
+    portfolio_url = _normalize_external_url(payload.get("portfolio_url"))
+    if not portfolio_url and student_user and student_user["github_url"]:
+        portfolio_url = student_user["github_url"]
+
+    # Connected SITMNG IDT / SIDE projects (from Avartan IDT Showcase IDs and/or external SITMNG IDT URL/code)
+    raw_idt_ids = payload.get("idt_project_ids") or []
+    valid_idt_ids: list[int] = []
+    if isinstance(raw_idt_ids, list):
+        for x in raw_idt_ids:
+            try:
+                pid = int(x)
+            except (TypeError, ValueError):
+                continue
+            if conn.execute("SELECT 1 FROM idt_projects WHERE id = ?", (pid,)).fetchone():
+                if pid not in valid_idt_ids:
+                    valid_idt_ids.append(pid)
+
+    idt_external_raw = str(payload.get("idt_external_url", "")).strip()
+    idt_external_url = (
+        _normalize_external_url(idt_external_raw)
+        if ("." in idt_external_raw or "/" in idt_external_raw)
+        else idt_external_raw
+    )
+    if job["require_idt"] and not (valid_idt_ids or idt_external_url):
+        raise APIError(400, "Please connect at least one SITMNG IDT / SIDE project or enter your IDT link / Discovery Code.")
+
+    prereq_ok = 0 if payload.get("prerequisites_confirmed") is False else 1
+
     try:
         conn.execute(
-            "INSERT INTO job_interests (job_id, student_name, usn, email, note, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (job_id, student_name, usn, email, str(payload.get("note", "")).strip(), now_ts()),
+            """
+            INSERT INTO job_interests (
+                job_id, student_name, usn, email, note,
+                resume_file_url, resume_filename, resume_url, linkedin_url, portfolio_url,
+                idt_project_ids_json, idt_external_url, prerequisites_confirmed, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                job_id,
+                student_name,
+                usn,
+                email,
+                str(payload.get("note", "")).strip(),
+                resume_file_url,
+                resume_filename,
+                resume_url,
+                linkedin_url,
+                portfolio_url,
+                json.dumps(valid_idt_ids),
+                idt_external_url,
+                prereq_ok,
+                now_ts(),
+            ),
         )
+        # Auto-save newly connected LinkedIn to the student's profile if it was empty
+        if student_user and linkedin_url and not (student_user["linkedin_url"] or "").strip():
+            conn.execute("UPDATE users SET linkedin_url = ? WHERE id = ?", (linkedin_url, student_user["id"]))
         conn.commit()
     except sqlite3.IntegrityError:
-        raise APIError(409, f"{usn} has already submitted interest for this opening.")
+        raise APIError(409, f"{usn} has already submitted an application for this opening.")
 
     return {
         "student_name": student_name,
         "usn": usn,
-        "message": f"Interest submitted for '{job['title']}' with Department-Verified Portfolio ({usn}) linked for {job['alumni_name']}.",
+        "resume_file_url": resume_file_url,
+        "resume_filename": resume_filename,
+        "resume_url": resume_url,
+        "linkedin_url": linkedin_url,
+        "portfolio_url": portfolio_url,
+        "idt_project_ids": valid_idt_ids,
+        "idt_external_url": idt_external_url,
+        "message": f"Application submitted for '{job['title']}' with Resume, LinkedIn, IDT & Verified Portfolio ({usn}) linked for {job['alumni_name']}.",
     }
 
 

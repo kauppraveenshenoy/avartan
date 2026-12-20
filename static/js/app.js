@@ -2133,9 +2133,27 @@
           <div>
             <div class="section-kicker">CAREERS, INTERNSHIPS &amp; ALUMNI REFERRALS</div>
             <h2 class="section-title">Alumni Career &amp; Internship Board</h2>
-            <p class="section-desc">SIT alumni share career roles and direct referrals; students apply with their Department-Verified Portfolio linked via USN.</p>
+            <p class="section-desc">SIT alumni publish internships and roles with clear prerequisites; club members apply using their USN by uploading their Resume PDF, connecting LinkedIn &amp; SITMNG IDT projects, and attaching their Department-Verified Portfolio.</p>
           </div>
           <button type="button" class="btn btn-primary btn-sm" id="btn-post-alumni-job">+ Post Career / Internship Opening</button>
+        </div>
+
+        <div class="career-workflow-strip animate-in">
+          <div class="career-step-box">
+            <span class="mono career-step-num">01 · ALUMNI POST</span>
+            <strong>Define Role &amp; Prerequisites</strong>
+            <p>Map your Alumni Code or USN, enter technical prerequisites, eligible semesters, and toggle Resume, LinkedIn, IDT, or active club member criteria.</p>
+          </div>
+          <div class="career-step-box">
+            <span class="mono career-step-num">02 · CLUB MEMBERS APPLY</span>
+            <strong>Upload Resume, LinkedIn &amp; IDT</strong>
+            <p>Enter your SIT Enrollment No. (USN) to auto-load your Verified Club Portfolio &amp; Avartan IDT projects, upload Resume PDF, connect LinkedIn, and confirm prerequisites.</p>
+          </div>
+          <div class="career-step-box">
+            <span class="mono career-step-num">03 · ALUMNI &amp; HOD REVIEW</span>
+            <strong>Inspect Verified Applicant Dossiers</strong>
+            <p>Posting alumni and Dr. Praveen Shenoy open every applicant's Resume PDF, LinkedIn, SITMNG IDT discoveries, and HOD-Verified Dossier directly on the listing.</p>
+          </div>
         </div>
 
         <div class="toolbar-group" style="margin-bottom:18px;">
@@ -2150,8 +2168,54 @@
           ${
             filteredJobs.length
               ? filteredJobs
-                  .map(
-                    (j, idx) => `
+                  .map((j, idx) => {
+                    const prereqList = Array.isArray(j.prerequisites_list) ? j.prerequisites_list : [];
+                    const reqTags = [
+                      j.require_resume ? `<span class="badge badge-amber" style="font-size:0.68rem;">Resume Required</span>` : "",
+                      j.require_linkedin ? `<span class="badge badge-blue" style="font-size:0.68rem;">LinkedIn Required</span>` : "",
+                      j.require_idt ? `<span class="badge badge-green" style="font-size:0.68rem;">IDT Project Required</span>` : "",
+                      j.club_membership_required ? `<span class="badge badge-red" style="font-size:0.68rem;">Active Club Members Only</span>` : "",
+                    ]
+                      .filter(Boolean)
+                      .join("");
+                    const renderApplicantRow = (a) => {
+                      const resHref = a.resume_file_url || a.resume_url || "";
+                      const idts = Array.isArray(a.idt_projects) ? a.idt_projects : [];
+                      const clubs = Array.isArray(a.clubs) ? a.clubs : [];
+                      return `
+                        <div class="applicant-dossier-row">
+                          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
+                            <div>
+                              <strong>${esc(a.student_name)}</strong> (<span class="mono">${esc(a.usn)}</span>)
+                              ${a.prerequisites_confirmed ? `<span class="badge badge-green" style="font-size:0.64rem;margin-left:4px;">Prerequisites Met</span>` : ""}
+                              ${clubs.length ? `<div style="font-size:0.73rem;color:var(--accent-dark);margin-top:2px;">${clubs.map((c) => esc(c)).join(" · ")}</div>` : ""}
+                            </div>
+                            <div class="toolbar-group" style="gap:5px;">
+                              ${resHref ? `<a class="btn btn-secondary btn-xs" href="${esc(resHref)}" target="_blank" rel="noopener noreferrer">Resume${a.resume_file_url ? " PDF" : ""} &nearr;</a>` : ""}
+                              ${a.linkedin_url ? `<a class="btn btn-secondary btn-xs" href="${esc(a.linkedin_url)}" target="_blank" rel="noopener noreferrer">LinkedIn &nearr;</a>` : ""}
+                              ${a.portfolio_url ? `<a class="btn btn-secondary btn-xs" href="${esc(a.portfolio_url)}" target="_blank" rel="noopener noreferrer">Portfolio &nearr;</a>` : ""}
+                              <button type="button" class="btn btn-primary btn-xs" data-open-dossier="${esc(a.usn)}">Verified Portfolio &rarr;</button>
+                            </div>
+                          </div>
+                          ${
+                            idts.length || a.idt_external_url
+                              ? `<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;align-items:center;">
+                                   <span style="font-size:0.7rem;font-weight:700;color:#0f766e;text-transform:uppercase;">IDT:</span>
+                                   ${idts.map((p) => `<span class="chip" style="font-size:0.7rem;padding:2px 8px;background:#f0fdfa;border-color:rgba(13,148,136,0.3);color:#0f766e;"><strong class="mono">${esc(p.discovery_code)}</strong> · ${esc(p.title)}</span>`).join("")}
+                                   ${
+                                     a.idt_external_url
+                                       ? a.idt_external_url.startsWith("http")
+                                         ? `<a class="chip" href="${esc(a.idt_external_url)}" target="_blank" rel="noopener noreferrer" style="font-size:0.7rem;padding:2px 8px;color:#0f766e;text-decoration:none;">SITMNG IDT Link &nearr;</a>`
+                                         : `<span class="chip mono" style="font-size:0.7rem;padding:2px 8px;color:#0f766e;">${esc(a.idt_external_url)}</span>`
+                                       : ""
+                                   }
+                                 </div>`
+                              : ""
+                          }
+                          ${a.note ? `<div style="font-size:0.76rem;color:var(--ink-muted);margin-top:5px;line-height:1.45;">“${esc(a.note)}”</div>` : ""}
+                        </div>`;
+                    };
+                    return `
                 <div class="card card-hover reveal" style="--delay:${idx * 55}ms;display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
                   <div>
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
@@ -2162,40 +2226,65 @@
                       ${j.status === "open" ? `<span class="badge badge-green">Open · Apply by ${esc(j.deadline)}</span>` : `<span class="badge badge-slate">Closed</span>`}
                     </div>
                     <h3 style="margin:4px 0 2px;font-size:1.1rem;">${esc(j.title)}</h3>
-                    <div style="font-size:0.86rem;font-weight:700;color:var(--accent-dark);margin-bottom:8px;">${esc(j.company)} · ${esc(j.location_mode)}</div>
+                    <div style="font-size:0.86rem;font-weight:700;color:var(--accent-dark);margin-bottom:8px;">
+                      ${esc(j.company)} · ${esc(j.location_mode)}${j.duration ? ` · ${esc(j.duration)}` : ""}
+                    </div>
                     <p style="margin:0 0 10px;font-size:0.85rem;color:var(--ink-muted);">${esc(j.description)}</p>
                     <div class="chip-row" style="margin-bottom:10px;">
-                      <span class="chip">${esc(j.experience_level)}</span>
-                      ${(j.skills_list || []).slice(0, 5).map((s) => `<span class="chip">${esc(s)}</span>`).join("")}
+                      <span class="chip">${esc(j.min_semester || j.experience_level)}</span>
+                      ${(j.skills_list || []).slice(0, 6).map((s) => `<span class="chip">${esc(s)}</span>`).join("")}
                     </div>
-                    <div style="font-size:0.8rem;color:var(--ink-subtle);">
-                      Shared by <strong>${esc(j.alumni_name)}</strong> ${j.alumni_batch ? `(Batch ${j.alumni_batch})` : ""} · Apply via: <span class="mono">${esc(j.application_target)}</span>
+                    ${
+                      prereqList.length || reqTags
+                        ? `<div class="job-prereq-box">
+                             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+                               <strong style="font-size:0.72rem;text-transform:uppercase;letter-spacing:0.06em;color:#0369a1;">Prerequisites &amp; Screening Criteria</strong>
+                               <div style="display:flex;gap:4px;flex-wrap:wrap;">${reqTags}</div>
+                             </div>
+                             ${
+                               prereqList.length
+                                 ? `<ul style="margin:0;padding-left:17px;font-size:0.79rem;color:var(--ink-muted);line-height:1.5;">
+                                      ${prereqList.map((p) => `<li>${esc(p)}</li>`).join("")}
+                                    </ul>`
+                                 : ""
+                             }
+                           </div>`
+                        : ""
+                    }
+                    <div style="font-size:0.8rem;color:var(--ink-subtle);margin-top:8px;">
+                      Shared by <strong>${esc(j.alumni_name)}</strong> ${j.alumni_batch ? `(Batch ${j.alumni_batch})` : ""} · Contact: <span class="mono">${esc(j.application_target)}</span>
                     </div>
+                    ${
+                      j.my_application && !(j.applicants || []).length
+                        ? `<div style="margin-top:10px;padding:9px 11px;border-radius:10px;background:#ecfdf5;border:1px solid rgba(16,185,129,0.28);font-size:0.78rem;">
+                             <strong style="color:#047857;">Your Submitted Application (${esc(j.my_application.usn)})</strong>
+                             <div class="toolbar-group" style="margin-top:5px;gap:6px;">
+                               ${j.my_application.resume_file_url || j.my_application.resume_url ? `<a class="btn btn-secondary btn-xs" href="${esc(j.my_application.resume_file_url || j.my_application.resume_url)}" target="_blank" rel="noopener noreferrer">Resume Attached &nearr;</a>` : ""}
+                               ${j.my_application.linkedin_url ? `<a class="btn btn-secondary btn-xs" href="${esc(j.my_application.linkedin_url)}" target="_blank" rel="noopener noreferrer">LinkedIn Connected &nearr;</a>` : ""}
+                               ${(j.my_application.idt_projects || []).length ? `<span class="badge badge-green">${j.my_application.idt_projects.length} IDT Project(s) Linked</span>` : ""}
+                             </div>
+                           </div>`
+                        : ""
+                    }
                     ${
                       (j.applicants || []).length
                         ? `<div style="margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--surface-alt);border:1px solid var(--border);">
-                            <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;color:var(--ink-subtle);margin-bottom:6px;">Interested SIT Students (${j.applicants.length}) — Select USN for Verified Portfolio</div>
-                            ${j.applicants
-                              .map(
-                                (a) => `
-                              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;font-size:0.8rem;">
-                                <span><strong>${esc(a.student_name)}</strong> (<span class="mono">${esc(a.usn)}</span>)</span>
-                                <button type="button" class="btn btn-secondary btn-xs" data-open-dossier="${esc(a.usn)}">Verified Portfolio &rarr;</button>
-                              </div>`
-                              )
-                              .join("")}
+                            <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;color:var(--ink-subtle);margin-bottom:8px;">Applicants (${j.applicants.length}) — Resume, LinkedIn, IDT &amp; Verified Portfolio</div>
+                            <div style="display:flex;flex-direction:column;gap:8px;">
+                              ${j.applicants.map(renderApplicantRow).join("")}
+                            </div>
                           </div>`
                         : ""
                     }
                   </div>
-                  <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--border);padding-top:10px;">
-                    <span style="font-size:0.78rem;color:var(--ink-subtle);"><strong>${j.interest_count}</strong> student(s) expressed interest</span>
+                  <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--border);padding-top:10px;gap:8px;flex-wrap:wrap;">
+                    <span style="font-size:0.78rem;color:var(--ink-subtle);"><strong>${j.interest_count}</strong> student(s) applied</span>
                     <div class="toolbar-group">
                       ${
                         j.status === "open"
                           ? j.has_applied
-                            ? `<span class="badge badge-green">Portfolio Shared</span>`
-                            : `<button type="button" class="btn btn-primary btn-xs" data-apply-job="${j.id}">Apply with Verified Portfolio</button>`
+                            ? `<span class="badge badge-green">Application &amp; Portfolio Submitted</span>`
+                            : `<button type="button" class="btn btn-primary btn-xs" data-apply-job="${j.id}">Apply (Resume, LinkedIn &amp; IDT)</button>`
                           : ""
                       }
                       ${
@@ -2205,8 +2294,8 @@
                       }
                     </div>
                   </div>
-                </div>`
-                  )
+                </div>`;
+                  })
                   .join("")
               : `<div class="card empty-state" style="grid-column:1/-1;">No career openings match the selected filter.</div>`
           }
