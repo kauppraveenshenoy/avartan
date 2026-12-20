@@ -33,13 +33,13 @@ STATIC_DIR = BASE_DIR / "static"
 
 
 def detect_host_club(host_header: str, path: str, query: dict[str, list[str]]) -> str:
-    """Resolve active context ('hub', 'saosc', 'lakshya', 'parallax') from Host header, query, or path."""
+    """Resolve active context ('hub', 'saosc', 'lakshya', 'parallax', 'alumni') from Host header, query, or path."""
     # Explicit query override for convenient local testing
     q_club = (query.get("club") or [""])[0].strip().lower()
-    if q_club in ("hub", "saosc", "lakshya", "parallax"):
+    if q_club in ("hub", "saosc", "lakshya", "parallax", "alumni"):
         return q_club
 
-    # Real subdomain host-header detection (e.g. saosc.avartan.in or saosc.localhost:8080)
+    # Real subdomain host-header detection (e.g. saosc.avartan.in, alumni.avartan.in, alumni.localhost:8080)
     hostname = (host_header or "").split(":")[0].strip().lower()
     if hostname.startswith("saosc."):
         return "saosc"
@@ -47,10 +47,12 @@ def detect_host_club(host_header: str, path: str, query: dict[str, list[str]]) -
         return "lakshya"
     if hostname.startswith("parallax."):
         return "parallax"
+    if hostname.startswith("alumni."):
+        return "alumni"
 
-    # Clean path prefix fallback (/saosc, /lakshya, /parallax)
+    # Clean path prefix fallback (/saosc, /lakshya, /parallax, /alumni)
     seg = path.strip("/").split("/")[0].lower() if path.strip("/") else ""
-    if seg in ("saosc", "lakshya", "parallax"):
+    if seg in ("saosc", "lakshya", "parallax", "alumni"):
         return seg
     return "hub"
 
@@ -300,6 +302,14 @@ class AvartanHandler(BaseHTTPRequestHandler):
             self._send_json(200, api.lookup_alumni(conn, q))
             return
 
+        if path == "/api/alumni/directory":
+            domain = (query.get("domain") or [None])[0]
+            club = (query.get("club") or [None])[0]
+            q = (query.get("q") or [None])[0]
+            open_only = ((query.get("open_only") or [""])[0].strip().lower() in ("1", "true", "yes"))
+            self._send_json(200, api.get_alumni_directory(conn, user, domain=domain, club=club, query=q, open_only=open_only))
+            return
+
         m_comp_rec = re.fullmatch(r"/api/alumni/component-contributions/(\d+)/receipt", path)
         if m_comp_rec:
             self._send_json(200, api.get_component_pledge_receipt(conn, user, int(m_comp_rec.group(1))))
@@ -526,6 +536,38 @@ class AvartanHandler(BaseHTTPRequestHandler):
             self._send_json(200, api.update_component_shipment_stage(conn, user, int(m_comp_stg.group(1)), payload))
             return
 
+        if path == "/api/alumni/profile":
+            self._send_json(200, api.update_alumni_directory_profile(conn, user, payload))
+            return
+
+        if path == "/api/alumni/mentorship-requests":
+            self._send_json(201, api.create_mentorship_request(conn, user, payload))
+            return
+
+        m_ment_resp = re.fullmatch(r"/api/alumni/mentorship-requests/(\d+)/respond", path)
+        if m_ment_resp:
+            self._send_json(200, api.respond_mentorship_request(conn, user, int(m_ment_resp.group(1)), payload))
+            return
+
+        if path == "/api/alumni/qa/questions":
+            self._send_json(201, api.create_qa_question(conn, user, payload))
+            return
+
+        m_qa_mod = re.fullmatch(r"/api/alumni/qa/questions/(\d+)/moderate", path)
+        if m_qa_mod:
+            self._send_json(200, api.moderate_qa_question(conn, user, int(m_qa_mod.group(1)), payload))
+            return
+
+        m_qa_ans = re.fullmatch(r"/api/alumni/qa/questions/(\d+)/answers", path)
+        if m_qa_ans:
+            self._send_json(201, api.create_qa_answer(conn, user, int(m_qa_ans.group(1)), payload))
+            return
+
+        m_qa_feat = re.fullmatch(r"/api/alumni/qa/answers/(\d+)/feature", path)
+        if m_qa_feat:
+            self._send_json(200, api.toggle_feature_qa_answer(conn, user, int(m_qa_feat.group(1)), payload))
+            return
+
         if path == "/api/idt/projects":
             self._send_json(201, api.create_idt_project(conn, user, payload))
             return
@@ -552,6 +594,7 @@ def run_server(host: str = "127.0.0.1", port: int = 8080, db_path: Path | None =
     print(f"  SAOSC Subdomain: http://saosc.localhost:{port} (saosc.avartan.in)")
     print(f"  Lakshya Subdom : http://lakshya.localhost:{port} (lakshya.avartan.in)")
     print(f"  Parallax Subdom: http://parallax.localhost:{port} (parallax.avartan.in)")
+    print(f"  Alumni Subdom  : http://alumni.localhost:{port} (alumni.avartan.in)")
     print(f"  SQLite DB      : {resolved_db}")
     sys.stdout.flush()
     try:

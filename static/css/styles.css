@@ -95,6 +95,21 @@ html[data-club="parallax"] {
   --aura-tint: rgba(124, 58, 237, 0.085);
 }
 
+html[data-club="alumni"] {
+  --bg: #f9f7f2;
+  --accent: #b45309;
+  --accent-dark: #92400e;
+  --accent-glow: rgba(217, 119, 6, 0.3);
+  --accent-soft: #fef3c7;
+  --accent-border: #fde68a;
+  --hero-from: #07152e;
+  --hero-to: #1b2f52;
+  --hero-overlay-start: rgba(7, 21, 46, 0.95);
+  --hero-overlay-mid: rgba(18, 36, 68, 0.82);
+  --hero-overlay-end: rgba(48, 36, 18, 0.45);
+  --aura-tint: rgba(217, 119, 6, 0.075);
+}
+
 *,
 *::before,
 *::after {
@@ -4009,4 +4024,87 @@ tbody tr:hover {
   .career-workflow-strip {
     grid-template-columns: 1fr;
   }
+}
+
+/* ============================================================================
+   Dedicated Alumni Portal (alumni.avartan.in):
+   Directory Story Cards, Dossier Modal, 1-to-1 Mentorship & Q&A Board
+   ============================================================================ */
+.alumni-dossier-hero {
+  background: linear-gradient(135deg, #07152e 0%, #162e54 68%, #2a2415 100%);
+  border: 1px solid rgba(253, 230, 138, 0.36);
+  border-radius: var(--radius-md);
+  padding: 18px 20px;
+  margin-bottom: 14px;
+  color: #ffffff;
+}
+
+.alumni-story-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 3px solid #d97706;
+  border-radius: var(--radius-md);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.alumni-story-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+  border-color: rgba(217, 119, 6, 0.4);
+}
+
+.alumni-advice-quote {
+  background: linear-gradient(135deg, #fffbeb 0%, #fef9e7 100%);
+  border-left: 3px solid #d97706;
+  border-radius: 0 9px 9px 0;
+  padding: 10px 12px;
+  font-size: 0.81rem;
+  line-height: 1.55;
+  color: #451a03;
+  font-style: italic;
+}
+
+.qa-thread-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 18px 20px;
+  box-shadow: var(--shadow-xs);
+}
+
+.qa-thread-card.pending-hod {
+  border-left: 4px solid #f59e0b;
+  background: #fffdf5;
+}
+
+.qa-answer-box {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  margin-top: 10px;
+}
+
+.qa-answer-box.featured {
+  background: linear-gradient(135deg, #fffbeb 0%, #ffffff 100%);
+  border-color: rgba(217, 119, 6, 0.42);
+  border-left: 3px solid #d97706;
+}
+
+.mentorship-row-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 4px solid #0284c7;
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+}
+
+.mentorship-row-card.answered {
+  border-left-color: var(--emerald);
 }

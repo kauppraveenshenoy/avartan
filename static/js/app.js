@@ -47,14 +47,14 @@
     try {
       const params = new URLSearchParams(window.location.search || "");
       const qClub = (params.get("club") || "").trim().toLowerCase();
-      if (["saosc", "lakshya", "parallax"].includes(qClub)) return qClub;
+      if (["saosc", "lakshya", "parallax", "alumni"].includes(qClub)) return qClub;
     } catch (_) {
       /* ignore */
     }
     const injected = global.__INITIAL_HOST_CLUB__;
-    if (["saosc", "lakshya", "parallax"].includes(injected)) return injected;
+    if (["saosc", "lakshya", "parallax", "alumni"].includes(injected)) return injected;
     const seg = (window.location.pathname || "/").replace(/^\/+/, "").split("/")[0].toLowerCase();
-    if (["saosc", "lakshya", "parallax"].includes(seg)) return seg;
+    if (["saosc", "lakshya", "parallax", "alumni"].includes(seg)) return seg;
     return "hub";
   }
 
@@ -62,6 +62,12 @@
     try {
       const params = new URLSearchParams(window.location.search || "");
       const view = (params.get("view") || "").trim().toLowerCase();
+      if (ctx === "alumni") {
+        if (["directory", "qa", "components", "jobs", "rd", "workshops", "honours", "governance"].includes(view)) {
+          return view;
+        }
+        return "directory";
+      }
       if (ctx === "hub" && ["overview", "equipment", "alumni", "idt", "contributors", "apply", "governance"].includes(view)) {
         return view;
       }
@@ -71,20 +77,26 @@
     } catch (_) {
       /* ignore */
     }
-    return "overview";
+    return ctx === "alumni" ? "directory" : "overview";
   }
 
   const initialContext = detectInitialContext();
+  const initialTab = detectInitialTab(initialContext);
   const state = {
-    context: initialContext, // 'hub' | 'saosc' | 'lakshya' | 'parallax'
-    tab: detectInitialTab(initialContext),
+    context: initialContext, // 'hub' | 'saosc' | 'lakshya' | 'parallax' | 'alumni'
+    tab: initialTab,
     invSubtab: "catalog",
     invSearch: "",
     invCategory: "all",
     galleryFilter: "All",
     eventFilter: "All",
     memberSearch: "",
-    alumniSubtab: "components", // 'components' | 'honours' | 'jobs' | 'rd' | 'workshops'
+    alumniSubtab: initialContext === "alumni" && initialTab !== "governance" ? initialTab : "directory", // 'directory' | 'qa' | 'components' | 'jobs' | 'rd' | 'workshops' | 'honours'
+    alumniDirClubFilter: "all",
+    alumniDirDomainFilter: "all",
+    alumniDirOpenOnly: false,
+    alumniDirSearch: "",
+    qaCategoryFilter: "All",
     compClubFilter: "all",
     compStatusFilter: "all",
     idtStageFilter: "all",
@@ -185,14 +197,19 @@
       saosc: "SAOSC · saosc.avartan.in — Open-Source Drones & RC Laboratory",
       lakshya: "Srinivas Lakshya Innovation Centre · lakshya.avartan.in",
       parallax: "Aero Parallax · parallax.avartan.in — AR/VR in Aerospace",
+      alumni: "Avartan Alumni Portal · alumni.avartan.in — SIT Aeronautical Alumni & Mentorship",
     };
     document.title = titles[ctx] || titles.hub;
   }
 
-  async function switchContext(newCtx, newTab = "overview", pushUrl = true) {
+  async function switchContext(newCtx, newTab = null, pushUrl = true) {
     destroyViewer();
+    const resolvedTab = newTab || (newCtx === "alumni" ? "directory" : "overview");
     state.context = newCtx;
-    state.tab = newTab;
+    state.tab = resolvedTab;
+    if (newCtx === "alumni" && resolvedTab !== "governance") {
+      state.alumniSubtab = resolvedTab;
+    }
     state.invSubtab = "catalog";
     state.invSearch = "";
     state.invCategory = "all";
@@ -204,7 +221,7 @@
     if (pushUrl && window.history && window.history.pushState) {
       const targetPath = newCtx === "hub" ? "/" : `/${newCtx}`;
       try {
-        window.history.pushState({ context: newCtx, tab: newTab }, "", targetPath);
+        window.history.pushState({ context: newCtx, tab: resolvedTab }, "", targetPath);
       } catch (_) {}
     }
     await loadAllAndRender();
@@ -213,19 +230,27 @@
 
   async function switchTab(newTab) {
     destroyViewer();
+    if (state.context === "hub" && newTab === "alumni") {
+      await switchContext("alumni", "directory");
+      return;
+    }
     state.tab = newTab;
+    if (state.context === "alumni" && newTab !== "governance") {
+      state.alumniSubtab = newTab;
+      if (!state.alumniPortalData) {
+        try {
+          state.alumniPortalData = await API.alumniPortal();
+        } catch (err) {
+          UI.showToast(err.message, "error");
+        }
+      }
+    }
     if (newTab === "governance") {
       await loadGovernance();
     } else if (state.context === "hub" && newTab === "contributors" && !state.hubContributors) {
       try {
         const res = await API.contributors();
         state.hubContributors = res.contributors || [];
-      } catch (err) {
-        UI.showToast(err.message, "error");
-      }
-    } else if (state.context === "hub" && newTab === "alumni") {
-      try {
-        state.alumniPortalData = await API.alumniPortal();
       } catch (err) {
         UI.showToast(err.message, "error");
       }
@@ -271,7 +296,10 @@
   async function loadAllAndRender() {
     try {
       state.bootstrap = await API.bootstrap(state.context);
-      if (state.context === "hub") {
+      if (state.context === "alumni") {
+        state.alumniPortalData = await API.alumniPortal();
+        state.clubData = null;
+      } else if (state.context === "hub") {
         state.hubData = await API.hubOverview();
         state.clubData = null;
         if (state.tab === "contributors") {
@@ -583,6 +611,7 @@
       { key: "saosc", label: "saosc.avartan.in", dot: "#14B8A6" },
       { key: "lakshya", label: "lakshya.avartan.in", dot: "#F97316" },
       { key: "parallax", label: "parallax.avartan.in", dot: "#A78BFA" },
+      { key: "alumni", label: "alumni.avartan.in", dot: "#F59E0B" },
     ];
 
     return `
@@ -623,15 +652,28 @@
   function renderHeader() {
     const user = state.bootstrap.user;
     const isHub = state.context === "hub";
+    const isAlumniSite = state.context === "alumni";
     const club = state.clubData ? state.clubData.club : null;
 
-    const brandName = isHub ? "Avartan" : club.short_name;
-    const brandSub = isHub
+    const brandName = isAlumniSite ? "Avartan Alumni" : isHub ? "Avartan" : club.short_name;
+    const brandSub = isAlumniSite
+      ? "SIT Aeronautical Alumni Network · alumni.avartan.in"
+      : isHub
       ? "Department of Aeronautical Engineering · SIT Mangaluru"
       : `${club.name} · ${club.subdomain}`;
 
     let navItems = [];
-    if (isHub) {
+    if (isAlumniSite) {
+      navItems = [
+        { id: "directory", label: "Meet Our Alumni" },
+        { id: "qa", label: "Advice & Q&A" },
+        { id: "components", label: "Components" },
+        { id: "jobs", label: "Careers" },
+        { id: "rd", label: "R&D Desk" },
+        { id: "workshops", label: "Workshops" },
+        { id: "honours", label: "Honours" },
+      ];
+    } else if (isHub) {
       navItems = [
         { id: "overview", label: "Department Hub" },
         { id: "equipment", label: "Lab Gear" },
@@ -1677,11 +1719,331 @@
     const ship = data.shipping_address || {};
     const compReqs = data.component_requests || [];
     const compPatrons = data.component_patrons || [];
+    const directory = data.alumni_directory || [];
+    const mentorshipReqs = data.mentorship_requests || [];
+    const mentorshipStats = data.mentorship_stats || {};
+    const qaQuestions = data.qa_questions || [];
     const requestableClubs = data.requestable_clubs || [];
     const openCompCount = compReqs.filter((r) => r.approval_status === "published" && r.status !== "received").length;
+    const activeSubtab = state.context === "alumni" && state.tab !== "governance" ? state.tab : state.alumniSubtab;
 
     let pillarHtml = "";
-    if (state.alumniSubtab === "components") {
+    if (activeSubtab === "directory") {
+      const clubFilters = [
+        { key: "all", label: "All SIT Aero Alumni" },
+        { key: "saosc", label: "SAOSC Roots" },
+        { key: "lakshya", label: "Srinivas Lakshya Roots" },
+        { key: "parallax", label: "Aero Parallax Roots" },
+      ];
+      const domainOptions = [
+        "all",
+        ...Array.from(new Set(directory.map((a) => a.alumni_domain).filter(Boolean))),
+      ];
+      const ql = (state.alumniDirSearch || "").trim().toLowerCase();
+      const filteredDir = directory.filter((a) => {
+        const clubOk = state.alumniDirClubFilter === "all" || (a.former_club_slugs || []).includes(state.alumniDirClubFilter);
+        const domOk = state.alumniDirDomainFilter === "all" || a.alumni_domain === state.alumniDirDomainFilter;
+        const openOk = !state.alumniDirOpenOnly || Boolean(a.open_to_mentorship);
+        const qOk =
+          !ql ||
+          (a.full_name || "").toLowerCase().includes(ql) ||
+          (a.company_or_title || "").toLowerCase().includes(ql) ||
+          (a.alumni_domain || "").toLowerCase().includes(ql) ||
+          (a.mentorship_topics || "").toLowerCase().includes(ql) ||
+          (a.alumni_journey || "").toLowerCase().includes(ql) ||
+          (a.higher_studies || "").toLowerCase().includes(ql) ||
+          String(a.batch_year || "").includes(ql);
+        return clubOk && domOk && openOk && qOk;
+      });
+
+      pillarHtml = `
+        <div class="section-header">
+          <div>
+            <div class="section-kicker">MEET OUR ALUMNI · INSPIRING JOURNEYS FROM SIT VALACHIL TO INDUSTRY &amp; RESEARCH</div>
+            <h2 class="section-title">SIT Aeronautical Alumni Directory &amp; Mentors</h2>
+            <p class="section-desc">Explore how SIT Aeronautical Engineering graduates built careers across UAVs, private launch vehicles, CSIR-NAL, XR simulation, and global universities—and connect directly for 1-to-1 guidance using your SIT Enrollment Number (USN).</p>
+          </div>
+          <div class="toolbar-group">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-edit-alumni-directory-story">+ Share / Update My Alumni Story</button>
+            ${!user ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-alumni-dir-register">Join as Alumni (Get Code)</button>` : ""}
+          </div>
+        </div>
+
+        <div class="toolbar" style="margin-bottom:18px;gap:10px;">
+          <div class="toolbar-group">
+            ${clubFilters
+              .map(
+                (f) => `<button type="button" class="btn btn-xs ${state.alumniDirClubFilter === f.key ? "btn-primary" : "btn-secondary"}" data-almdir-club="${esc(f.key)}">${esc(f.label)}</button>`
+              )
+              .join("")}
+            <button type="button" class="btn btn-xs ${state.alumniDirOpenOnly ? "btn-success" : "btn-secondary"}" id="btn-almdir-open-only">
+              ${state.alumniDirOpenOnly ? "&#10003; Open to Mentorship Only" : "Open to Mentorship"}
+            </button>
+          </div>
+          <div class="toolbar-group">
+            <select class="select" id="almdir-domain-select" style="width:auto;min-width:190px;padding:6px 10px;font-size:0.8rem;">
+              ${domainOptions
+                .map(
+                  (d) => `<option value="${esc(d)}" ${state.alumniDirDomainFilter === d ? "selected" : ""}>${d === "all" ? "All Aerospace Domains" : esc(d)}</option>`
+                )
+                .join("")}
+            </select>
+            <input class="input" id="almdir-search-input" value="${esc(state.alumniDirSearch)}" placeholder="Search name, company, GATE, IISc, TUM..." style="width:220px;padding:6px 11px;font-size:0.8rem;" />
+          </div>
+        </div>
+
+        <div class="grid-3" style="margin-bottom:28px;">
+          ${
+            filteredDir.length
+              ? filteredDir
+                  .map((a, idx) => {
+                    const clubs = Array.isArray(a.former_clubs_list) ? a.former_clubs_list : [];
+                    const topics = Array.isArray(a.mentorship_topics_list) ? a.mentorship_topics_list : [];
+                    return `
+                  <div class="alumni-story-card reveal" style="--delay:${(idx % 6) * 55}ms;">
+                    <div>
+                      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+                        <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+                          ${a.batch_year ? `<span class="asset-tag-pill">Batch ${esc(a.batch_year)}</span>` : ""}
+                          <span class="tier-seal ${esc(a.tier_key || "mentor")}" style="font-size:0.65rem;padding:2px 8px;">${esc(a.tier || "SIT Alumnus")}</span>
+                        </div>
+                        ${a.open_to_mentorship ? `<span class="badge badge-green" style="font-size:0.66rem;">Open to Mentor</span>` : `<span class="badge badge-slate" style="font-size:0.66rem;">Alumni Member</span>`}
+                      </div>
+
+                      <div class="member-head" style="margin-bottom:10px;">
+                        ${UI.avatarHtml(a.full_name, a.avatar_url)}
+                        <div>
+                          <strong style="display:block;font-size:1.04rem;color:var(--ink);">${esc(a.full_name)}</strong>
+                          <div style="font-size:0.8rem;color:var(--accent-dark);font-weight:600;">${esc(a.company_or_title || "SIT Aeronautical Alumnus")}</div>
+                          <div style="font-size:0.74rem;color:var(--ink-subtle);">
+                            ${esc(a.alumni_domain || "Aeronautical Engineering")}${a.alumni_city ? ` · ${esc(a.alumni_city)}` : ""}
+                          </div>
+                        </div>
+                      </div>
+
+                      ${a.higher_studies && !a.higher_studies.startsWith("B.E. Aeronautical") ? `<div style="font-size:0.74rem;color:#0369a1;font-weight:600;margin-bottom:8px;">&#127891; ${esc(a.higher_studies)}</div>` : ""}
+
+                      ${
+                        clubs.length
+                          ? `<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:9px;">
+                               ${clubs.map((c) => `<span class="badge badge-slate" style="font-size:0.66rem;">Former ${esc(c.label)}</span>`).join("")}
+                             </div>`
+                          : ""
+                      }
+
+                      ${
+                        a.alumni_advice
+                          ? `<div class="alumni-advice-quote" style="margin-bottom:10px;">“${esc(a.alumni_advice)}”</div>`
+                          : ""
+                      }
+
+                      ${
+                        a.alumni_journey
+                          ? `<p style="margin:0 0 10px;font-size:0.79rem;color:var(--ink-muted);line-height:1.55;">${esc(a.alumni_journey.length > 185 ? a.alumni_journey.slice(0, 182) + "…" : a.alumni_journey)}</p>`
+                          : ""
+                      }
+
+                      ${
+                        topics.length
+                          ? `<div class="chip-row" style="margin-bottom:8px;">
+                               ${topics.slice(0, 4).map((t) => `<span class="chip" style="font-size:0.7rem;padding:2px 8px;">${esc(t)}</span>`).join("")}
+                             </div>`
+                          : ""
+                      }
+                    </div>
+
+                    <div style="padding-top:10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:8px;">
+                      <div class="mono" style="font-size:0.69rem;color:var(--ink-subtle);display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+                        <span>${a.components_count || 0} Hardware · ${a.workshops_count || 0} Talks · ${a.qa_answers_count || 0} Q&amp;A</span>
+                        ${a.alumni_reg_no ? `<span>${esc(a.alumni_reg_no)}</span>` : ""}
+                      </div>
+                      <div class="toolbar-group" style="gap:6px;">
+                        <button type="button" class="btn btn-secondary btn-xs" data-open-alumni-story="${a.id}">Read Full Journey</button>
+                        ${
+                          a.open_to_mentorship
+                            ? `<button type="button" class="btn btn-primary btn-xs" data-request-mentorship="${a.id}">Request Guidance</button>`
+                            : ""
+                        }
+                        ${a.linkedin_url ? `<a class="btn btn-secondary btn-xs" href="${esc(a.linkedin_url)}" target="_blank" rel="noopener noreferrer">LinkedIn &nearr;</a>` : ""}
+                      </div>
+                    </div>
+                  </div>`;
+                  })
+                  .join("")
+              : `<div class="card empty-state" style="grid-column:1/-1;">No alumni profiles match the selected filters.</div>`
+          }
+        </div>
+      `;
+    } else if (activeSubtab === "qa") {
+      const qaCats = [
+        "All",
+        "Core Aero Careers",
+        "UAV & Drones (SAOSC)",
+        "Rockets & CubeSats (Lakshya)",
+        "AR/VR & Digital Twins (Parallax)",
+        "GATE & Higher Studies",
+        "Projects & IDT Advice",
+      ];
+      const filteredQa = qaQuestions.filter((q) => state.qaCategoryFilter === "All" || q.category === state.qaCategoryFilter);
+
+      pillarHtml = `
+        <div class="section-header">
+          <div>
+            <div class="section-kicker">1-TO-1 STUDENT GUIDANCE · DIRECT MENTORSHIP TRACKER</div>
+            <h2 class="section-title">Student-to-Alumni Mentorship Desk</h2>
+            <p class="section-desc">Structured 1-to-1 guidance requests sent by SIT Aeronautical students via USN—reviewed by the addressed alumnus with departmental oversight by Dr. Praveen Shenoy.</p>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" data-alumni-subtab="directory">Pick an Alumnus Mentor &rarr;</button>
+        </div>
+
+        <div style="margin-bottom:32px;">
+          ${
+            !user
+              ? `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;padding:18px 20px;">
+                   <div>
+                     <strong style="display:block;font-size:0.98rem;margin-bottom:3px;">1-to-1 Student Mentorship Requests Are Private Between Student, Alumnus &amp; HOD</strong>
+                     <div style="font-size:0.83rem;color:var(--ink-muted);">Sign in with your SIT Enrollment Number (USN), Avartan Alumni Code, or HOD account to view and reply to mentorship threads—or pick any mentor in <strong>Meet Our Alumni</strong> to send a request directly.</div>
+                   </div>
+                   <div class="toolbar-group">
+                     <button type="button" class="btn btn-primary btn-sm" id="btn-ment-signin">Sign In to View My Threads</button>
+                     <button type="button" class="btn btn-secondary btn-sm" data-alumni-subtab="directory">Browse Mentors (${mentorshipStats.open_mentors || directory.length})</button>
+                   </div>
+                 </div>`
+              : mentorshipReqs.length
+              ? `<div class="grid-2">
+                   ${mentorshipReqs
+                     .map(
+                       (mr) => `
+                     <div class="mentorship-row-card ${mr.status === "answered" ? "answered" : ""}">
+                       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                           <span class="badge badge-blue">${esc(mr.topic_category)}</span>
+                           <span class="badge badge-slate">${esc(mr.preferred_mode)}</span>
+                         </div>
+                         ${UI.statusBadge(mr.status)}
+                       </div>
+                       <div style="font-size:0.84rem;margin-bottom:6px;">
+                         <strong>${esc(mr.student_name)}</strong> (<span class="mono">${esc(mr.student_usn)}</span>)${mr.student_club ? ` · ${esc(mr.student_club)}` : ""}
+                         &rarr; <strong>${esc(mr.alumni_name)}</strong>${mr.alumni_reg_no ? ` (<span class="mono">${esc(mr.alumni_reg_no)}</span>)` : ""}
+                       </div>
+                       <p style="margin:0 0 8px;font-size:0.82rem;color:var(--ink-muted);line-height:1.5;">${esc(mr.question_summary)}</p>
+                       ${
+                         mr.alumni_reply
+                           ? `<div style="background:#ecfdf5;border:1px solid rgba(16,185,129,0.28);border-radius:8px;padding:9px 11px;font-size:0.8rem;color:#065f46;margin-bottom:8px;">
+                                <strong>${esc(mr.alumni_name)}'s Guidance:</strong> ${esc(mr.alumni_reply)}
+                              </div>`
+                           : ""
+                       }
+                       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:0.74rem;color:var(--ink-subtle);">
+                         <span>Submitted: ${esc(mr.created_at)}</span>
+                         ${
+                           mr.can_respond
+                             ? `<button type="button" class="btn btn-primary btn-xs" data-respond-mentorship="${mr.id}">${mr.alumni_reply ? "Update Reply" : "Respond & Guide Student"}</button>`
+                             : ""
+                         }
+                       </div>
+                     </div>`
+                     )
+                     .join("")}
+                 </div>`
+              : `<div class="card empty-state">No 1-to-1 mentorship threads on your account yet. Visit <strong>Meet Our Alumni</strong> to connect with an SIT Aeronautical alumnus mentor.</div>`
+          }
+        </div>
+
+        <div class="section-header">
+          <div>
+            <div class="section-kicker">HOD-MODERATED ALUMNI ADVICE &amp; Q&amp;A BOARD</div>
+            <h2 class="section-title">Ask SIT Alumni — Aeronautical Advice &amp; Career Q&amp;A</h2>
+            <p class="section-desc">Students post career, laboratory, GATE/higher-studies, and IDT questions via USN. Dr. Praveen Shenoy moderates questions before publishing, and SIT alumni contribute verified guidance that helps every batch.</p>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-ask-qa-question">+ Ask SIT Alumni a Question (USN)</button>
+        </div>
+
+        <div class="toolbar-group" style="margin-bottom:18px;">
+          ${qaCats
+            .map(
+              (c) => `<button type="button" class="btn btn-xs ${state.qaCategoryFilter === c ? "btn-primary" : "btn-secondary"}" data-qa-cat="${esc(c)}">${esc(c)}</button>`
+            )
+            .join("")}
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:16px;">
+          ${
+            filteredQa.length
+              ? filteredQa
+                  .map(
+                    (q) => `
+                  <div class="qa-thread-card ${q.moderation_status === "pending_hod" ? "pending-hod" : ""}">
+                    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+                      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                        <span class="asset-tag-pill">${esc(q.question_code)}</span>
+                        <span class="badge badge-blue">${esc(q.category)}</span>
+                        ${q.moderation_status === "pending_hod" ? `<span class="badge badge-amber">Awaiting HOD Moderation</span>` : `<span class="badge badge-green">HOD Approved · ${q.answers_count} Alumni ${q.answers_count === 1 ? "Answer" : "Answers"}</span>`}
+                      </div>
+                      <span style="font-size:0.75rem;color:var(--ink-subtle);">Asked by <strong>${esc(q.student_name)}</strong> (<span class="mono">${esc(q.student_usn)}</span>)</span>
+                    </div>
+                    <h3 style="margin:2px 0 6px;font-size:1.08rem;color:var(--ink);">${esc(q.title)}</h3>
+                    <p style="margin:0 0 10px;font-size:0.86rem;color:var(--ink-muted);line-height:1.6;">${esc(q.body)}</p>
+                    ${
+                      q.hod_note
+                        ? `<div style="font-size:0.76rem;color:#0f766e;background:#f0fdfa;border:1px solid rgba(13,148,136,0.22);border-radius:7px;padding:6px 10px;margin-bottom:10px;">
+                             <strong>Dr. Praveen Shenoy (HOD):</strong> ${esc(q.hod_note)}
+                           </div>`
+                        : ""
+                    }
+                    ${
+                      q.moderation_status === "pending_hod" && q.can_moderate
+                        ? `<div class="toolbar-group" style="margin-bottom:10px;">
+                             <button type="button" class="btn btn-success btn-xs" data-moderate-qa="${q.id}" data-qa-decision="published">Approve &amp; Publish to SIT Alumni</button>
+                             <button type="button" class="btn btn-danger btn-xs" data-moderate-qa="${q.id}" data-qa-decision="declined">Decline Question</button>
+                           </div>`
+                        : ""
+                    }
+                    ${
+                      (q.answers || []).length
+                        ? `<div style="margin-top:8px;">
+                             ${q.answers
+                               .map(
+                                 (ans) => `
+                               <div class="qa-answer-box ${ans.is_featured_by_hod ? "featured" : ""}">
+                                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                                   <div style="font-size:0.82rem;">
+                                     <strong>${esc(ans.alumni_name)}</strong>${ans.alumni_batch ? ` · SIT Batch ${esc(ans.alumni_batch)}` : ""}${ans.alumni_reg_no ? ` <span class="mono" style="font-size:0.72rem;color:var(--accent-dark);">(${esc(ans.alumni_reg_no)})</span>` : ""}
+                                     <span style="color:var(--ink-muted);"> — ${esc(ans.alumni_org)}</span>
+                                   </div>
+                                   <div class="toolbar-group" style="gap:6px;">
+                                     ${ans.is_featured_by_hod ? `<span class="badge badge-amber">&#9733; HOD Featured Advice</span>` : ""}
+                                     ${
+                                       isHod
+                                         ? `<button type="button" class="btn btn-secondary btn-xs" data-feature-qa-ans="${ans.id}" data-feature-next="${ans.is_featured_by_hod ? "0" : "1"}">${ans.is_featured_by_hod ? "Unfeature" : "★ Feature"}</button>`
+                                         : ""
+                                     }
+                                   </div>
+                                 </div>
+                                 <div style="font-size:0.84rem;color:var(--ink);line-height:1.62;">${esc(ans.answer_body)}</div>
+                               </div>`
+                               )
+                               .join("")}
+                           </div>`
+                        : q.moderation_status === "published"
+                        ? `<div style="font-size:0.8rem;color:var(--ink-subtle);font-style:italic;margin-top:4px;">No alumni responses yet—be the first SIT alumnus to guide this student.</div>`
+                        : ""
+                    }
+                    ${
+                      q.moderation_status === "published"
+                        ? `<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;">
+                             <button type="button" class="btn btn-primary btn-xs" data-answer-qa="${q.id}">+ Post Verified Alumni Advice / Answer</button>
+                           </div>`
+                        : ""
+                    }
+                  </div>`
+                  )
+                  .join("")
+              : `<div class="card empty-state">No Q&amp;A questions match this category yet.</div>`
+          }
+        </div>
+      `;
+    } else if (activeSubtab === "components") {
       const clubFilters = [
         { key: "all", label: "All Laboratories" },
         { key: "saosc", label: "SAOSC" },
@@ -2036,7 +2398,7 @@
           }
         </div>
       `;
-    } else if (state.alumniSubtab === "honours") {
+    } else if (activeSubtab === "honours") {
       pillarHtml = `
         <div class="section-header">
           <div>
@@ -2125,7 +2487,7 @@
           }
         </div>
       `;
-    } else if (state.alumniSubtab === "jobs") {
+    } else if (activeSubtab === "jobs") {
       const types = ["All", "Full-Time", "Internship", "Direct Alumni Referral", "Project Fellowship"];
       const filteredJobs = jobs.filter((j) => state.jobFilter === "All" || j.role_type === state.jobFilter);
       pillarHtml = `
@@ -2301,7 +2663,7 @@
           }
         </div>
       `;
-    } else if (state.alumniSubtab === "rd") {
+    } else if (activeSubtab === "rd") {
       const rdStatusLabel = {
         pending_review: "Pending Faculty Review",
         discussion_scheduled: "Discussion Scheduled",
@@ -2380,51 +2742,63 @@
         ${heroOrbitSVG()}
         <div class="container hero-inner animate-in">
           <div class="hero-copy">
-            <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>SIT Aeronautical Alumni Portal · avartan.in</div>
-            <h1>Avartan <span class="hero-accent-word">Alumni Portal</span> — Components, Careers, R&amp;D &amp; Honours</h1>
+            <div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span>Dedicated Alumni Network · alumni.avartan.in</div>
+            <h1>SIT Aeronautical <span class="hero-accent-word">Alumni Portal</span> — Inspire, Mentor &amp; Equip</h1>
             <p>
-              A unified portal for SIT Aeronautical Engineering alumni to ship requested project components directly to student laboratories, share career opportunities, collaborate with <strong>Dr. Praveen Shenoy</strong> on R&amp;D, conduct technical workshops, and receive official <strong>Avartan Honours</strong>.
+              Meet SIT Aeronautical Engineering alumni across UAVs, space launch vehicles, CSIR-NAL, XR simulation, and global universities. Request 1-to-1 mentorship via USN, browse HOD-moderated career Q&amp;A, explore internships with prerequisites, ship direct laboratory hardware to <strong>Dr. Praveen Shenoy (HOD)</strong>, and collaborate on R&amp;D.
             </p>
             <div class="hero-actions">
-              <button type="button" class="btn btn-contribute-spotlight" id="btn-hero-voluntary-ship">+ Contribute Any Component</button>
-              <button type="button" class="btn btn-hero" id="btn-hero-comp-tab">Browse Lab Requests</button>
-              <button type="button" class="btn btn-hero-ghost" id="btn-hero-post-job">+ Post Career Opening</button>
-              <button type="button" class="btn btn-hero-ghost" id="btn-hero-propose-rd">Propose R&amp;D Collaboration</button>
+              <button type="button" class="btn btn-contribute-spotlight" id="btn-hero-meet-alumni">Meet Our Alumni (${directory.length})</button>
+              <button type="button" class="btn btn-hero" id="btn-hero-qa-tab">Ask Alumni Q&amp;A</button>
+              <button type="button" class="btn btn-hero-ghost" id="btn-hero-voluntary-ship">+ Contribute Hardware</button>
+              <button type="button" class="btn btn-hero-ghost" id="btn-hero-post-job">+ Post Internship</button>
             </div>
           </div>
           <div class="hero-meta-panel">
-            <div class="hero-meta-title">ALUMNI ENGAGEMENT</div>
-            <div class="hero-meta-row"><span>Component Requests</span><strong>${openCompCount} Open</strong></div>
-            <div class="hero-meta-row"><span>Recognized Alumni</span><strong>${honours.length} Honourees</strong></div>
-            <div class="hero-meta-row"><span>Open Career Roles</span><strong>${jobs.filter((j) => j.status === "open").length} Active</strong></div>
+            <div class="hero-meta-title">ALUMNI NETWORK · ALUMNI.AVARTAN.IN</div>
+            <div class="hero-meta-row"><span>Inspiring Alumni Profiles</span><strong>${directory.length} (${mentorshipStats.open_mentors || 0} Mentors)</strong></div>
+            <div class="hero-meta-row"><span>HOD-Moderated Q&amp;A</span><strong>${mentorshipStats.total_qa_published || 0} Topics · ${mentorshipStats.total_qa_answers || 0} Answers</strong></div>
+            <div class="hero-meta-row"><span>Open Hardware &amp; Roles</span><strong>${openCompCount} Hardware · ${jobs.filter((j) => j.status === "open").length} Roles</strong></div>
             <div class="hero-meta-row"><span>Head of Department</span><strong>Dr. Praveen Shenoy</strong></div>
           </div>
         </div>
       </section>
 
       <div class="container page-body page-transition">
-        <div class="portal-pillar-tabs">
-          <button type="button" class="portal-pillar-btn ${state.alumniSubtab === "components" ? "active" : ""}" data-alumni-subtab="components">
-            <strong>Component Support (${openCompCount})</strong>
-            <small>Direct Hardware &amp; Donor Wall</small>
-          </button>
-          <button type="button" class="portal-pillar-btn ${state.alumniSubtab === "honours" ? "active" : ""}" data-alumni-subtab="honours">
-            <strong>★ Orbital Honour Wall (${honours.length})</strong>
-            <small>Departmental Distinctions</small>
-          </button>
-          <button type="button" class="portal-pillar-btn ${state.alumniSubtab === "jobs" ? "active" : ""}" data-alumni-subtab="jobs">
-            <strong>Career &amp; Internships (${jobs.filter((j) => j.status === "open").length})</strong>
-            <small>Openings &amp; Alumni Referrals</small>
-          </button>
-          <button type="button" class="portal-pillar-btn ${state.alumniSubtab === "rd" ? "active" : ""}" data-alumni-subtab="rd">
-            <strong>R&amp;D Collaborations (${rds.length})</strong>
-            <small>Academic &amp; Research Desk</small>
-          </button>
-          <button type="button" class="portal-pillar-btn ${state.alumniSubtab === "workshops" ? "active" : ""}" data-alumni-subtab="workshops">
-            <strong>Workshops &amp; Talks (${(data.workshops.upcoming_sessions || []).length})</strong>
-            <small>Technical Sessions &amp; Needs</small>
-          </button>
-        </div>
+        ${
+          state.context !== "alumni"
+            ? `<div class="portal-pillar-tabs" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));">
+                <button type="button" class="portal-pillar-btn ${activeSubtab === "directory" ? "active" : ""}" data-alumni-subtab="directory">
+                  <strong>Meet Our Alumni (${directory.length})</strong>
+                  <small>Stories &amp; 1-to-1 Mentors</small>
+                </button>
+                <button type="button" class="portal-pillar-btn ${activeSubtab === "qa" ? "active" : ""}" data-alumni-subtab="qa">
+                  <strong>Advice &amp; Q&amp;A (${mentorshipStats.total_qa_published || 0})</strong>
+                  <small>HOD-Moderated Board</small>
+                </button>
+                <button type="button" class="portal-pillar-btn ${activeSubtab === "components" ? "active" : ""}" data-alumni-subtab="components">
+                  <strong>Component Support (${openCompCount})</strong>
+                  <small>Direct Hardware to HOD</small>
+                </button>
+                <button type="button" class="portal-pillar-btn ${activeSubtab === "jobs" ? "active" : ""}" data-alumni-subtab="jobs">
+                  <strong>Careers &amp; Internships (${jobs.filter((j) => j.status === "open").length})</strong>
+                  <small>Prerequisites &amp; Referrals</small>
+                </button>
+                <button type="button" class="portal-pillar-btn ${activeSubtab === "rd" ? "active" : ""}" data-alumni-subtab="rd">
+                  <strong>R&amp;D Desk (${rds.length})</strong>
+                  <small>Academic Collaborations</small>
+                </button>
+                <button type="button" class="portal-pillar-btn ${activeSubtab === "workshops" ? "active" : ""}" data-alumni-subtab="workshops">
+                  <strong>Workshops (${(data.workshops.upcoming_sessions || []).length})</strong>
+                  <small>Tech Talks &amp; Needs</small>
+                </button>
+                <button type="button" class="portal-pillar-btn ${activeSubtab === "honours" ? "active" : ""}" data-alumni-subtab="honours">
+                  <strong>★ Honour Wall (${honours.length})</strong>
+                  <small>Badges &amp; Citations</small>
+                </button>
+              </div>`
+            : ""
+        }
 
         ${pillarHtml}
 
@@ -2452,7 +2826,7 @@
             </p>
           </div>
           <div class="toolbar-group">
-            <button type="button" class="btn btn-primary btn-sm" data-tab="idt">Explore Full IDT Showcase &rarr;</button>
+            <button type="button" class="btn btn-primary btn-sm" data-switch-hub-tab="idt">Explore Full IDT Showcase &rarr;</button>
             <a href="${esc(portalUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">Open SITMNG IDT Portal &nearr;</a>
           </div>
         </div>
@@ -4271,6 +4645,31 @@
         }
 
         ${
+          (g.pending_qa_questions || []).length
+            ? `<div class="card" style="margin-bottom:22px;border-left:4px solid #d97706;">
+                <h3 style="margin:0 0 10px;">Pending Alumni Advice &amp; Q&amp;A Board Questions (${g.pending_qa_questions.length})</h3>
+                ${g.pending_qa_questions
+                  .map(
+                    (q) => `
+                  <div class="feed-item" style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;">
+                    <div>
+                      <span class="asset-tag-pill">${esc(q.question_code)}</span>
+                      <span class="badge badge-blue" style="margin-left:6px;">${esc(q.category)}</span>
+                      <strong style="display:block;margin-top:4px;">${esc(q.title)}</strong>
+                      <small style="color:var(--ink-muted)">Asked by ${esc(q.student_name)} (${esc(q.student_usn)}) · ${esc(q.body.slice(0, 140))}${q.body.length > 140 ? "…" : ""}</small>
+                    </div>
+                    <div class="toolbar-group">
+                      <button type="button" class="btn btn-success btn-xs" data-moderate-qa="${q.id}" data-qa-decision="published">Approve &amp; Publish</button>
+                      <button type="button" class="btn btn-danger btn-xs" data-moderate-qa="${q.id}" data-qa-decision="declined">Decline</button>
+                    </div>
+                  </div>`
+                  )
+                  .join("")}
+              </div>`
+            : ""
+        }
+
+        ${
           (g.pending_idt_projects || []).length
             ? `<div class="card" style="margin-bottom:22px;border-left:4px solid #0d9488;">
                 <h3 style="margin:0 0 10px;">Pending Student IDT / SIDE Showcase Submissions (${g.pending_idt_projects.length})</h3>
@@ -4471,12 +4870,13 @@
               <div style="font-size:0.78rem;color:#cbd5e1;">Head of Department: <strong>Dr. Praveen Shenoy</strong></div>
             </div>
             <div>
-              <h4 class="footer-heading">Club Subdomains</h4>
+              <h4 class="footer-heading">Avartan Subdomains</h4>
               <div class="footer-links">
                 <button type="button" class="footer-link-btn" data-switch-ctx="hub">avartan.in — Departmental Hub</button>
                 <button type="button" class="footer-link-btn" data-switch-ctx="saosc">saosc.avartan.in — Drones &amp; RC Planes</button>
                 <button type="button" class="footer-link-btn" data-switch-ctx="lakshya">lakshya.avartan.in — Rockets &amp; CubeSats</button>
                 <button type="button" class="footer-link-btn" data-switch-ctx="parallax">parallax.avartan.in — AR/VR Studio</button>
+                <button type="button" class="footer-link-btn" data-switch-ctx="alumni" style="color:#fde68a;">alumni.avartan.in — Alumni Directory, Mentorship &amp; Q&amp;A</button>
               </div>
             </div>
             <div>
@@ -4515,6 +4915,8 @@
 
     if (state.tab === "governance") {
       bodyHtml = renderGovernanceView();
+    } else if (state.context === "alumni") {
+      bodyHtml = renderMainDomainAlumniPortal();
     } else if (state.context === "hub") {
       if (state.tab === "alumni") {
         bodyHtml = renderMainDomainAlumniPortal();
@@ -4938,11 +5340,190 @@
       uploadPhotoBtn.addEventListener("click", () => UI.openUploadPhotoModal(state.context, () => loadAllAndRender()));
     }
 
-    // Main-Domain Alumni Portal bindings (Subtabs, Component Support, Jobs, R&D, Citations & HOD Honors)
+    // Dedicated Alumni Portal (alumni.avartan.in) bindings: Directory, Mentorship, Q&A, Components, Jobs, R&D & Honours
     document.querySelectorAll("[data-alumni-subtab]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        state.alumniSubtab = btn.getAttribute("data-alumni-subtab");
+        const nextSub = btn.getAttribute("data-alumni-subtab");
+        state.alumniSubtab = nextSub;
+        if (state.context === "alumni") state.tab = nextSub;
         render();
+      });
+    });
+
+    const heroMeetBtn = document.getElementById("btn-hero-meet-alumni");
+    if (heroMeetBtn) {
+      heroMeetBtn.addEventListener("click", () => {
+        state.alumniSubtab = "directory";
+        if (state.context === "alumni") state.tab = "directory";
+        render();
+        const hdr = document.querySelector(".alumni-story-card");
+        if (hdr) hdr.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+    }
+
+    const heroQaBtn = document.getElementById("btn-hero-qa-tab");
+    if (heroQaBtn) {
+      heroQaBtn.addEventListener("click", () => {
+        state.alumniSubtab = "qa";
+        if (state.context === "alumni") state.tab = "qa";
+        render();
+      });
+    }
+
+    document.querySelectorAll("[data-almdir-club]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.alumniDirClubFilter = btn.getAttribute("data-almdir-club");
+        render();
+      });
+    });
+
+    const almOpenBtn = document.getElementById("btn-almdir-open-only");
+    if (almOpenBtn) {
+      almOpenBtn.addEventListener("click", () => {
+        state.alumniDirOpenOnly = !state.alumniDirOpenOnly;
+        render();
+      });
+    }
+
+    const almDomSel = document.getElementById("almdir-domain-select");
+    if (almDomSel) {
+      almDomSel.addEventListener("change", (e) => {
+        state.alumniDirDomainFilter = e.target.value;
+        render();
+      });
+    }
+
+    const almSearchIn = document.getElementById("almdir-search-input");
+    if (almSearchIn) {
+      almSearchIn.addEventListener("input", (e) => {
+        state.alumniDirSearch = e.target.value;
+        const pos = e.target.selectionStart;
+        render();
+        const next = document.getElementById("almdir-search-input");
+        if (next) {
+          next.focus();
+          next.setSelectionRange(pos, pos);
+        }
+      });
+    }
+
+    const editStoryBtn = document.getElementById("btn-edit-alumni-directory-story");
+    if (editStoryBtn) {
+      editStoryBtn.addEventListener("click", () => {
+        const selfAlm =
+          user && state.alumniPortalData
+            ? (state.alumniPortalData.alumni_directory || []).find((a) => (a.email || "").toLowerCase() === (user.email || "").toLowerCase())
+            : null;
+        UI.openEditAlumniProfileModal(selfAlm, user, () => loadAllAndRender());
+      });
+    }
+
+    const dirRegBtn = document.getElementById("btn-alumni-dir-register");
+    if (dirRegBtn) {
+      dirRegBtn.addEventListener("click", () => {
+        UI.openAuthModal(state.bootstrap.demo_accounts, () => loadAllAndRender(), { initialTab: "alumni" });
+      });
+    }
+
+    document.querySelectorAll("[data-open-alumni-story]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = Number(btn.getAttribute("data-open-alumni-story"));
+        const alm = state.alumniPortalData && (state.alumniPortalData.alumni_directory || []).find((a) => a.id === id);
+        if (alm) {
+          UI.openAlumniStoryDossierModal(
+            alm,
+            user,
+            (mentor) => UI.openMentorshipRequestModal(mentor, user, () => loadAllAndRender()),
+            (target) => UI.openEditAlumniProfileModal(target, user, () => loadAllAndRender())
+          );
+        }
+      });
+    });
+
+    document.querySelectorAll("[data-request-mentorship]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = Number(btn.getAttribute("data-request-mentorship"));
+        const alm = state.alumniPortalData && (state.alumniPortalData.alumni_directory || []).find((a) => a.id === id);
+        if (alm) {
+          UI.openMentorshipRequestModal(alm, user, async () => {
+            state.alumniSubtab = "qa";
+            if (state.context === "alumni") state.tab = "qa";
+            await loadAllAndRender();
+          });
+        }
+      });
+    });
+
+    document.querySelectorAll("[data-respond-mentorship]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = Number(btn.getAttribute("data-respond-mentorship"));
+        const req = state.alumniPortalData && (state.alumniPortalData.mentorship_requests || []).find((r) => r.id === id);
+        if (req) {
+          UI.openRespondMentorshipModal(req, () => loadAllAndRender());
+        }
+      });
+    });
+
+    const mentSignInBtn = document.getElementById("btn-ment-signin");
+    if (mentSignInBtn) {
+      mentSignInBtn.addEventListener("click", () => {
+        UI.openAuthModal(state.bootstrap.demo_accounts, () => loadAllAndRender());
+      });
+    }
+
+    const askQaBtn = document.getElementById("btn-ask-qa-question");
+    if (askQaBtn) {
+      askQaBtn.addEventListener("click", () => {
+        UI.openAskQaQuestionModal(user, () => loadAllAndRender());
+      });
+    }
+
+    document.querySelectorAll("[data-qa-cat]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.qaCategoryFilter = btn.getAttribute("data-qa-cat");
+        render();
+      });
+    });
+
+    document.querySelectorAll("[data-moderate-qa]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const qid = Number(btn.getAttribute("data-moderate-qa"));
+        const decision = btn.getAttribute("data-qa-decision");
+        let hodNote = "";
+        if (decision === "published") {
+          hodNote = "Approved by Dr. Praveen Shenoy (Head of Department).";
+        }
+        try {
+          const res = await API.moderateQaQuestion(qid, { moderation_status: decision, hod_note: hodNote });
+          UI.showToast(res.message, "success");
+          await loadAllAndRender();
+        } catch (err) {
+          UI.showToast(err.message, "error");
+        }
+      });
+    });
+
+    document.querySelectorAll("[data-answer-qa]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const qid = Number(btn.getAttribute("data-answer-qa"));
+        const q = state.alumniPortalData && (state.alumniPortalData.qa_questions || []).find((x) => x.id === qid);
+        if (q) {
+          UI.openAnswerQaModal(q, user, () => loadAllAndRender());
+        }
+      });
+    });
+
+    document.querySelectorAll("[data-feature-qa-ans]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const ansId = Number(btn.getAttribute("data-feature-qa-ans"));
+        const nextVal = btn.getAttribute("data-feature-next") === "1";
+        try {
+          const res = await API.featureQaAnswer(ansId, nextVal);
+          UI.showToast(res.message, "success");
+          await loadAllAndRender();
+        } catch (err) {
+          UI.showToast(err.message, "error");
+        }
       });
     });
 
@@ -4950,6 +5531,7 @@
     if (heroCompBtn) {
       heroCompBtn.addEventListener("click", () => {
         state.alumniSubtab = "components";
+        if (state.context === "alumni") state.tab = "components";
         render();
         const card = document.querySelector(".shipping-address-card");
         if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -4996,6 +5578,7 @@
             user,
             async () => {
               state.alumniSubtab = "components";
+              if (state.context === "alumni") state.tab = "components";
               state.compClubFilter = "all";
               state.compStatusFilter = "all";
               await loadAllAndRender();
@@ -5014,6 +5597,7 @@
             user,
             async () => {
               state.alumniSubtab = "components";
+              if (state.context === "alumni") state.tab = "components";
               state.compClubFilter = "all";
               state.compStatusFilter = "all";
               await loadAllAndRender();
@@ -5207,6 +5791,7 @@
       btn.addEventListener("click", () => {
         UI.openPostJobModal(user, async () => {
           state.alumniSubtab = "jobs";
+          if (state.context === "alumni") state.tab = "jobs";
           await loadAllAndRender();
         });
       });

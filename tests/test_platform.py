@@ -1688,6 +1688,164 @@ class AvartanPlatformTest(unittest.TestCase):
         self.assertTrue(any("SAOSC" in c for c in cand["clubs"]))
         self.assertEqual(cand["idt_projects"][0]["discovery_code"], "SIDE-2026-SIT-AE-005")
 
+    def test_21_dedicated_alumni_subdomain_directory_mentorship_and_hod_qa(self) -> None:
+        # 1. Dedicated alumni.avartan.in host-header & /alumni path routing
+        st_sub, boot_sub, _ = self._req("GET", "/api/bootstrap", host="alumni.avartan.in")
+        self.assertEqual(st_sub, 200)
+        self.assertEqual(boot_sub["host_context"], "alumni")
+
+        st_html, html, _ = self._req("GET", "/alumni")
+        self.assertEqual(st_html, 200)
+        self.assertIn('data-club="alumni"', html)
+
+        # 2. Alumni Directory returns 6 inspiring SIT Aero profiles with journeys, advice & club filters
+        st_dir, dir_res, _ = self._req("GET", "/api/alumni/directory")
+        self.assertEqual(st_dir, 200, f"Alumni directory failed: {dir_res}")
+        self.assertGreaterEqual(dir_res["count"], 6)
+        aishwarya = next((a for a in dir_res["alumni"] if a["full_name"] == "Aishwarya Rao"), None)
+        self.assertIsNotNone(aishwarya)
+        self.assertIn("IISc", aishwarya["higher_studies"])
+        self.assertTrue(bool(aishwarya["alumni_journey"]))
+        self.assertTrue(bool(aishwarya["alumni_advice"]))
+
+        # Filter by former club (lakshya)
+        _, lak_dir, _ = self._req("GET", "/api/alumni/directory?club=lakshya")
+        self.assertTrue(any(a["full_name"] == "Nikhil Kulkarni" for a in lak_dir["alumni"]))
+
+        # 3. Alumnus updates their own directory story via permanent Alumni Code (zero re-login)
+        st_upd, upd_res, _ = self._req(
+            "POST",
+            "/api/alumni/profile",
+            {
+                "alumni_identifier": "AVT-ALM-2023-006",
+                "alumni_city": "Munich, Germany",
+                "alumni_domain": "Avionics & Higher Studies",
+                "alumni_advice": "Publish one clean lab benchmark paper before graduating SIT.",
+                "open_to_mentorship": True,
+            },
+        )
+        self.assertEqual(st_upd, 200, f"Alumni profile story update failed: {upd_res}")
+        self.assertEqual(upd_res["alumni_name"], "Meera Hegde")
+
+        # 4. Student sends a 1-to-1 mentorship request using ONLY SIT USN (4SN24AE018 -> Aishwarya Rao)
+        st_mreq, mreq_res, _ = self._req(
+            "POST",
+            "/api/alumni/mentorship-requests",
+            {
+                "participant_identifier": "4SN24AE018",
+                "alumni_user_id": aishwarya["id"],
+                "topic_category": "GATE & Higher Studies",
+                "preferred_mode": "15-Min Online Call",
+                "question_summary": "Looking for advice on preparing for GATE Aerospace from 4th semester while maintaining lab projects.",
+            },
+        )
+        self.assertEqual(st_mreq, 201, f"Mentorship request failed: {mreq_res}")
+        self.assertEqual(mreq_res["student_name"], "Meghana Bhat")
+        mreq_id = mreq_res["id"]
+
+        # Unrelated alumnus cannot respond (403); addressed alumnus (Aishwarya Rao) responds cleanly (200)
+        varun_cookie = self._login("varun.alumni@xrflight.io")
+        st_bad_resp, _, _ = self._req(
+            "POST",
+            f"/api/alumni/mentorship-requests/{mreq_id}/respond",
+            {"status": "answered", "alumni_reply": "Unauthorized"},
+            cookie=varun_cookie,
+        )
+        self.assertEqual(st_bad_resp, 403)
+
+        aish_cookie = self._login("aishwarya.alumni@nal-aero.in")
+        st_ok_resp, resp_res, _ = self._req(
+            "POST",
+            f"/api/alumni/mentorship-requests/{mreq_id}/respond",
+            {
+                "status": "answered",
+                "alumni_reply": "Start with Aerodynamics and Flight Mechanics fundamentals in 5th sem; happy to connect Saturday evening.",
+            },
+            cookie=aish_cookie,
+        )
+        self.assertEqual(st_ok_resp, 200, f"Mentorship reply failed: {resp_res}")
+
+        # Student sees the alumnus's reply; HOD sees all mentorship threads
+        meghana_cookie = self._login("meghana.student@sitmng.ac.in")
+        _, stu_portal, _ = self._req("GET", "/api/alumni/portal", cookie=meghana_cookie)
+        my_thread = next(m for m in stu_portal["mentorship_requests"] if m["id"] == mreq_id)
+        self.assertEqual(my_thread["status"], "answered")
+        self.assertIn("Flight Mechanics", my_thread["alumni_reply"])
+
+        # 5. HOD-Moderated Alumni Advice & Q&A Board flow
+        # Student submits Q&A via USN -> enters pending_hod
+        st_q, q_res, _ = self._req(
+            "POST",
+            "/api/alumni/qa/questions",
+            {
+                "participant_identifier": "4SN23AE007",
+                "category": "Rockets & CubeSats (Lakshya)",
+                "title": "Recommended open-source telemetry radios for 1U CanSat descent recovery?",
+                "body": "We are designing our Srinivas Lakshya 1U CanSat downlink at 433 MHz and want guidance on reliable antenna placement.",
+            },
+        )
+        self.assertEqual(st_q, 201, f"Q&A submit failed: {q_res}")
+        self.assertEqual(q_res["moderation_status"], "pending_hod")
+        q_id = q_res["id"]
+
+        # Non-HOD cannot moderate (403); answering before HOD approval rejected (400)
+        st_bad_mod, _, _ = self._req(
+            "POST",
+            f"/api/alumni/qa/questions/{q_id}/moderate",
+            {"moderation_status": "published"},
+            cookie=varun_cookie,
+        )
+        self.assertEqual(st_bad_mod, 403)
+
+        st_early_ans, _, _ = self._req(
+            "POST",
+            f"/api/alumni/qa/questions/{q_id}/answers",
+            {"alumni_identifier": "AVT-ALM-2020-005", "answer_body": "Trying before HOD approval."},
+        )
+        self.assertEqual(st_early_ans, 400)
+
+        # HOD sees pending Q&A in Governance & approves it (200)
+        hod_cookie = self._login("hod.aero@sitmng.ac.in")
+        _, gov, _ = self._req("GET", "/api/governance/dashboard", cookie=hod_cookie)
+        self.assertTrue(any(q["id"] == q_id for q in gov.get("pending_qa_questions", [])))
+
+        st_mod_ok, _, _ = self._req(
+            "POST",
+            f"/api/alumni/qa/questions/{q_id}/moderate",
+            {"moderation_status": "published", "hod_note": "Approved for Lab 202 CanSat teams."},
+            cookie=hod_cookie,
+        )
+        self.assertEqual(st_mod_ok, 200)
+
+        # Alumnus answers using ONLY Alumni Code (AVT-ALM-2020-005 -> Nikhil Kulkarni) -> 201
+        st_ans, ans_res, _ = self._req(
+            "POST",
+            f"/api/alumni/qa/questions/{q_id}/answers",
+            {
+                "alumni_identifier": "AVT-ALM-2020-005",
+                "answer_body": "Use a quarter-wave dipole clear of carbon-fiber walls and verify link margin across 1.5 km line-of-sight before flight.",
+            },
+        )
+        self.assertEqual(st_ans, 201, f"Alumni Q&A answer failed: {ans_res}")
+        self.assertEqual(ans_res["alumni_name"], "Nikhil Kulkarni")
+        ans_id = ans_res["id"]
+
+        # HOD stars the answer as HOD Featured Advice (200)
+        st_feat, feat_res, _ = self._req(
+            "POST",
+            f"/api/alumni/qa/answers/{ans_id}/feature",
+            {"is_featured_by_hod": True},
+            cookie=hod_cookie,
+        )
+        self.assertEqual(st_feat, 200)
+        self.assertTrue(feat_res["is_featured_by_hod"])
+
+        # Public alumni portal now displays the approved Q&A + featured answer
+        _, pub_portal, _ = self._req("GET", "/api/alumni/portal")
+        pub_q = next(q for q in pub_portal["qa_questions"] if q["id"] == q_id)
+        self.assertEqual(pub_q["answers_count"], 1)
+        self.assertTrue(pub_q["answers"][0]["is_featured_by_hod"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1904,6 +1904,19 @@ def get_governance_dashboard(conn: sqlite3.Connection, user: dict[str, Any] | No
         ).fetchall()
     ]
 
+    pending_qa_questions = []
+    if auth.is_faculty_or_hod(user):
+        pending_qa_questions = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT * FROM alumni_qa_questions
+                WHERE moderation_status = 'pending_hod'
+                ORDER BY created_at DESC
+                """
+            ).fetchall()
+        ]
+
     return {
         "visible_clubs": visible_clubs,
         "applications": applications,
@@ -1914,6 +1927,7 @@ def get_governance_dashboard(conn: sqlite3.Connection, user: dict[str, Any] | No
         "pending_component_requests": pending_component_requests,
         "pending_component_shipments": pending_component_shipments,
         "pending_idt_projects": pending_idt_projects,
+        "pending_qa_questions": pending_qa_questions,
         "pending_borrow_requests": pending_borrow_requests,
         "roster": roster,
         "graduating_batches": graduating_batches,
@@ -3207,6 +3221,21 @@ def get_alumni_portal(conn: sqlite3.Connection, user: dict[str, Any] | None) -> 
                 if m["status"] == "active" and m["club_slug"] in VALID_CLUBS
             ]
 
+    # 6. Dedicated Alumni Directory (Inspiring Profiles), 1-to-1 Mentorship & HOD-Moderated Q&A Board
+    alumni_directory = _list_alumni_directory(conn, honour_roll)
+    mentorship_requests = _list_mentorship_requests(conn, user)
+    qa_questions = _list_qa_board(conn, user)
+    mentorship_stats = {
+        "total_alumni": len(alumni_directory),
+        "open_mentors": sum(1 for a in alumni_directory if a["open_to_mentorship"]),
+        "total_qa_published": sum(1 for q in qa_questions if q["moderation_status"] == "published"),
+        "total_qa_pending": sum(1 for q in qa_questions if q["moderation_status"] == "pending_hod"),
+        "total_qa_answers": sum(len(q.get("answers", [])) for q in qa_questions if q["moderation_status"] == "published"),
+        "total_mentorships_completed": conn.execute(
+            "SELECT COUNT(*) AS cnt FROM alumni_mentorship_requests WHERE status IN ('accepted', 'answered')"
+        ).fetchone()["cnt"],
+    }
+
     idt_bundle = get_idt_showcase(conn, user)
     return {
         "faculty_incharge": {
@@ -3223,6 +3252,10 @@ def get_alumni_portal(conn: sqlite3.Connection, user: dict[str, Any] | None) -> 
             {"key": "patron", "name": "Orbital Patron", "rule": "Sustained contributions across two or more pillars (Components, Workshops, Careers, R&D)", "level": "Tier III · Multi-Pillar Patron"},
             {"key": "laureate", "name": "Kármán Laureate", "rule": "Distinguished multi-pillar service or direct Departmental Citation by the Head of Department", "level": "Tier IV · Highest Distinction"},
         ],
+        "alumni_directory": alumni_directory,
+        "mentorship_requests": mentorship_requests,
+        "mentorship_stats": mentorship_stats,
+        "qa_questions": qa_questions,
         "component_requests": component_requests,
         "component_patrons": component_patrons,
         "jobs": jobs,
@@ -5227,4 +5260,589 @@ def review_borrow_request(
         "transaction": issue_res["transaction"],
         "requisition_code": br["requisition_code"],
         "message": f"Application {br['requisition_code']} approved — {issue_res['message']}",
+    }
+
+
+# ---------------------------------------------------------------------------
+# Dedicated Alumni Portal (alumni.avartan.in):
+# Alumni Directory & Inspiring Journeys, 1-to-1 Student Mentorship, & HOD-Moderated Q&A
+# ---------------------------------------------------------------------------
+
+VALID_MENTORSHIP_TOPICS = (
+    "Career Guidance",
+    "Project / Lab Review",
+    "GATE & Higher Studies",
+    "Resume & Mock Interview",
+    "IDT / Startup Advice",
+)
+VALID_MENTORSHIP_MODES = (
+    "Async Message / Email",
+    "15-Min Online Call",
+    "Campus Visit / Lab Review",
+)
+VALID_QA_CATEGORIES = (
+    "Core Aero Careers",
+    "UAV & Drones (SAOSC)",
+    "Rockets & CubeSats (Lakshya)",
+    "AR/VR & Digital Twins (Parallax)",
+    "GATE & Higher Studies",
+    "Projects & IDT Advice",
+)
+CLUB_LABEL_MAP = {
+    "saosc": "SAOSC",
+    "lakshya": "Srinivas Lakshya",
+    "parallax": "Aero Parallax",
+}
+
+
+def _list_alumni_directory(conn: sqlite3.Connection, honour_roll: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    if honour_roll is None:
+        honour_roll = _compute_honour_roll(conn)
+    honour_by_email = {
+        (h.get("email") or "").strip().lower(): h
+        for h in honour_roll
+        if not h.get("is_anonymous") and h.get("email")
+    }
+
+    rows = conn.execute(
+        """
+        SELECT id, email, usn, alumni_reg_no, full_name, batch_year, company_or_title,
+               recruiter_headline, skills, bio, avatar_url, linkedin_url, github_url, instagram_url,
+               alumni_city, alumni_former_clubs, alumni_domain, alumni_journey, alumni_advice,
+               mentorship_topics, higher_studies, open_to_mentorship, created_at
+        FROM users
+        WHERE global_role = 'alumni' AND is_active = 1
+        ORDER BY batch_year ASC, full_name ASC
+        """
+    ).fetchall()
+
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        d = dict(r)
+        em = (d.get("email") or "").strip().lower()
+        hr = honour_by_email.get(em, {})
+
+        former_raw = [c.strip().lower() for c in (d.get("alumni_former_clubs") or "").split(",") if c.strip()]
+        former_clubs = [
+            {"slug": c, "label": CLUB_LABEL_MAP.get(c, c.upper())}
+            for c in former_raw
+        ]
+        qa_cnt = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM alumni_qa_answers WHERE LOWER(alumni_email) = ?",
+            (em,),
+        ).fetchone()["cnt"]
+        ment_cnt = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM alumni_mentorship_requests WHERE LOWER(alumni_email) = ? AND status IN ('accepted', 'answered')",
+            (em,),
+        ).fetchone()["cnt"]
+
+        d["open_to_mentorship"] = bool(d.get("open_to_mentorship", 1))
+        d["skills_list"] = [s.strip() for s in (d.get("skills") or "").split(",") if s.strip()]
+        d["mentorship_topics_list"] = [s.strip() for s in (d.get("mentorship_topics") or "").split(",") if s.strip()]
+        d["former_clubs_list"] = former_clubs
+        d["former_club_slugs"] = former_raw
+        d["tier"] = hr.get("tier") or "SIT Aeronautical Alumnus"
+        d["tier_key"] = hr.get("tier_key") or "member"
+        d["badges_of_honour"] = hr.get("badges_of_honour") or []
+        d["components_count"] = int(hr.get("components_count") or 0)
+        d["workshops_count"] = int(hr.get("workshops_count") or 0)
+        d["jobs_count"] = int(hr.get("jobs_count") or 0)
+        d["rd_count"] = int(hr.get("rd_count") or 0)
+        d["qa_answers_count"] = int(qa_cnt)
+        d["mentorships_answered_count"] = int(ment_cnt)
+        d["impact_score"] = (
+            d["components_count"] * 3
+            + d["workshops_count"] * 2
+            + d["jobs_count"] * 2
+            + d["rd_count"] * 3
+            + d["qa_answers_count"] * 2
+            + d["mentorships_answered_count"] * 2
+            + (2 if d["alumni_journey"] else 0)
+        )
+        out.append(d)
+
+    out.sort(key=lambda x: (-x["impact_score"], x.get("batch_year") or 9999, x["full_name"]))
+    return out
+
+
+def _list_mentorship_requests(conn: sqlite3.Connection, user: dict[str, Any] | None) -> list[dict[str, Any]]:
+    if not user:
+        return []
+    is_hod_fac = auth.is_faculty_or_hod(user)
+    em = (user.get("email") or "").strip().lower()
+    usn = (user.get("usn") or "").strip().upper()
+
+    if is_hod_fac:
+        rows = conn.execute(
+            "SELECT * FROM alumni_mentorship_requests ORDER BY CASE status WHEN 'pending' THEN 1 WHEN 'accepted' THEN 2 WHEN 'answered' THEN 3 ELSE 4 END, created_at DESC"
+        ).fetchall()
+    elif user.get("global_role") == "alumni":
+        rows = conn.execute(
+            """
+            SELECT * FROM alumni_mentorship_requests
+            WHERE alumni_user_id = ? OR LOWER(alumni_email) = ?
+            ORDER BY CASE status WHEN 'pending' THEN 1 WHEN 'accepted' THEN 2 WHEN 'answered' THEN 3 ELSE 4 END, created_at DESC
+            """,
+            (user["id"], em),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            """
+            SELECT * FROM alumni_mentorship_requests
+            WHERE student_user_id = ? OR LOWER(student_email) = ? OR (COALESCE(?, '') != '' AND UPPER(student_usn) = ?)
+            ORDER BY created_at DESC
+            """,
+            (user["id"], em, usn, usn),
+        ).fetchall()
+
+    res = []
+    for r in rows:
+        d = dict(r)
+        d["can_respond"] = bool(
+            is_hod_fac
+            or (user.get("global_role") == "alumni" and (d["alumni_user_id"] == user["id"] or (d["alumni_email"] or "").lower() == em))
+        )
+        res.append(d)
+    return res
+
+
+def _list_qa_board(conn: sqlite3.Connection, user: dict[str, Any] | None) -> list[dict[str, Any]]:
+    is_hod_fac = auth.is_faculty_or_hod(user)
+    user_id = user["id"] if user else None
+    user_usn = (user.get("usn") or "").strip().upper() if user else ""
+
+    rows = conn.execute(
+        """
+        SELECT * FROM alumni_qa_questions
+        ORDER BY CASE moderation_status WHEN 'pending_hod' THEN 0 WHEN 'published' THEN 1 ELSE 2 END, created_at DESC
+        """
+    ).fetchall()
+
+    out = []
+    for r in rows:
+        qd = dict(r)
+        is_author = bool(
+            user
+            and (
+                (qd.get("student_user_id") and qd["student_user_id"] == user_id)
+                or (user_usn and (qd.get("student_usn") or "").upper() == user_usn)
+            )
+        )
+        if qd["moderation_status"] != "published" and not is_hod_fac and not is_author:
+            continue
+        answers = [
+            dict(a)
+            for a in conn.execute(
+                """
+                SELECT a.*, u.avatar_url, u.linkedin_url, u.alumni_domain
+                FROM alumni_qa_answers a
+                LEFT JOIN users u ON LOWER(u.email) = LOWER(a.alumni_email)
+                WHERE a.question_id = ?
+                ORDER BY a.is_featured_by_hod DESC, a.created_at ASC
+                """,
+                (qd["id"],),
+            ).fetchall()
+        ]
+        for a in answers:
+            a["is_featured_by_hod"] = bool(a.get("is_featured_by_hod"))
+        qd["answers"] = answers
+        qd["answers_count"] = len(answers)
+        qd["can_moderate"] = auth.is_hod(user)
+        out.append(qd)
+    return out
+
+
+def get_alumni_directory(
+    conn: sqlite3.Connection,
+    user: dict[str, Any] | None,
+    domain: str | None = None,
+    club: str | None = None,
+    query: str | None = None,
+    open_only: bool = False,
+) -> dict[str, Any]:
+    profiles = _list_alumni_directory(conn)
+    if domain and domain != "all":
+        dom_low = domain.strip().lower()
+        profiles = [p for p in profiles if dom_low in (p.get("alumni_domain") or "").lower()]
+    if club and club != "all":
+        c_low = club.strip().lower()
+        profiles = [p for p in profiles if c_low in p.get("former_club_slugs", [])]
+    if open_only:
+        profiles = [p for p in profiles if p.get("open_to_mentorship")]
+    if query and query.strip():
+        ql = query.strip().lower()
+        profiles = [
+            p
+            for p in profiles
+            if ql in (p.get("full_name") or "").lower()
+            or ql in (p.get("company_or_title") or "").lower()
+            or ql in (p.get("alumni_domain") or "").lower()
+            or ql in (p.get("mentorship_topics") or "").lower()
+            or ql in (p.get("alumni_journey") or "").lower()
+            or ql in (p.get("higher_studies") or "").lower()
+            or ql in str(p.get("batch_year") or "")
+        ]
+    return {
+        "alumni": profiles,
+        "count": len(profiles),
+    }
+
+
+def update_alumni_directory_profile(
+    conn: sqlite3.Connection,
+    user: dict[str, Any] | None,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    """Allow an alumnus (via Alumni Code/USN or session) or HOD to enrich their Alumni Directory story."""
+    alum = _resolve_alumni_identity(conn, user, payload, org_field="company_or_title")
+    if not alum.get("user_id"):
+        raise APIError(404, "Registered SIT Alumnus profile not found. Please register once to obtain your Avartan Alumni Code.")
+
+    target_row = conn.execute("SELECT * FROM users WHERE id = ?", (alum["user_id"],)).fetchone()
+    if not target_row:
+        raise APIError(404, "Alumni user account not found.")
+
+    company = str(payload.get("company_or_title", target_row["company_or_title"] or "")).strip()
+    city = str(payload.get("alumni_city", target_row["alumni_city"] or "")).strip()
+    domain = str(payload.get("alumni_domain", target_row["alumni_domain"] or "")).strip()
+    higher_studies = str(payload.get("higher_studies", target_row["higher_studies"] or "")).strip()
+    journey = str(payload.get("alumni_journey", target_row["alumni_journey"] or "")).strip()
+    advice = str(payload.get("alumni_advice", target_row["alumni_advice"] or "")).strip()
+    topics = str(payload.get("mentorship_topics", target_row["mentorship_topics"] or "")).strip()
+    linkedin = _normalize_external_url(payload.get("linkedin_url")) if "linkedin_url" in payload else (target_row["linkedin_url"] or "")
+    github = _normalize_external_url(payload.get("github_url")) if "github_url" in payload else (target_row["github_url"] or "")
+
+    raw_clubs = payload.get("alumni_former_clubs")
+    if isinstance(raw_clubs, list):
+        former_clubs = ",".join(c.strip().lower() for c in raw_clubs if c.strip().lower() in VALID_CLUBS)
+    elif raw_clubs is not None:
+        former_clubs = ",".join(c.strip().lower() for c in str(raw_clubs).split(",") if c.strip().lower() in VALID_CLUBS)
+    else:
+        former_clubs = target_row["alumni_former_clubs"] or ""
+
+    open_flag = (
+        1 if payload.get("open_to_mentorship") else 0
+        if "open_to_mentorship" in payload
+        else int(target_row["open_to_mentorship"] if target_row["open_to_mentorship"] is not None else 1)
+    )
+
+    conn.execute(
+        """
+        UPDATE users
+        SET company_or_title = ?, alumni_city = ?, alumni_domain = ?, higher_studies = ?,
+            alumni_former_clubs = ?, alumni_journey = ?, alumni_advice = ?,
+            mentorship_topics = ?, linkedin_url = ?, github_url = ?, open_to_mentorship = ?
+        WHERE id = ?
+        """,
+        (
+            company, city, domain, higher_studies,
+            former_clubs, journey, advice,
+            topics, linkedin, github, open_flag,
+            target_row["id"],
+        ),
+    )
+    conn.commit()
+    return {
+        "user_id": target_row["id"],
+        "alumni_name": target_row["full_name"],
+        "alumni_reg_no": target_row["alumni_reg_no"] or "",
+        "message": f"Alumni Directory profile updated for {target_row['full_name']}. Your career journey & advice are now live on alumni.avartan.in.",
+    }
+
+
+def create_mentorship_request(
+    conn: sqlite3.Connection,
+    user: dict[str, Any] | None,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    _require_fields(payload, ["alumni_user_id", "topic_category", "question_summary"])
+    try:
+        alumni_uid = int(payload["alumni_user_id"])
+    except (TypeError, ValueError):
+        raise APIError(400, "Invalid alumni_user_id.")
+
+    mentor = conn.execute(
+        "SELECT id, full_name, email, alumni_reg_no, open_to_mentorship FROM users WHERE id = ? AND global_role = 'alumni' AND is_active = 1",
+        (alumni_uid,),
+    ).fetchone()
+    if not mentor:
+        raise APIError(404, "Selected SIT Alumnus mentor not found.")
+    if not mentor["open_to_mentorship"]:
+        raise APIError(400, f"{mentor['full_name']} is currently paused from taking new 1-to-1 mentorship requests.")
+
+    topic = str(payload["topic_category"]).strip()
+    if topic not in VALID_MENTORSHIP_TOPICS:
+        raise APIError(400, f"Invalid topic_category. Choose from: {', '.join(VALID_MENTORSHIP_TOPICS)}")
+
+    pref_mode = str(payload.get("preferred_mode", "Async Message / Email")).strip()
+    if pref_mode not in VALID_MENTORSHIP_MODES:
+        pref_mode = "Async Message / Email"
+
+    summary = str(payload["question_summary"]).strip()
+    if len(summary) < 12:
+        raise APIError(400, "Please describe your question or guidance need clearly (at least 12 characters).")
+
+    student_name, usn, email = _resolve_participant_identity(conn, user, payload)
+    student_user = conn.execute(
+        "SELECT id FROM users WHERE UPPER(COALESCE(usn, '')) = ? OR LOWER(email) = ? LIMIT 1",
+        (usn.upper(), email.lower()),
+    ).fetchone()
+    student_uid = student_user["id"] if student_user else (user["id"] if user else None)
+
+    student_club = ""
+    if student_uid:
+        m_row = conn.execute(
+            """
+            SELECT c.short_name FROM club_memberships cm
+            JOIN clubs c ON c.slug = cm.club_slug
+            WHERE cm.user_id = ? AND cm.status = 'active'
+            ORDER BY cm.id ASC LIMIT 1
+            """,
+            (student_uid,),
+        ).fetchone()
+        if m_row:
+            student_club = m_row["short_name"]
+
+    cur = conn.execute(
+        """
+        INSERT INTO alumni_mentorship_requests (
+            alumni_user_id, alumni_name, alumni_email, alumni_reg_no,
+            student_user_id, student_name, student_usn, student_email, student_club,
+            topic_category, question_summary, preferred_mode, status, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+        """,
+        (
+            mentor["id"],
+            mentor["full_name"],
+            mentor["email"],
+            mentor["alumni_reg_no"] or "",
+            student_uid,
+            student_name,
+            usn.upper(),
+            email.lower(),
+            student_club,
+            topic,
+            summary,
+            pref_mode,
+            now_ts(),
+        ),
+    )
+    conn.commit()
+    return {
+        "id": cur.lastrowid,
+        "alumni_name": mentor["full_name"],
+        "student_name": student_name,
+        "student_usn": usn.upper(),
+        "status": "pending",
+        "message": f"Mentorship request sent to {mentor['full_name']} ({topic}). Both the alumnus and Dr. Praveen Shenoy can review and respond.",
+    }
+
+
+def respond_mentorship_request(
+    conn: sqlite3.Connection,
+    user: dict[str, Any] | None,
+    req_id: int,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    row = conn.execute("SELECT * FROM alumni_mentorship_requests WHERE id = ?", (req_id,)).fetchone()
+    if not row:
+        raise APIError(404, "Mentorship request not found.")
+
+    is_hod = auth.is_faculty_or_hod(user)
+    is_target_mentor = bool(
+        user and (user["id"] == row["alumni_user_id"] or (user.get("email") or "").lower() == (row["alumni_email"] or "").lower())
+    )
+    if not (is_hod or is_target_mentor):
+        raise APIError(403, "Only the addressed alumnus or Dr. Praveen Shenoy (HOD) may respond to this mentorship request.")
+
+    new_status = str(payload.get("status", "answered")).strip().lower()
+    if new_status not in ("accepted", "answered", "declined"):
+        raise APIError(400, "Status must be accepted, answered, or declined.")
+
+    reply_text = str(payload.get("alumni_reply", "")).strip()
+    if new_status == "answered" and not reply_text:
+        raise APIError(400, "Please enter your written guidance or mentorship reply.")
+
+    conn.execute(
+        "UPDATE alumni_mentorship_requests SET status = ?, alumni_reply = ?, replied_at = ? WHERE id = ?",
+        (new_status, reply_text, now_ts(), req_id),
+    )
+    conn.commit()
+    return {
+        "id": req_id,
+        "status": new_status,
+        "message": f"Mentorship request for {row['student_name']} marked as {new_status}.",
+    }
+
+
+def create_qa_question(
+    conn: sqlite3.Connection,
+    user: dict[str, Any] | None,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    _require_fields(payload, ["category", "title", "body"])
+    cat = str(payload["category"]).strip()
+    if cat not in VALID_QA_CATEGORIES:
+        raise APIError(400, f"Invalid category. Choose from: {', '.join(VALID_QA_CATEGORIES)}")
+
+    title = str(payload["title"]).strip()
+    body = str(payload["body"]).strip()
+    if len(title) < 8 or len(body) < 15:
+        raise APIError(400, "Please provide a clear question title and description for SIT alumni.")
+
+    student_name, usn, email = _resolve_participant_identity(conn, user, payload)
+    student_user = conn.execute(
+        "SELECT id FROM users WHERE UPPER(COALESCE(usn, '')) = ? OR LOWER(email) = ? LIMIT 1",
+        (usn.upper(), email.lower()),
+    ).fetchone()
+    student_uid = student_user["id"] if student_user else (user["id"] if user else None)
+
+    is_hod_fac = auth.is_faculty_or_hod(user)
+    mod_status = "published" if is_hod_fac else "pending_hod"
+    mod_by = user["id"] if is_hod_fac and user else None
+
+    yr = datetime.now().year
+    seq = conn.execute("SELECT COUNT(*) AS cnt FROM alumni_qa_questions").fetchone()["cnt"] + 1
+    while True:
+        qcode = f"QA-{yr}-{seq:03d}"
+        if not conn.execute("SELECT 1 FROM alumni_qa_questions WHERE question_code = ?", (qcode,)).fetchone():
+            break
+        seq += 1
+
+    cur = conn.execute(
+        """
+        INSERT INTO alumni_qa_questions (
+            question_code, student_user_id, student_name, student_usn, student_email,
+            category, title, body, moderation_status, moderated_by, hod_note, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)
+        """,
+        (
+            qcode,
+            student_uid,
+            student_name,
+            usn.upper(),
+            email.lower(),
+            cat,
+            title,
+            body,
+            mod_status,
+            mod_by,
+            now_ts(),
+        ),
+    )
+    conn.commit()
+    msg = (
+        f"Question {qcode} published directly to the Alumni Advice & Q&A Board."
+        if mod_status == "published"
+        else f"Question {qcode} submitted for Dr. Praveen Shenoy's (HOD) moderation before publishing to SIT Alumni."
+    )
+    return {
+        "id": cur.lastrowid,
+        "question_code": qcode,
+        "moderation_status": mod_status,
+        "student_name": student_name,
+        "message": msg,
+    }
+
+
+def moderate_qa_question(
+    conn: sqlite3.Connection,
+    user: dict[str, Any] | None,
+    q_id: int,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    if not auth.is_hod(user):
+        raise APIError(403, "Only Dr. Praveen Shenoy (Head of Department) can moderate Alumni Q&A questions.")
+    row = conn.execute("SELECT * FROM alumni_qa_questions WHERE id = ?", (q_id,)).fetchone()
+    if not row:
+        raise APIError(404, "Q&A question not found.")
+    decision = str(payload.get("moderation_status", "")).strip().lower()
+    if decision not in ("published", "declined"):
+        raise APIError(400, "moderation_status must be published or declined.")
+    note = str(payload.get("hod_note", "")).strip()
+    conn.execute(
+        "UPDATE alumni_qa_questions SET moderation_status = ?, moderated_by = ?, hod_note = ? WHERE id = ?",
+        (decision, user["id"], note, q_id),
+    )
+    conn.commit()
+    return {
+        "id": q_id,
+        "moderation_status": decision,
+        "message": f"Question {row['question_code']} {'approved and published to SIT Alumni' if decision == 'published' else 'declined'}.",
+    }
+
+
+def create_qa_answer(
+    conn: sqlite3.Connection,
+    user: dict[str, Any] | None,
+    q_id: int,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    _require_fields(payload, ["answer_body"])
+    q = conn.execute("SELECT * FROM alumni_qa_questions WHERE id = ?", (q_id,)).fetchone()
+    if not q:
+        raise APIError(404, "Q&A question not found.")
+    if q["moderation_status"] != "published":
+        raise APIError(400, "Answers can only be posted once the question is approved by the Head of Department.")
+
+    ans_body = str(payload["answer_body"]).strip()
+    if len(ans_body) < 12:
+        raise APIError(400, "Please write a helpful engineering response (at least 12 characters).")
+
+    if auth.is_faculty_or_hod(user) and not payload.get("alumni_identifier"):
+        alum_uid = user["id"]
+        alum_reg = ""
+        alum_name = user["full_name"]
+        alum_email = user["email"].lower()
+        alum_batch = None
+        alum_org = "Professor & Head of Department, SIT Mangaluru"
+    else:
+        alum = _resolve_alumni_identity(conn, user, payload, org_field="alumni_org")
+        alum_uid = alum["user_id"]
+        alum_reg = alum["alumni_reg_no"]
+        alum_name = alum["name"]
+        alum_email = alum["email"]
+        alum_batch = alum["batch_year"]
+        alum_org = alum["org"]
+
+    cur = conn.execute(
+        """
+        INSERT INTO alumni_qa_answers (
+            question_id, alumni_user_id, alumni_reg_no, alumni_name, alumni_email,
+            alumni_batch, alumni_org, answer_body, is_featured_by_hod, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+        """,
+        (q_id, alum_uid, alum_reg, alum_name, alum_email, alum_batch, alum_org, ans_body, now_ts()),
+    )
+    conn.commit()
+    return {
+        "id": cur.lastrowid,
+        "question_code": q["question_code"],
+        "alumni_name": alum_name,
+        "alumni_reg_no": alum_reg,
+        "message": f"Advice posted on {q['question_code']} by {alum_name}. Thank you for guiding SIT Aeronautical students.",
+    }
+
+
+def toggle_feature_qa_answer(
+    conn: sqlite3.Connection,
+    user: dict[str, Any] | None,
+    ans_id: int,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    if not auth.is_hod(user):
+        raise APIError(403, "Only Dr. Praveen Shenoy (Head of Department) can feature alumni Q&A answers.")
+    row = conn.execute("SELECT * FROM alumni_qa_answers WHERE id = ?", (ans_id,)).fetchone()
+    if not row:
+        raise APIError(404, "Q&A answer not found.")
+    new_val = 1 if payload.get("is_featured_by_hod", not bool(row["is_featured_by_hod"])) else 0
+    conn.execute("UPDATE alumni_qa_answers SET is_featured_by_hod = ? WHERE id = ?", (new_val, ans_id))
+    conn.commit()
+    return {
+        "id": ans_id,
+        "is_featured_by_hod": bool(new_val),
+        "message": "Marked as HOD Featured Alumni Advice." if new_val else "Removed HOD Featured mark.",
     }

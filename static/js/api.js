@@ -34,6 +34,22 @@
     inventoryByTag: (tag) => request("GET", `/api/inventory/by-tag/${encodeURIComponent(tag)}`),
     alumniOverview: (club) => request("GET", club ? `/api/alumni/overview?club=${encodeURIComponent(club)}` : "/api/alumni/overview"),
     alumniPortal: () => request("GET", "/api/alumni/portal"),
+    alumniDirectory: (params = {}) => {
+      const p = new URLSearchParams();
+      if (params.domain && params.domain !== "all") p.set("domain", params.domain);
+      if (params.club && params.club !== "all") p.set("club", params.club);
+      if (params.q) p.set("q", params.q);
+      if (params.open_only) p.set("open_only", "1");
+      const qs = p.toString();
+      return request("GET", qs ? `/api/alumni/directory?${qs}` : "/api/alumni/directory");
+    },
+    updateAlumniDirectoryProfile: (payload) => request("POST", "/api/alumni/profile", payload),
+    createMentorshipRequest: (payload) => request("POST", "/api/alumni/mentorship-requests", payload),
+    respondMentorshipRequest: (id, payload) => request("POST", `/api/alumni/mentorship-requests/${id}/respond`, payload),
+    createQaQuestion: (payload) => request("POST", "/api/alumni/qa/questions", payload),
+    moderateQaQuestion: (id, payload) => request("POST", `/api/alumni/qa/questions/${id}/moderate`, payload),
+    createQaAnswer: (id, payload) => request("POST", `/api/alumni/qa/questions/${id}/answers`, payload),
+    featureQaAnswer: (id, is_featured_by_hod) => request("POST", `/api/alumni/qa/answers/${id}/feature`, { is_featured_by_hod }),
     lookupAlumni: (q) => request("GET", `/api/alumni/lookup?q=${encodeURIComponent(q)}`),
     createAlumniJob: (payload) => request("POST", "/api/alumni/jobs", payload),
     applyAlumniJob: (id, payload) => request("POST", `/api/alumni/jobs/${id}/interest`, payload),

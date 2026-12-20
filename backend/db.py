@@ -86,6 +86,14 @@ CREATE TABLE IF NOT EXISTS users (
     linkedin_url TEXT DEFAULT '',
     instagram_url TEXT DEFAULT '',
     github_url TEXT DEFAULT '',
+    alumni_city TEXT DEFAULT '',
+    alumni_former_clubs TEXT DEFAULT '',
+    alumni_domain TEXT DEFAULT '',
+    alumni_journey TEXT DEFAULT '',
+    alumni_advice TEXT DEFAULT '',
+    mentorship_topics TEXT DEFAULT '',
+    higher_studies TEXT DEFAULT '',
+    open_to_mentorship INTEGER NOT NULL DEFAULT 1,
     is_active INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL
 );
@@ -369,6 +377,73 @@ CREATE TABLE IF NOT EXISTS alumni_honors (
     awarded_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS alumni_mentorship_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    alumni_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    alumni_name TEXT NOT NULL,
+    alumni_email TEXT NOT NULL,
+    alumni_reg_no TEXT DEFAULT '',
+    student_user_id INTEGER REFERENCES users(id),
+    student_name TEXT NOT NULL,
+    student_usn TEXT NOT NULL,
+    student_email TEXT NOT NULL,
+    student_club TEXT DEFAULT '',
+    topic_category TEXT NOT NULL CHECK(topic_category IN (
+        'Career Guidance',
+        'Project / Lab Review',
+        'GATE & Higher Studies',
+        'Resume & Mock Interview',
+        'IDT / Startup Advice'
+    )),
+    question_summary TEXT NOT NULL,
+    preferred_mode TEXT NOT NULL DEFAULT 'Async Message / Email' CHECK(preferred_mode IN (
+        'Async Message / Email',
+        '15-Min Online Call',
+        'Campus Visit / Lab Review'
+    )),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'accepted', 'answered', 'declined')),
+    alumni_reply TEXT DEFAULT '',
+    replied_at TEXT DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS alumni_qa_questions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    question_code TEXT UNIQUE NOT NULL,
+    student_user_id INTEGER REFERENCES users(id),
+    student_name TEXT NOT NULL,
+    student_usn TEXT NOT NULL,
+    student_email TEXT NOT NULL,
+    category TEXT NOT NULL CHECK(category IN (
+        'Core Aero Careers',
+        'UAV & Drones (SAOSC)',
+        'Rockets & CubeSats (Lakshya)',
+        'AR/VR & Digital Twins (Parallax)',
+        'GATE & Higher Studies',
+        'Projects & IDT Advice'
+    )),
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    moderation_status TEXT NOT NULL DEFAULT 'pending_hod' CHECK(moderation_status IN ('pending_hod', 'published', 'declined')),
+    moderated_by INTEGER REFERENCES users(id),
+    hod_note TEXT DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS alumni_qa_answers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    question_id INTEGER NOT NULL REFERENCES alumni_qa_questions(id) ON DELETE CASCADE,
+    alumni_user_id INTEGER REFERENCES users(id),
+    alumni_reg_no TEXT DEFAULT '',
+    alumni_name TEXT NOT NULL,
+    alumni_email TEXT NOT NULL,
+    alumni_batch INTEGER,
+    alumni_org TEXT NOT NULL,
+    answer_body TEXT NOT NULL,
+    is_featured_by_hod INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS component_requests (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     request_code TEXT UNIQUE NOT NULL,
@@ -595,6 +670,14 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
 
     _add_col("users", "alumni_reg_no", "TEXT DEFAULT ''")
+    _add_col("users", "alumni_city", "TEXT DEFAULT ''")
+    _add_col("users", "alumni_former_clubs", "TEXT DEFAULT ''")
+    _add_col("users", "alumni_domain", "TEXT DEFAULT ''")
+    _add_col("users", "alumni_journey", "TEXT DEFAULT ''")
+    _add_col("users", "alumni_advice", "TEXT DEFAULT ''")
+    _add_col("users", "mentorship_topics", "TEXT DEFAULT ''")
+    _add_col("users", "higher_studies", "TEXT DEFAULT ''")
+    _add_col("users", "open_to_mentorship", "INTEGER NOT NULL DEFAULT 1")
     _add_col("inventory_items", "donor_name", "TEXT DEFAULT ''")
     _add_col("inventory_items", "donor_email", "TEXT DEFAULT ''")
     _add_col("inventory_items", "donor_reg_no", "TEXT DEFAULT ''")
@@ -701,6 +784,10 @@ def init_db(db_path: str | Path | None = None, seed: bool = True) -> Path:
                 existing_br = conn.execute("SELECT COUNT(*) AS cnt FROM equipment_borrow_requests").fetchone()["cnt"]
                 if existing_br == 0:
                     seed_borrow_requests(conn)
+                    conn.commit()
+                existing_qa = conn.execute("SELECT COUNT(*) AS cnt FROM alumni_qa_questions").fetchone()["cnt"]
+                if existing_qa == 0:
+                    seed_alumni_directory(conn)
                     conn.commit()
     finally:
         conn.close()
@@ -1413,6 +1500,7 @@ def seed_data(conn: sqlite3.Connection) -> None:
     seed_component_requests(conn)
     seed_idt_projects(conn)
     seed_borrow_requests(conn)
+    seed_alumni_directory(conn)
 
     # Link Karthik Nayak's seeded IDT project (SIDE-2026-SIT-AE-005) to his seeded job application
     karthik_idt = conn.execute(
@@ -1938,4 +2026,292 @@ def seed_borrow_requests(conn: sqlite3.Connection) -> None:
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             rows,
+        )
+
+
+def seed_alumni_directory(conn: sqlite3.Connection) -> None:
+    """Seed rich inspiring SIT Aero alumni profiles, 1-to-1 mentorship requests, and HOD-moderated Q&A threads."""
+    now = datetime.now()
+
+    def ts(days_offset: int = 0) -> str:
+        return (now + timedelta(days=days_offset)).strftime("%Y-%m-%d %H:%M:%S")
+
+    pw = hash_password("avartan2026")
+
+    # 1. Add 3 additional inspiring SIT Aeronautical Engineering alumni profiles (idempotent via email check)
+    extra_alumni = [
+        (
+            "aishwarya.alumni@nal-aero.in", "4SN14AE005", "AVT-ALM-2018-004", "Aishwarya Rao", pw, "alumni", 2018,
+            "Aerodynamics Scientist, CSIR-National Aerospace Laboratories (NAL)",
+            "Experimental Aerodynamics & Subsonic Wind-Tunnel Testing · IISc Bengaluru Alumna",
+            "CFD, Wind-Tunnel Testing, ANSYS Fluent, GATE Aerospace, Flight Mechanics",
+            "SIT Aeronautical Engineering (2018) → M.Tech Aerospace at IISc Bengaluru → Aerodynamics Scientist at CSIR-NAL.",
+            "https://linkedin.com/in/aishwarya-rao-aero", "", "https://github.com/aishwarya-aero",
+            "Bengaluru, India", "saosc", "Aerodynamics & Defence R&D",
+            "During my third year at SIT Valachil, calibrating Pitot probes and sketching NACA airfoil polars in the aerodynamics lab sparked my love for experimental fluid mechanics. That hands-on clarity helped me crack GATE Aerospace (AIR 42), complete my M.Tech at IISc Bengaluru, and join CSIR-NAL working on low-speed wing configurations and wind-tunnel diagnostics.",
+            "Never memorize aerodynamic equations without building or testing a physical model—one hour in the lab debugging real sensor noise teaches more than ten chapters of passive reading.",
+            "GATE Aerospace Preparation, IISc & IIT M.Tech Admissions, Wind-Tunnel & CFD Validation, Defence R&D Careers",
+            "M.Tech Aerospace Engineering, IISc Bengaluru", 1, ts(-40),
+        ),
+        (
+            "nikhil.alumni@skyroot-prop.in", "4SN16AE022", "AVT-ALM-2020-005", "Nikhil Kulkarni", pw, "alumni", 2020,
+            "Propulsion Systems Engineer, Skyroot Aerospace",
+            "Launch Vehicle Propulsion & Cryogenic Test Bench Engineering",
+            "Solid & Liquid Propulsion, SolidWorks, ANSYS Thermal, Static-Fire DAQ, Structural FEA",
+            "SIT Aeronautical Engineering (2020) → Private Launch Vehicle Propulsion Engineer at Skyroot Aerospace.",
+            "https://linkedin.com/in/nikhil-kulkarni-propulsion", "", "",
+            "Hyderabad, India", "lakshya", "Propulsion & Space Systems",
+            "My journey into orbital launch vehicles began in SIT Mangaluru building small composite rocket airframes and running thrust calculations after class. When I interviewed for private space startups in Hyderabad, my portfolio of real test data, CAD iterations, and documented failure analyses stood out far more than marks alone.",
+            "Document every single static test, CAD revision, and failure mode cleanly on Avartan—aerospace recruiters hire engineers who show disciplined test methodology, not just perfect renders.",
+            "Liquid & Solid Rocket Propulsion, Core Space Startup Interviews, Structural & Thermal FEA, Lab 202 Sounding Rockets",
+            "B.E. Aeronautical Engineering, SIT Mangaluru", 1, ts(-35),
+        ),
+        (
+            "meera.alumni@tum-flight.de", "4SN19AE019", "AVT-ALM-2023-006", "Meera Hegde", pw, "alumni", 2023,
+            "Flight Dynamics Researcher, Technical University of Munich (TUM)",
+            "Autonomous eVTOL Stability & Control · Former SAOSC & Aero Parallax Contributor",
+            "Flight Dynamics, MATLAB/Simulink, OpenXR, Research Writing, European MS Admissions",
+            "SIT Aeronautical Engineering (2023) → M.Sc. Aerospace Engineering & HiWi Flight Dynamics Researcher at TU Munich.",
+            "https://linkedin.com/in/meera-hegde-tum", "", "https://github.com/meera-flight-sim",
+            "Munich, Germany", "saosc,parallax", "Avionics & Higher Studies",
+            "Combining SAOSC autonomous UAV flight tests with Aero Parallax interactive cockpit simulations gave me a strong cross-disciplinary profile straight out of SIT. With faculty mentorship from Dr. Praveen Shenoy and two student conference papers, I secured admission to TU Munich's Aerospace M.Sc. program and a research assistantship in eVTOL flight control.",
+            "Start writing short technical reports and IEEE/AeSI papers by 6th semester—strong undergraduate lab evidence from SIT opens doors at top global aerospace universities.",
+            "MS in Germany & Europe (TUM/TU Delft), SOP & Research Portfolio Review, MATLAB/Simulink Control Design, Student Papers",
+            "M.Sc. Aerospace Engineering, Technical University of Munich (TUM)", 1, ts(-25),
+        ),
+    ]
+    for row in extra_alumni:
+        if not conn.execute("SELECT 1 FROM users WHERE LOWER(email) = ?", (row[0].lower(),)).fetchone():
+            conn.execute(
+                """
+                INSERT INTO users (
+                    email, usn, alumni_reg_no, full_name, password_hash, global_role, batch_year,
+                    company_or_title, recruiter_headline, skills, bio,
+                    linkedin_url, instagram_url, github_url,
+                    alumni_city, alumni_former_clubs, alumni_domain, alumni_journey, alumni_advice,
+                    mentorship_topics, higher_studies, open_to_mentorship, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                row,
+            )
+
+    # 2. Enrich existing 3 seeded alumni with inspiring career journeys, advice, and mentorship topics
+    enrich_existing = [
+        (
+            "Bengaluru, India", "lakshya,saosc", "Propulsion & Space Systems",
+            "I graduated from SIT Aeronautical Engineering in 2019 after spending countless evenings prototyping CanSats and test instrumentation. After three years in Bengaluru's small-satellite ecosystem, I co-founded Lakshya Space to build agile flight-test hardware and telemetry platforms—and I stay closely connected with Srinivas Lakshya Lab 202 to help SIT juniors test real flight hardware early.",
+            "Build hardware that leaves the CAD screen and survives a real field test. Even a 500-gram CanSat that transmits live barometric telemetry teaches systems engineering that sets you apart for life.",
+            "CubeSat & CanSat Systems, Sounding Rocket Avionics, Aerospace Entrepreneurship, Internship Preparation",
+            "B.E. Aeronautical Engineering, SIT Mangaluru", 1,
+            "deepak.alumni@aerospace.in",
+        ),
+        (
+            "Bengaluru, India", "saosc", "UAV GNC & Flight Controls",
+            "At SIT, hands-on evenings tuning PID loops and soldering Pixhawk harnesses at SAOSC turned classroom control theory into intuition. Today I lead Guidance, Navigation & Control (GNC) flight software integration at AeroDynamics India, designing autonomous fixed-wing and VTOL missions across challenging Indian terrain.",
+            "Master one open-source flight stack deeply (ArduPilot or PX4), read your flight logs after every sortie, and learn Python + C++ alongside classical aerodynamics—that combination is rare and immediately hireable.",
+            "ArduPilot & PX4 Flight Controls, UAV Placements & Referrals, Autonomous GNC Algorithms, Resume Reviews",
+            "B.E. Aeronautical Engineering, SIT Mangaluru", 1,
+            "sanjana.alumni@uavtech.in",
+        ),
+        (
+            "Hyderabad, India", "parallax", "Aerospace XR & Digital Twins",
+            "I fell in love with visualizing jet propulsion and cockpit instrumentation while building early 3D cutaways at SIT. That niche intersection of Aeronautical Engineering and real-time spatial computing led me to SkySim Labs, where I architect OpenXR pilot trainers and digital-twin turbine diagnostics used across aviation academies.",
+            "Aerospace is no longer just metal and wind tunnels—engineers who combine strong propulsion/structures fundamentals with real-time 3D, WebXR, and simulation tools are shaping the next decade of flight training.",
+            "Unity XR & OpenXR Careers, Aerospace Digital Twins, Blender CAD Optimization, Portfolio Storytelling",
+            "B.E. Aeronautical Engineering, SIT Mangaluru", 1,
+            "varun.alumni@xrflight.io",
+        ),
+    ]
+    conn.executemany(
+        """
+        UPDATE users
+        SET alumni_city = ?, alumni_former_clubs = ?, alumni_domain = ?, alumni_journey = ?,
+            alumni_advice = ?, mentorship_topics = ?, higher_studies = ?, open_to_mentorship = ?
+        WHERE LOWER(email) = ?
+        """,
+        enrich_existing,
+    )
+
+    uid = {r["email"]: dict(r) for r in conn.execute("SELECT id, email, full_name, usn, alumni_reg_no, batch_year, company_or_title FROM users").fetchall()}
+
+    # 3. Seed realistic 1-to-1 Student Mentorship Requests
+    mentorship_rows = []
+    karthik = uid.get("karthik.saosc@sitmng.ac.in")
+    sanjana = uid.get("sanjana.alumni@uavtech.in")
+    if karthik and sanjana:
+        mentorship_rows.append(
+            (
+                sanjana["id"], sanjana["full_name"], sanjana["email"], sanjana["alumni_reg_no"] or "AVT-ALM-2021-002",
+                karthik["id"], karthik["full_name"], karthik["usn"], karthik["email"], "SAOSC",
+                "Project / Lab Review",
+                "We are tuning EKF3 optical-flow + LiDAR precision landing on Garuda-X5 in coastal wind gusts around Valachil. Could you review our vibration isolation and PID filter parameters?",
+                "15-Min Online Call", "answered",
+                "Great progress Karthik! Start by logging raw IMU FFT in ArduPilot 4.5 and enabling the harmonic notch filter before increasing rate P gains. Keep your EKF3 optical-flow noise parameter slightly conservative for coastal gusts—happy to review your .bin flight log this Saturday at 5 PM.",
+                ts(-2), ts(-4),
+            )
+        )
+    ananya = uid.get("ananya.lakshya@sitmng.ac.in")
+    nikhil = uid.get("nikhil.alumni@skyroot-prop.in")
+    if ananya and nikhil:
+        mentorship_rows.append(
+            (
+                nikhil["id"], nikhil["full_name"], nikhil["email"], nikhil["alumni_reg_no"] or "AVT-ALM-2020-005",
+                ananya["id"], ananya["full_name"], ananya["usn"], ananya["email"], "Srinivas Lakshya",
+                "Career Guidance",
+                "Seeking advice on building a standout propulsion & structures portfolio from our Lab 202 static-fire tests for core launch-vehicle internships in Hyderabad.",
+                "Async Message / Email", "accepted",
+                "Accepted! Share your Lab 202 thrust-curve plots and ANSYS thermal safety factor summary—I will send detailed feedback by Friday.",
+                ts(-1), ts(-3),
+            )
+        )
+    shreya = uid.get("shreya.saosc@sitmng.ac.in")
+    aishwarya = uid.get("aishwarya.alumni@nal-aero.in")
+    if shreya and aishwarya:
+        mentorship_rows.append(
+            (
+                aishwarya["id"], aishwarya["full_name"], aishwarya["email"], aishwarya["alumni_reg_no"] or "AVT-ALM-2018-004",
+                shreya["id"], shreya["full_name"], shreya["usn"], shreya["email"], "SAOSC",
+                "GATE & Higher Studies",
+                "Planning to attempt GATE Aerospace alongside 6th-semester SAOSC lab duties. Looking for a realistic 8-month study sequence for Aerodynamics and Flight Mechanics.",
+                "Async Message / Email", "pending", "", "", ts(-1),
+            )
+        )
+    if mentorship_rows:
+        conn.executemany(
+            """
+            INSERT INTO alumni_mentorship_requests (
+                alumni_user_id, alumni_name, alumni_email, alumni_reg_no,
+                student_user_id, student_name, student_usn, student_email, student_club,
+                topic_category, question_summary, preferred_mode, status, alumni_reply, replied_at, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            mentorship_rows,
+        )
+
+    # 4. Seed HOD-Moderated Alumni Advice & Q&A Board (4 published + 1 pending_hod for Dr. Praveen Shenoy)
+    hod = uid.get("hod.aero@sitmng.ac.in")
+    hod_id = hod["id"] if hod else None
+    meghana = uid.get("meghana.student@sitmng.ac.in")
+    aditya = uid.get("aditya.lakshya@sitmng.ac.in")
+
+    qa_questions = [
+        (
+            "QA-2026-001", karthik["id"] if karthik else None, "Karthik Nayak", "4SN23AE014", "karthik.saosc@sitmng.ac.in",
+            "Core Aero Careers",
+            "What separates SIT Aeronautical students who land core UAV / Aerospace roles from general applicants?",
+            "Many of us in 5th–7th semester want core aerospace, UAV, or space roles instead of generic IT jobs. What specific club work, software tools, or test documentation actually convinces hiring managers during technical interviews?",
+            "published", hod_id, "Approved by HOD — valuable career blueprint for all B.E. Aeronautical batches.", ts(-9),
+        ),
+        (
+            "QA-2026-002", shreya["id"] if shreya else None, "Shreya Poojary", "4SN24AE032", "shreya.saosc@sitmng.ac.in",
+            "GATE & Higher Studies",
+            "How should we balance GATE Aerospace (IISc/IIT) or MS in Germany preparation with club projects?",
+            "I want to pursue higher studies in Aerodynamics or Flight Dynamics (either M.Tech via GATE AE or M.Sc. at TU Munich / TU Delft). How early should we start preparing, and do SAOSC/IDT projects help for admissions?",
+            "published", hod_id, "Approved by HOD — includes perspectives from both IISc Bengaluru and TU Munich alumni.", ts(-7),
+        ),
+        (
+            "QA-2026-003", ananya["id"] if ananya else None, "Ananya Shetty", "4SN23AE007", "ananya.lakshya@sitmng.ac.in",
+            "Rockets & CubeSats (Lakshya)",
+            "How can our Srinivas Lakshya CubeSat & sounding-rocket teams document static tests like industry engineers?",
+            "We run OpenRocket simulations, 3D-printed airframe builds, and Lab 202 load-cell tests under Dr. Praveen Shenoy. What test-readiness format should we follow so space startups take our student portfolio seriously?",
+            "published", hod_id, "Approved by HOD — recommended reading for Srinivas Lakshya Lab 202 teams.", ts(-5),
+        ),
+        (
+            "QA-2026-004", meghana["id"] if meghana else None, "Meghana Bhat", "4SN24AE018", "meghana.student@sitmng.ac.in",
+            "Projects & IDT Advice",
+            "How can 2nd-year students turn SITMNG IDT / SIDE field discoveries into strong aerospace prototypes?",
+            "We are completing our stakeholder discovery on sitmng.ac.in/idt/. How do we bridge an early problem statement into a working hardware or XR prototype with SAOSC, Lakshya, or Aero Parallax?",
+            "published", hod_id, "Approved by HOD — bridges SITMNG IDT with Avartan student clubs.", ts(-3),
+        ),
+        (
+            "QA-2026-005", aditya["id"] if aditya else None, "Aditya Rao", "4SN24AE003", "aditya.lakshya@sitmng.ac.in",
+            "AR/VR & Digital Twins (Parallax)",
+            "Which CAD-to-XR workflow works best for converting SolidWorks turbine assemblies into interactive WebXR scenes?",
+            "We want to display our Lab 202 rocket nozzle and turbofan assemblies inside Aero Parallax headsets without losing dimensional accuracy. Which export formats and poly-reduction steps do alumni recommend?",
+            "pending_hod", None, "", ts(-1),
+        ),
+    ]
+    conn.executemany(
+        """
+        INSERT INTO alumni_qa_questions (
+            question_code, student_user_id, student_name, student_usn, student_email,
+            category, title, body, moderation_status, moderated_by, hod_note, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        qa_questions,
+    )
+
+    qid = {r["question_code"]: r["id"] for r in conn.execute("SELECT id, question_code FROM alumni_qa_questions").fetchall()}
+    deepak = uid.get("deepak.alumni@aerospace.in")
+    varun = uid.get("varun.alumni@xrflight.io")
+    meera = uid.get("meera.alumni@tum-flight.de")
+
+    qa_answers = []
+    if sanjana and qid.get("QA-2026-001"):
+        qa_answers.append(
+            (
+                qid["QA-2026-001"], sanjana["id"], sanjana["alumni_reg_no"] or "AVT-ALM-2021-002",
+                sanjana["full_name"], sanjana["email"], sanjana["batch_year"], sanjana["company_or_title"],
+                "Three things immediately stand out in core UAV & aero interviews: (1) Own one complete subsystem end-to-end—e.g., Pixhawk power/telemetry wiring + PID tuning logs; (2) Show real before/after flight data plots instead of only CAD screenshots; (3) Keep a clean GitHub/Avartan Verified Portfolio linking your hardware builds and Python/MATLAB scripts.",
+                1, ts(-8),
+            )
+        )
+    if nikhil and qid.get("QA-2026-001"):
+        qa_answers.append(
+            (
+                qid["QA-2026-001"], nikhil["id"], nikhil["alumni_reg_no"] or "AVT-ALM-2020-005",
+                nikhil["full_name"], nikhil["email"], nikhil["batch_year"], nikhil["company_or_title"],
+                "Strong fundamentals in Fluid Mechanics, Propulsion, and Strength of Materials are non-negotiable—pair them with SolidWorks + ANSYS validation on a real club build. When an interviewer asks why your fin fluttered or why a joint failed, a candid engineering root-cause analysis wins the offer.",
+                0, ts(-7),
+            )
+        )
+    if aishwarya and qid.get("QA-2026-002"):
+        qa_answers.append(
+            (
+                qid["QA-2026-002"], aishwarya["id"], aishwarya["alumni_reg_no"] or "AVT-ALM-2018-004",
+                aishwarya["full_name"], aishwarya["email"], aishwarya["batch_year"], aishwarya["company_or_title"],
+                "For GATE Aerospace (IISc/IIT), start in 5th semester with Engineering Mathematics, Aerodynamics, Flight Mechanics, and Structures—solve the last 15 years of GATE AE numericals thoroughly. Club labs actually help because physical intuition makes compressible flow and stability questions far easier.",
+                1, ts(-6),
+            )
+        )
+    if meera and qid.get("QA-2026-002"):
+        qa_answers.append(
+            (
+                qid["QA-2026-002"], meera["id"], meera["alumni_reg_no"] or "AVT-ALM-2023-006",
+                meera["full_name"], meera["email"], meera["batch_year"], meera["company_or_title"],
+                "For European universities like TU Munich or TU Delft, match your SIT coursework credits carefully, maintain a strong CGPA, and highlight tangible research outputs—your SAOSC/Lakshya prototypes, SITMNG IDT discoveries, and a student conference paper make your Statement of Purpose genuinely compelling.",
+                0, ts(-5),
+            )
+        )
+    if deepak and qid.get("QA-2026-003"):
+        qa_answers.append(
+            (
+                qid["QA-2026-003"], deepak["id"], deepak["alumni_reg_no"] or "AVT-ALM-2019-001",
+                deepak["full_name"], deepak["email"], deepak["batch_year"], deepak["company_or_title"],
+                "Follow a crisp 1-page Test Readiness Review (TRR) before every Lab 202 firing: Objective, Expected vs. Measured Thrust Curve, Mass Budget, Sensor Calibration Date (using your Avartan serial tags!), and Safety Checklist signed off by Dr. Praveen Shenoy. Industry teams love seeing real calibration discipline.",
+                1, ts(-4),
+            )
+        )
+    if varun and qid.get("QA-2026-004"):
+        qa_answers.append(
+            (
+                qid["QA-2026-004"], varun["id"], varun["alumni_reg_no"] or "AVT-ALM-2022-003",
+                varun["full_name"], varun["email"], varun["batch_year"], varun["company_or_title"],
+                "Keep your IDT scope laser-focused on one verifiable field metric—for instance, reducing inspection time or proving a 3D interactive training step. Prototype fast with club sensors from Avartan's Lab Gear catalog, record a 60-second demo video, and link it in your Avartan IDT Showcase so alumni mentors can give targeted feedback.",
+                0, ts(-2),
+            )
+        )
+    if qa_answers:
+        conn.executemany(
+            """
+            INSERT INTO alumni_qa_answers (
+                question_id, alumni_user_id, alumni_reg_no, alumni_name, alumni_email,
+                alumni_batch, alumni_org, answer_body, is_featured_by_hod, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            qa_answers,
         )

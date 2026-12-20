@@ -4370,6 +4370,491 @@
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // Dedicated Alumni Portal (alumni.avartan.in) Modals:
+  // Story Dossier, 1-to-1 Mentorship Request/Reply, Update Alumni Story, & Q&A
+  // ---------------------------------------------------------------------------
+  function openAlumniStoryDossierModal(alumnus, user, onRequestMentorship, onEditProfile) {
+    if (!alumnus) return;
+    const isSelfOrHod = Boolean(
+      user &&
+        (user.global_role === "hod" ||
+          user.global_role === "faculty" ||
+          (user.email || "").toLowerCase() === (alumnus.email || "").toLowerCase())
+    );
+    const clubs = Array.isArray(alumnus.former_clubs_list) ? alumnus.former_clubs_list : [];
+    const topics = Array.isArray(alumnus.mentorship_topics_list) ? alumnus.mentorship_topics_list : [];
+    const badges = Array.isArray(alumnus.badges_of_honour) ? alumnus.badges_of_honour : [];
+
+    openModal({
+      title: `Alumni Story & Mentorship Profile — ${alumnus.full_name}`,
+      wide: true,
+      bodyHtml: `
+        <div class="alumni-dossier-hero">
+          <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
+            ${avatarHtml(alumnus.full_name, alumnus.avatar_url)}
+            <div style="flex:1;min-width:220px;">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+                <span class="tier-seal ${esc(alumnus.tier_key || "mentor")}">&#9733; ${esc(alumnus.tier || "SIT Aeronautical Alumnus")}</span>
+                ${alumnus.batch_year ? `<span class="mono" style="font-size:0.72rem;color:#fde68a;font-weight:700;">SIT Batch of ${esc(alumnus.batch_year)}</span>` : ""}
+                ${alumnus.alumni_reg_no ? `<span class="mono" style="font-size:0.7rem;color:#7dd3fc;">${esc(alumnus.alumni_reg_no)}</span>` : ""}
+              </div>
+              <h3 style="margin:2px 0;font-size:1.34rem;color:#ffffff;">${esc(alumnus.full_name)}</h3>
+              <div style="font-size:0.86rem;color:#e2e8f0;font-weight:600;">${esc(alumnus.company_or_title || "SIT Aeronautical Engineering Alumnus")}</div>
+              <div style="font-size:0.78rem;color:#bae6fd;margin-top:3px;">
+                ${alumnus.alumni_domain ? esc(alumnus.alumni_domain) : "Aeronautical Engineering"}${alumnus.alumni_city ? ` · ${esc(alumnus.alumni_city)}` : ""}${alumnus.higher_studies ? ` · ${esc(alumnus.higher_studies)}` : ""}
+              </div>
+            </div>
+          </div>
+          ${
+            clubs.length
+              ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.12);">
+                   <span style="font-size:0.72rem;color:#94a3b8;font-weight:600;">Former SIT Club Roots:</span>
+                   ${clubs.map((c) => `<span class="badge badge-blue" style="background:rgba(56,189,248,0.18);color:#e0f2fe;border-color:rgba(125,211,252,0.35);">${esc(c.label)}</span>`).join("")}
+                   ${alumnus.open_to_mentorship ? `<span class="badge badge-green" style="background:rgba(16,185,129,0.2);color:#a7f3d0;">Open for 1-to-1 Student Mentorship</span>` : ""}
+                 </div>`
+              : ""
+          }
+        </div>
+
+        ${
+          alumnus.alumni_advice
+            ? `<div class="hod-personal-note-card" style="margin-bottom:14px;font-size:0.9rem;">
+                 <div class="mono" style="font-size:0.66rem;text-transform:uppercase;letter-spacing:0.08em;color:#92400e;font-weight:700;margin-bottom:4px;">Advice to SIT Aeronautical Students</div>
+                 “${esc(alumnus.alumni_advice)}”
+               </div>`
+            : ""
+        }
+
+        <div class="card" style="padding:16px;margin-bottom:14px;">
+          <div class="mono" style="font-size:0.68rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--accent-dark);font-weight:700;margin-bottom:6px;">
+            Journey from SIT Valachil to Industry &amp; Research
+          </div>
+          <p style="margin:0;font-size:0.86rem;line-height:1.68;color:var(--ink-muted);">
+            ${esc(alumnus.alumni_journey || alumnus.bio || "SIT Aeronautical Engineering graduate actively mentoring current student clubs and engineering projects.")}
+          </p>
+        </div>
+
+        ${
+          topics.length
+            ? `<div style="margin-bottom:14px;">
+                 <div style="font-size:0.76rem;font-weight:700;color:var(--ink);margin-bottom:6px;">How ${esc(alumnus.full_name)} Can Help SIT Students:</div>
+                 <div class="chip-row">${topics.map((t) => `<span class="chip">${esc(t)}</span>`).join("")}</div>
+               </div>`
+            : ""
+        }
+
+        <div class="grid-4" style="gap:8px;margin-bottom:14px;">
+          <div class="kpi-card" style="padding:10px 12px;"><div class="kpi-label">Components</div><div class="kpi-value" style="font-size:1.15rem;">${alumnus.components_count || 0}</div></div>
+          <div class="kpi-card" style="padding:10px 12px;"><div class="kpi-label">Workshops</div><div class="kpi-value" style="font-size:1.15rem;">${alumnus.workshops_count || 0}</div></div>
+          <div class="kpi-card" style="padding:10px 12px;"><div class="kpi-label">Jobs / R&amp;D</div><div class="kpi-value" style="font-size:1.15rem;">${(alumnus.jobs_count || 0) + (alumnus.rd_count || 0)}</div></div>
+          <div class="kpi-card" style="padding:10px 12px;"><div class="kpi-label">Q&amp;A / Mentored</div><div class="kpi-value" style="font-size:1.15rem;">${(alumnus.qa_answers_count || 0) + (alumnus.mentorships_answered_count || 0)}</div></div>
+        </div>
+
+        ${
+          badges.length
+            ? `<div style="margin-bottom:14px;">
+                 <div style="font-size:0.76rem;font-weight:700;color:var(--ink);margin-bottom:6px;">Official Avartan Badges of Honour (${badges.length})</div>
+                 <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                   ${badges.map((b) => `<span class="badge badge-amber">&#9733; ${esc(b.badge_title)} · ${esc(b.badge_code)}</span>`).join("")}
+                 </div>
+               </div>`
+            : ""
+        }
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--border);">
+          <div class="toolbar-group">
+            ${alumnus.linkedin_url ? `<a class="btn btn-secondary btn-sm" href="${esc(alumnus.linkedin_url)}" target="_blank" rel="noopener noreferrer">LinkedIn Profile &nearr;</a>` : ""}
+            ${alumnus.github_url ? `<a class="btn btn-secondary btn-sm" href="${esc(alumnus.github_url)}" target="_blank" rel="noopener noreferrer">GitHub &nearr;</a>` : ""}
+            ${isSelfOrHod ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-edit-alumni-story-modal">Edit Story</button>` : ""}
+          </div>
+          <div class="toolbar-group">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-close-alumni-story">Close</button>
+            ${
+              alumnus.open_to_mentorship
+                ? `<button type="button" class="btn btn-primary btn-sm" id="btn-req-mentorship-from-story">Request 1-to-1 Guidance (USN)</button>`
+                : ""
+            }
+          </div>
+        </div>
+      `,
+      onMount(root) {
+        root.querySelector("#btn-close-alumni-story").addEventListener("click", closeModal);
+        const reqBtn = root.querySelector("#btn-req-mentorship-from-story");
+        if (reqBtn && onRequestMentorship) {
+          reqBtn.addEventListener("click", () => {
+            closeModal();
+            onRequestMentorship(alumnus);
+          });
+        }
+        const editBtn = root.querySelector("#btn-edit-alumni-story-modal");
+        if (editBtn && onEditProfile) {
+          editBtn.addEventListener("click", () => {
+            closeModal();
+            onEditProfile(alumnus);
+          });
+        }
+      },
+    });
+  }
+
+  function openMentorshipRequestModal(alumnus, user, onSuccess) {
+    if (!alumnus) return;
+    openModal({
+      title: `Request 1-to-1 Student Guidance — ${alumnus.full_name}`,
+      wide: true,
+      bodyHtml: `
+        <div class="callout callout-info" style="margin-bottom:14px;">
+          <strong>Mentor: ${esc(alumnus.full_name)}</strong> (${alumnus.batch_year ? `SIT Batch ${esc(alumnus.batch_year)}` : "SIT Alumnus"} · ${esc(alumnus.company_or_title || "")})<br/>
+          ${alumnus.mentorship_topics ? `<span style="font-size:0.8rem;color:var(--ink-muted);">Mentorship Areas: ${esc(alumnus.mentorship_topics)}</span><br/>` : ""}
+          <span style="font-size:0.79rem;color:var(--ink-muted);">Your request is routed directly to <strong>${esc(alumnus.full_name)}</strong> with academic oversight by <strong>Dr. Praveen Shenoy (Head of Department)</strong>.</span>
+        </div>
+        <div id="ment-req-identity-slot" style="margin-bottom:14px;"></div>
+        <form id="ment-req-form" class="form-grid">
+          <div class="form-field">
+            <label>Guidance Topic Category *</label>
+            <select class="select" name="topic_category" required>
+              <option value="Career Guidance">Career Guidance &amp; Core Aero Placements</option>
+              <option value="Project / Lab Review">Club Project / Laboratory Review</option>
+              <option value="GATE & Higher Studies">GATE Aerospace &amp; Higher Studies (IISc / IIT / MS Abroad)</option>
+              <option value="Resume & Mock Interview">Resume Review &amp; Technical Mock Interview</option>
+              <option value="IDT / Startup Advice">SITMNG IDT Prototype / Aerospace Startup Advice</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label>Preferred Mode *</label>
+            <select class="select" name="preferred_mode" required>
+              <option value="Async Message / Email">Written Guidance Reply on Avartan</option>
+              <option value="15-Min Online Call">15-Minute Online Mentorship Call</option>
+              <option value="Campus Visit / Lab Review">Campus Visit / Lab Review at SIT</option>
+            </select>
+          </div>
+          <div class="form-field full">
+            <label>Your Specific Question, Project Context, or Career Goal *</label>
+            <textarea class="textarea" name="question_summary" required placeholder="Be specific—mention your semester, club work (SAOSC / Lakshya / Parallax / IDT), and what advice would help you most..."></textarea>
+          </div>
+          <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
+            <button type="button" class="btn btn-secondary" id="cancel-ment-req">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="btn-submit-ment-req">Send 1-to-1 Mentorship Request</button>
+          </div>
+        </form>
+      `,
+      onMount(root) {
+        const resolver = mountIdentityResolver(root.querySelector("#ment-req-identity-slot"), user, {
+          mode: "participant",
+          stepLabel: "Step 1 — Map Student Profile (SIT Enrollment No. / USN)",
+        });
+        root.querySelector("#cancel-ment-req").addEventListener("click", closeModal);
+        root.querySelector("#ment-req-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          if (!(await resolver.ensureResolved())) return;
+          const fd = new FormData(e.target);
+          const manual = resolver.getManualParticipant();
+          const base = manual ? { ...manual } : { participant_identifier: resolver.getIdentifier() };
+          try {
+            const res = await global.AvartanAPI.createMentorshipRequest({
+              ...base,
+              alumni_user_id: alumnus.id,
+              topic_category: fd.get("topic_category"),
+              preferred_mode: fd.get("preferred_mode"),
+              question_summary: fd.get("question_summary"),
+            });
+            showToast(res.message, "success");
+            closeModal();
+            if (onSuccess) onSuccess();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      },
+    });
+  }
+
+  function openRespondMentorshipModal(reqItem, onSuccess) {
+    openModal({
+      title: `Respond to Student Mentorship Request — ${reqItem.student_name}`,
+      bodyHtml: `
+        <div class="callout callout-info" style="margin-bottom:14px;font-size:0.84rem;">
+          <strong>${esc(reqItem.student_name)}</strong> (<span class="mono">${esc(reqItem.student_usn)}</span>)${reqItem.student_club ? ` · ${esc(reqItem.student_club)}` : ""}<br/>
+          <span style="color:var(--ink-muted);">Topic: <strong>${esc(reqItem.topic_category)}</strong> · Mode: ${esc(reqItem.preferred_mode)}</span>
+          <div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(2,132,199,0.2);color:var(--ink);">${esc(reqItem.question_summary)}</div>
+        </div>
+        <form id="ment-resp-form" class="form-grid">
+          <div class="form-field full">
+            <label>Response Status *</label>
+            <select class="select" name="status" required>
+              <option value="answered">Answered — Send Written Guidance Now</option>
+              <option value="accepted">Accepted — Schedule Follow-up Call / Review</option>
+              <option value="declined">Unable to Take Right Now</option>
+            </select>
+          </div>
+          <div class="form-field full">
+            <label>Your Mentorship Guidance / Reply *</label>
+            <textarea class="textarea" name="alumni_reply" required placeholder="Share actionable technical guidance, resource pointers, or a proposed 15-minute call slot...">${esc(reqItem.alumni_reply || "")}</textarea>
+          </div>
+          <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
+            <button type="button" class="btn btn-secondary" id="cancel-ment-resp">Cancel</button>
+            <button type="submit" class="btn btn-primary">Send Reply to Student</button>
+          </div>
+        </form>
+      `,
+      onMount(root) {
+        root.querySelector("#cancel-ment-resp").addEventListener("click", closeModal);
+        root.querySelector("#ment-resp-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          try {
+            const res = await global.AvartanAPI.respondMentorshipRequest(reqItem.id, {
+              status: fd.get("status"),
+              alumni_reply: fd.get("alumni_reply"),
+            });
+            showToast(res.message, "success");
+            closeModal();
+            if (onSuccess) onSuccess();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      },
+    });
+  }
+
+  function openEditAlumniProfileModal(alumnus, user, onSuccess) {
+    const a = alumnus || {};
+    const formerSet = new Set(Array.isArray(a.former_club_slugs) ? a.former_club_slugs : []);
+    openModal({
+      title: "Publish / Enrich Your Inspiring Alumni Story on alumni.avartan.in",
+      wide: true,
+      bodyHtml: `
+        <div class="callout callout-info" style="margin-bottom:14px;font-size:0.83rem;">
+          Share your career journey from SIT Valachil to industry or research, leave a message of advice for current students, and list the domains where you can mentor SIT juniors.
+        </div>
+        <div id="edit-alm-identity-slot" style="margin-bottom:14px;"></div>
+        <form id="edit-alm-profile-form" class="form-grid">
+          <div class="form-field">
+            <label>Current Role &amp; Organization *</label>
+            <input class="input" name="company_or_title" required value="${esc(a.company_or_title || "")}" placeholder="e.g., Propulsion Engineer, Skyroot Aerospace" />
+          </div>
+          <div class="form-field">
+            <label>Primary Aerospace / Engineering Domain *</label>
+            <select class="select" name="alumni_domain" required>
+              ${[
+                "Propulsion & Space Systems",
+                "UAV GNC & Flight Controls",
+                "Aerodynamics & Defence R&D",
+                "Aerospace XR & Digital Twins",
+                "Avionics & Higher Studies",
+                "Core Aviation & Manufacturing",
+              ]
+                .map((dom) => `<option value="${esc(dom)}" ${a.alumni_domain === dom ? "selected" : ""}>${esc(dom)}</option>`)
+                .join("")}
+            </select>
+          </div>
+          <div class="form-field">
+            <label>Current City / Country</label>
+            <input class="input" name="alumni_city" value="${esc(a.alumni_city || "")}" placeholder="e.g., Bengaluru, India / Munich, Germany" />
+          </div>
+          <div class="form-field">
+            <label>Higher Studies / Academic Qualification</label>
+            <input class="input" name="higher_studies" value="${esc(a.higher_studies || "")}" placeholder="e.g., M.Tech Aerospace, IISc Bengaluru" />
+          </div>
+          <div class="form-field">
+            <label>LinkedIn Profile URL</label>
+            <input class="input" name="linkedin_url" value="${esc(a.linkedin_url || "")}" placeholder="https://linkedin.com/in/..." />
+          </div>
+          <div class="form-field">
+            <label>GitHub / Research Profile URL (Optional)</label>
+            <input class="input" name="github_url" value="${esc(a.github_url || "")}" placeholder="https://github.com/..." />
+          </div>
+          <div class="form-field full">
+            <label>Former SIT Aeronautical Club(s)</label>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+              <label class="checkbox-card" style="padding:7px 12px;"><input type="checkbox" name="former_club" value="saosc" ${formerSet.has("saosc") ? "checked" : ""} /><span>SAOSC (Drones &amp; RC)</span></label>
+              <label class="checkbox-card" style="padding:7px 12px;"><input type="checkbox" name="former_club" value="lakshya" ${formerSet.has("lakshya") ? "checked" : ""} /><span>Srinivas Lakshya</span></label>
+              <label class="checkbox-card" style="padding:7px 12px;"><input type="checkbox" name="former_club" value="parallax" ${formerSet.has("parallax") ? "checked" : ""} /><span>Aero Parallax</span></label>
+            </div>
+          </div>
+          <div class="form-field full">
+            <label>Your Career Journey from SIT Mangaluru to Industry / Research *</label>
+            <textarea class="textarea" name="alumni_journey" required placeholder="Tell SIT juniors how your coursework, lab projects, competitions, or persistence shaped your path after graduation...">${esc(a.alumni_journey || "")}</textarea>
+          </div>
+          <div class="form-field full">
+            <label>One Key Piece of Advice for Current SIT Aeronautical Students *</label>
+            <textarea class="textarea" name="alumni_advice" required placeholder="A concise, inspiring message displayed on your Alumni Directory card...">${esc(a.alumni_advice || "")}</textarea>
+          </div>
+          <div class="form-field full">
+            <label>Mentorship Topics You Can Help Students With (comma-separated)</label>
+            <input class="input" name="mentorship_topics" value="${esc(a.mentorship_topics || "")}" placeholder="e.g., GATE Aerospace, ArduPilot Flight Testing, Core Placements, MS in Germany" />
+          </div>
+          <div class="form-field full">
+            <label class="checkbox-card" style="background:#ecfdf5;border-color:rgba(16,185,129,0.32);">
+              <input type="checkbox" name="open_to_mentorship" ${a.open_to_mentorship !== false ? "checked" : ""} />
+              <span><strong>Open to 1-to-1 Student Mentorship Requests:</strong> Allow verified SIT Aeronautical students (via USN) to send structured guidance requests to me on alumni.avartan.in.</span>
+            </label>
+          </div>
+          <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
+            <button type="button" class="btn btn-secondary" id="cancel-edit-alm">Cancel</button>
+            <button type="submit" class="btn btn-primary">Save Alumni Directory Story</button>
+          </div>
+        </form>
+      `,
+      onMount(root) {
+        const resolver = mountIdentityResolver(
+          root.querySelector("#edit-alm-identity-slot"),
+          alumnus && alumnus.email ? { ...alumnus, global_role: "alumni" } : user && user.global_role === "alumni" ? user : null,
+          { mode: "alumni", stepLabel: "Map Your Alumni Profile (Avartan Alumni Code, SIT USN, or Email)" }
+        );
+        root.querySelector("#cancel-edit-alm").addEventListener("click", closeModal);
+        root.querySelector("#edit-alm-profile-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          if (!(await resolver.ensureResolved())) return;
+          const fd = new FormData(e.target);
+          const clubs = Array.from(root.querySelectorAll('input[name="former_club"]:checked')).map((el) => el.value);
+          try {
+            const res = await global.AvartanAPI.updateAlumniDirectoryProfile({
+              alumni_identifier: resolver.getIdentifier(),
+              company_or_title: fd.get("company_or_title"),
+              alumni_domain: fd.get("alumni_domain"),
+              alumni_city: fd.get("alumni_city"),
+              higher_studies: fd.get("higher_studies"),
+              linkedin_url: fd.get("linkedin_url"),
+              github_url: fd.get("github_url"),
+              alumni_former_clubs: clubs,
+              alumni_journey: fd.get("alumni_journey"),
+              alumni_advice: fd.get("alumni_advice"),
+              mentorship_topics: fd.get("mentorship_topics"),
+              open_to_mentorship: fd.get("open_to_mentorship") === "on",
+            });
+            showToast(res.message, "success");
+            closeModal();
+            if (onSuccess) onSuccess();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      },
+    });
+  }
+
+  function openAskQaQuestionModal(user, onSuccess) {
+    const isHod = user && (user.global_role === "hod" || user.global_role === "faculty");
+    openModal({
+      title: "Ask SIT Aeronautical Alumni — HOD-Moderated Q&A Board",
+      wide: true,
+      bodyHtml: `
+        <div class="callout callout-info" style="margin-bottom:14px;font-size:0.83rem;">
+          <strong>Ask Once, Inspire Every Batch:</strong> Post your technical, career, higher-studies, or IDT question using your SIT Enrollment Number (USN).
+          ${isHod ? " As Head of Department, your prompt publishes immediately." : " Questions are briefly moderated by Dr. Praveen Shenoy (Head of Department) before appearing to SIT alumni."}
+        </div>
+        <div id="qa-ask-identity-slot" style="margin-bottom:14px;"></div>
+        <form id="qa-ask-form" class="form-grid">
+          <div class="form-field full">
+            <label>Topic Category *</label>
+            <select class="select" name="category" required>
+              <option value="Core Aero Careers">Core Aero Careers &amp; Placements</option>
+              <option value="UAV & Drones (SAOSC)">UAV &amp; Drones (SAOSC)</option>
+              <option value="Rockets & CubeSats (Lakshya)">Rockets &amp; CubeSats (Srinivas Lakshya)</option>
+              <option value="AR/VR & Digital Twins (Parallax)">AR/VR &amp; Digital Twins (Aero Parallax)</option>
+              <option value="GATE & Higher Studies">GATE Aerospace &amp; Higher Studies (IISc / IIT / MS Abroad)</option>
+              <option value="Projects & IDT Advice">Projects &amp; SITMNG IDT Advice</option>
+            </select>
+          </div>
+          <div class="form-field full">
+            <label>Question Title *</label>
+            <input class="input" name="title" required placeholder="e.g., How should 5th-sem Aero students build a strong CFD & propulsion portfolio?" />
+          </div>
+          <div class="form-field full">
+            <label>Detailed Context &amp; What You Have Tried *</label>
+            <textarea class="textarea" name="body" required placeholder="Share your semester, coursework/club context, and specific questions so alumni can give actionable advice..."></textarea>
+          </div>
+          <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
+            <button type="button" class="btn btn-secondary" id="cancel-qa-ask">Cancel</button>
+            <button type="submit" class="btn btn-primary">${isHod ? "Publish to Q&A Board" : "Submit for HOD Moderation"}</button>
+          </div>
+        </form>
+      `,
+      onMount(root) {
+        const resolver = mountIdentityResolver(root.querySelector("#qa-ask-identity-slot"), user, {
+          mode: "participant",
+          stepLabel: "Step 1 — Map Student Profile (SIT Enrollment No. / USN)",
+        });
+        root.querySelector("#cancel-qa-ask").addEventListener("click", closeModal);
+        root.querySelector("#qa-ask-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          if (!(await resolver.ensureResolved())) return;
+          const fd = new FormData(e.target);
+          const manual = resolver.getManualParticipant();
+          const base = manual ? { ...manual } : { participant_identifier: resolver.getIdentifier() };
+          try {
+            const res = await global.AvartanAPI.createQaQuestion({
+              ...base,
+              category: fd.get("category"),
+              title: fd.get("title"),
+              body: fd.get("body"),
+            });
+            showToast(res.message, "success");
+            closeModal();
+            if (onSuccess) onSuccess();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      },
+    });
+  }
+
+  function openAnswerQaModal(question, user, onSuccess) {
+    const isHod = user && (user.global_role === "hod" || user.global_role === "faculty");
+    openModal({
+      title: `Post Alumni Advice — ${question.question_code}`,
+      wide: true,
+      bodyHtml: `
+        <div class="callout callout-info" style="margin-bottom:14px;font-size:0.84rem;">
+          <span class="asset-tag-pill" style="margin-right:6px;">${esc(question.question_code)}</span>
+          <span class="badge badge-slate">${esc(question.category)}</span>
+          <strong style="display:block;margin-top:6px;">${esc(question.title)}</strong>
+          <div style="color:var(--ink-muted);margin-top:4px;">${esc(question.body)}</div>
+          <div style="font-size:0.75rem;color:var(--ink-subtle);margin-top:6px;">Asked by ${esc(question.student_name)} (${esc(question.student_usn)})</div>
+        </div>
+        ${isHod ? "" : `<div id="qa-ans-identity-slot" style="margin-bottom:14px;"></div>`}
+        <form id="qa-ans-form" class="form-grid">
+          <div class="form-field full">
+            <label>Your Advice / Technical Guidance for SIT Aeronautical Students *</label>
+            <textarea class="textarea" name="answer_body" required placeholder="Share practical steps, pitfalls to avoid, lab/project pointers, or industry expectations..."></textarea>
+          </div>
+          <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
+            <button type="button" class="btn btn-secondary" id="cancel-qa-ans">Cancel</button>
+            <button type="submit" class="btn btn-primary">Publish Verified Advice</button>
+          </div>
+        </form>
+      `,
+      onMount(root) {
+        const resolver = isHod
+          ? null
+          : mountIdentityResolver(root.querySelector("#qa-ans-identity-slot"), user, {
+              mode: "alumni",
+              stepLabel: "Map Your Alumni Profile (Avartan Alumni Code, SIT USN, or Email)",
+            });
+        root.querySelector("#cancel-qa-ans").addEventListener("click", closeModal);
+        root.querySelector("#qa-ans-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          if (resolver && !(await resolver.ensureResolved())) return;
+          const fd = new FormData(e.target);
+          try {
+            const payload = { answer_body: fd.get("answer_body") };
+            if (resolver) payload.alumni_identifier = resolver.getIdentifier();
+            const res = await global.AvartanAPI.createQaAnswer(question.id, payload);
+            showToast(res.message, "success");
+            closeModal();
+            if (onSuccess) onSuccess();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      },
+    });
+  }
+
   global.AvartanUI = {
     esc,
     showToast,
@@ -4417,5 +4902,11 @@
     honourBadgeCrestSVG,
     openIdtSubmitModal,
     openIdtFeedbackModal,
+    openAlumniStoryDossierModal,
+    openMentorshipRequestModal,
+    openRespondMentorshipModal,
+    openEditAlumniProfileModal,
+    openAskQaQuestionModal,
+    openAnswerQaModal,
   };
 })(window);
