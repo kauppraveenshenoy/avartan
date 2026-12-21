@@ -6,8 +6,9 @@ Supports real Host-header subdomain routing:
   - http://saosc.localhost:8080    -> SAOSC (saosc.avartan.in)
   - http://lakshya.localhost:8080  -> Srinivas Lakshya Innovation Centre (lakshya.avartan.in)
   - http://parallax.localhost:8080 -> Aero Parallax (parallax.avartan.in)
+  - http://alumni.localhost:8080   -> Dedicated Alumni Portal (alumni.avartan.in)
 
-Also supports path/query switching (/saosc, /lakshya, /parallax or ?club=saosc)
+Also supports path/query switching (/saosc, /lakshya, /parallax, /alumni or ?club=saosc)
 so any browser or campus network works effortlessly out of the box.
 """
 
@@ -30,6 +31,17 @@ from backend.db import DEFAULT_DB_PATH, get_connection, init_db
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
+SQLITE_INT_MAX = 9223372036854775807
+
+
+def _parse_path_id(raw: str) -> int:
+    try:
+        val = int(raw)
+    except (TypeError, ValueError):
+        raise api.APIError(400, "Invalid resource ID.")
+    if val <= 0 or val > SQLITE_INT_MAX:
+        raise api.APIError(404, "Requested resource not found.")
+    return val
 
 
 def detect_host_club(host_header: str, path: str, query: dict[str, list[str]]) -> str:
@@ -40,15 +52,14 @@ def detect_host_club(host_header: str, path: str, query: dict[str, list[str]]) -
         return q_club
 
     # Real subdomain host-header detection (e.g. saosc.avartan.in, alumni.avartan.in, alumni.localhost:8080)
-    hostname = (host_header or "").split(":")[0].strip().lower()
-    if hostname.startswith("saosc."):
-        return "saosc"
-    if hostname.startswith("lakshya."):
-        return "lakshya"
-    if hostname.startswith("parallax."):
-        return "parallax"
-    if hostname.startswith("alumni."):
-        return "alumni"
+    hostname = (host_header or "").split(":")[0].strip().lower().rstrip(".")
+    for club in ("saosc", "lakshya", "parallax", "alumni"):
+        if hostname in (f"{club}.avartan.in", f"{club}.localhost"):
+            return club
+    if hostname.endswith((".avartan.in", ".localhost")):
+        prefix = hostname.split(".", 1)[0]
+        if prefix in ("saosc", "lakshya", "parallax", "alumni"):
+            return prefix
 
     # Clean path prefix fallback (/saosc, /lakshya, /parallax, /alumni)
     seg = path.strip("/").split("/")[0].lower() if path.strip("/") else ""
@@ -80,14 +91,26 @@ class AvartanHandler(BaseHTTPRequestHandler):
         return morsel.value if morsel else None
 
     def _read_json(self) -> dict[str, Any]:
-        length = int(self.headers.get("Content-Length") or "0")
+        raw_len = (self.headers.get("Content-Length") or "").strip()
+        if not raw_len:
+            return {}
+        try:
+            length = int(raw_len)
+        except ValueError:
+            raise api.APIError(400, "Invalid Content-Length header.")
+        if length < 0:
+            raise api.APIError(400, "Invalid Content-Length header.")
         if length == 0:
             return {}
         if length > 7 * 1024 * 1024:
             raise api.APIError(413, "Payload too large.")
         raw = self.rfile.read(length)
         try:
-            data = json.loads(raw.decode("utf-8"))
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            raise api.APIError(400, "Invalid UTF-8 payload.")
+        try:
+            data = json.loads(text)
             if not isinstance(data, dict):
                 raise api.APIError(400, "JSON body must be an object.")
             return data
@@ -167,8 +190,9 @@ class AvartanHandler(BaseHTTPRequestHandler):
     def _serve_spa_index(self, host_club: str) -> None:
         index_path = STATIC_DIR / "index.html"
         html = index_path.read_text(encoding="utf-8")
-        # Inject detected subdomain context cleanly so page boots immediately in the right theme
-        html = html.replace("__INITIAL_HOST_CLUB__", host_club)
+        safe_club = host_club if host_club in ("hub", "saosc", "lakshya", "parallax", "alumni") else "hub"
+        # Inject detected subdomain context only into quoted placeholders so window.__INITIAL_HOST_CLUB__ stays intact
+        html = html.replace('"__INITIAL_HOST_CLUB__"', f'"{safe_club}"')
         body = html.encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -203,16 +227,24 @@ class AvartanHandler(BaseHTTPRequestHandler):
             self._serve_spa_index(host_club)
             return
 
-        conn = get_connection(self.db_path)
+        conn: sqlite3.Connection | None = None
         try:
+            conn = get_connection(self.db_path)
             user = auth.get_user_from_token(conn, self._get_session_token())
             self._handle_api_get(conn, user, path, query, host_club)
         except api.APIError as err:
             self._send_json(err.status, {"error": err.message})
+        except sqlite3.OperationalError as exc:
+            msg = str(exc).lower()
+            if "locked" in msg or "busy" in msg:
+                self._send_json(503, {"error": "Service temporarily busy due to concurrent writes. Please retry."})
+            else:
+                self._send_json(500, {"error": f"Internal server error: {exc}"})
         except Exception as exc:
             self._send_json(500, {"error": f"Internal server error: {exc}"})
         finally:
-            conn.close()
+            if conn is not None:
+                conn.close()
 
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
@@ -221,17 +253,25 @@ class AvartanHandler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": "Endpoint not found."})
             return
 
-        conn = get_connection(self.db_path)
+        conn: sqlite3.Connection | None = None
         try:
+            conn = get_connection(self.db_path)
             user = auth.get_user_from_token(conn, self._get_session_token())
             payload = self._read_json()
             self._handle_api_post(conn, user, path, payload)
         except api.APIError as err:
             self._send_json(err.status, {"error": err.message})
+        except sqlite3.OperationalError as exc:
+            msg = str(exc).lower()
+            if "locked" in msg or "busy" in msg:
+                self._send_json(503, {"error": "Service temporarily busy due to concurrent writes. Please retry."})
+            else:
+                self._send_json(500, {"error": f"Internal server error: {exc}"})
         except Exception as exc:
             self._send_json(500, {"error": f"Internal server error: {exc}"})
         finally:
-            conn.close()
+            if conn is not None:
+                conn.close()
 
     def _handle_api_get(
         self,
@@ -312,7 +352,21 @@ class AvartanHandler(BaseHTTPRequestHandler):
 
         m_comp_rec = re.fullmatch(r"/api/alumni/component-contributions/(\d+)/receipt", path)
         if m_comp_rec:
-            self._send_json(200, api.get_component_pledge_receipt(conn, user, int(m_comp_rec.group(1))))
+            self._send_json(200, api.get_component_pledge_receipt(conn, user, _parse_path_id(m_comp_rec.group(1))))
+            return
+
+        if path == "/api/alumni/challenges":
+            club = (query.get("club") or [None])[0]
+            track = (query.get("track") or [None])[0]
+            status = (query.get("status") or [None])[0]
+            self._send_json(200, api.list_design_challenges(conn, user, club=club, track=track, status=status))
+            return
+
+        if path == "/api/alumni/playbooks":
+            club = (query.get("club") or [None])[0]
+            category = (query.get("category") or [None])[0]
+            q = (query.get("q") or [None])[0]
+            self._send_json(200, api.list_alumni_playbooks(conn, user, club=club, category=category, query=q))
             return
 
         if path == "/api/idt/projects":
@@ -387,7 +441,7 @@ class AvartanHandler(BaseHTTPRequestHandler):
 
         m_br_rev = re.fullmatch(r"/api/inventory/borrow-requests/(\d+)/review", path)
         if m_br_rev:
-            self._send_json(200, api.review_borrow_request(conn, user, int(m_br_rev.group(1)), payload))
+            self._send_json(200, api.review_borrow_request(conn, user, _parse_path_id(m_br_rev.group(1)), payload))
             return
 
         if path == "/api/alumni/contributions":
@@ -396,12 +450,12 @@ class AvartanHandler(BaseHTTPRequestHandler):
 
         m_al_rev = re.fullmatch(r"/api/alumni/contributions/(\d+)/review", path)
         if m_al_rev:
-            self._send_json(200, api.review_alumni_contribution(conn, user, int(m_al_rev.group(1)), payload))
+            self._send_json(200, api.review_alumni_contribution(conn, user, _parse_path_id(m_al_rev.group(1)), payload))
             return
 
         m_al_reg = re.fullmatch(r"/api/alumni/contributions/(\d+)/register", path)
         if m_al_reg:
-            self._send_json(201, api.register_for_workshop(conn, user, int(m_al_reg.group(1)), payload))
+            self._send_json(201, api.register_for_workshop(conn, user, _parse_path_id(m_al_reg.group(1)), payload))
             return
 
         if path == "/api/alumni/needs":
@@ -410,7 +464,7 @@ class AvartanHandler(BaseHTTPRequestHandler):
 
         m_need_vol = re.fullmatch(r"/api/alumni/needs/(\d+)/volunteer", path)
         if m_need_vol:
-            self._send_json(201, api.volunteer_for_need(conn, user, int(m_need_vol.group(1)), payload))
+            self._send_json(201, api.volunteer_for_need(conn, user, _parse_path_id(m_need_vol.group(1)), payload))
             return
 
         if path == "/api/posts":
@@ -427,7 +481,7 @@ class AvartanHandler(BaseHTTPRequestHandler):
 
         m_saf_rev = re.fullmatch(r"/api/lakshya/safety/(\d+)/review", path)
         if m_saf_rev:
-            self._send_json(200, api.review_lakshya_safety(conn, user, int(m_saf_rev.group(1)), payload))
+            self._send_json(200, api.review_lakshya_safety(conn, user, _parse_path_id(m_saf_rev.group(1)), payload))
             return
 
         if path == "/api/lakshya/print-jobs":
@@ -436,7 +490,7 @@ class AvartanHandler(BaseHTTPRequestHandler):
 
         m_pj = re.fullmatch(r"/api/lakshya/print-jobs/(\d+)/status", path)
         if m_pj:
-            self._send_json(200, api.update_lakshya_print_job(conn, user, int(m_pj.group(1)), payload))
+            self._send_json(200, api.update_lakshya_print_job(conn, user, _parse_path_id(m_pj.group(1)), payload))
             return
 
         if path == "/api/parallax/bookings":
@@ -449,12 +503,12 @@ class AvartanHandler(BaseHTTPRequestHandler):
 
         m_app_rev = re.fullmatch(r"/api/applications/(\d+)/review", path)
         if m_app_rev:
-            self._send_json(200, api.review_application(conn, user, int(m_app_rev.group(1)), payload))
+            self._send_json(200, api.review_application(conn, user, _parse_path_id(m_app_rev.group(1)), payload))
             return
 
         m_mem_role = re.fullmatch(r"/api/governance/members/(\d+)/role", path)
         if m_mem_role:
-            self._send_json(200, api.update_member_role(conn, user, int(m_mem_role.group(1)), payload))
+            self._send_json(200, api.update_member_role(conn, user, _parse_path_id(m_mem_role.group(1)), payload))
             return
 
         if path == "/api/governance/batch-handover":
@@ -487,12 +541,12 @@ class AvartanHandler(BaseHTTPRequestHandler):
 
         m_job_int = re.fullmatch(r"/api/alumni/jobs/(\d+)/interest", path)
         if m_job_int:
-            self._send_json(201, api.apply_alumni_job(conn, user, int(m_job_int.group(1)), payload))
+            self._send_json(201, api.apply_alumni_job(conn, user, _parse_path_id(m_job_int.group(1)), payload))
             return
 
         m_job_st = re.fullmatch(r"/api/alumni/jobs/(\d+)/status", path)
         if m_job_st:
-            self._send_json(200, api.update_alumni_job_status(conn, user, int(m_job_st.group(1)), payload))
+            self._send_json(200, api.update_alumni_job_status(conn, user, _parse_path_id(m_job_st.group(1)), payload))
             return
 
         if path == "/api/alumni/rd":
@@ -501,7 +555,7 @@ class AvartanHandler(BaseHTTPRequestHandler):
 
         m_rd_rev = re.fullmatch(r"/api/alumni/rd/(\d+)/review", path)
         if m_rd_rev:
-            self._send_json(200, api.review_rd_collaboration(conn, user, int(m_rd_rev.group(1)), payload))
+            self._send_json(200, api.review_rd_collaboration(conn, user, _parse_path_id(m_rd_rev.group(1)), payload))
             return
 
         if path == "/api/alumni/honors":
@@ -518,22 +572,22 @@ class AvartanHandler(BaseHTTPRequestHandler):
 
         m_comp_app = re.fullmatch(r"/api/alumni/component-requests/(\d+)/approval", path)
         if m_comp_app:
-            self._send_json(200, api.review_component_request_approval(conn, user, int(m_comp_app.group(1)), payload))
+            self._send_json(200, api.review_component_request_approval(conn, user, _parse_path_id(m_comp_app.group(1)), payload))
             return
 
         m_comp_plg = re.fullmatch(r"/api/alumni/component-requests/(\d+)/pledge", path)
         if m_comp_plg:
-            self._send_json(201, api.pledge_component_contribution(conn, user, int(m_comp_plg.group(1)), payload))
+            self._send_json(201, api.pledge_component_contribution(conn, user, _parse_path_id(m_comp_plg.group(1)), payload))
             return
 
         m_comp_rcv = re.fullmatch(r"/api/alumni/component-contributions/(\d+)/receive", path)
         if m_comp_rcv:
-            self._send_json(200, api.confirm_component_receipt(conn, user, int(m_comp_rcv.group(1)), payload))
+            self._send_json(200, api.confirm_component_receipt(conn, user, _parse_path_id(m_comp_rcv.group(1)), payload))
             return
 
         m_comp_stg = re.fullmatch(r"/api/alumni/component-contributions/(\d+)/stage", path)
         if m_comp_stg:
-            self._send_json(200, api.update_component_shipment_stage(conn, user, int(m_comp_stg.group(1)), payload))
+            self._send_json(200, api.update_component_shipment_stage(conn, user, _parse_path_id(m_comp_stg.group(1)), payload))
             return
 
         if path == "/api/alumni/profile":
@@ -546,7 +600,7 @@ class AvartanHandler(BaseHTTPRequestHandler):
 
         m_ment_resp = re.fullmatch(r"/api/alumni/mentorship-requests/(\d+)/respond", path)
         if m_ment_resp:
-            self._send_json(200, api.respond_mentorship_request(conn, user, int(m_ment_resp.group(1)), payload))
+            self._send_json(200, api.respond_mentorship_request(conn, user, _parse_path_id(m_ment_resp.group(1)), payload))
             return
 
         if path == "/api/alumni/qa/questions":
@@ -555,17 +609,40 @@ class AvartanHandler(BaseHTTPRequestHandler):
 
         m_qa_mod = re.fullmatch(r"/api/alumni/qa/questions/(\d+)/moderate", path)
         if m_qa_mod:
-            self._send_json(200, api.moderate_qa_question(conn, user, int(m_qa_mod.group(1)), payload))
+            self._send_json(200, api.moderate_qa_question(conn, user, _parse_path_id(m_qa_mod.group(1)), payload))
             return
 
         m_qa_ans = re.fullmatch(r"/api/alumni/qa/questions/(\d+)/answers", path)
         if m_qa_ans:
-            self._send_json(201, api.create_qa_answer(conn, user, int(m_qa_ans.group(1)), payload))
+            self._send_json(201, api.create_qa_answer(conn, user, _parse_path_id(m_qa_ans.group(1)), payload))
             return
 
         m_qa_feat = re.fullmatch(r"/api/alumni/qa/answers/(\d+)/feature", path)
         if m_qa_feat:
-            self._send_json(200, api.toggle_feature_qa_answer(conn, user, int(m_qa_feat.group(1)), payload))
+            self._send_json(200, api.toggle_feature_qa_answer(conn, user, _parse_path_id(m_qa_feat.group(1)), payload))
+            return
+
+        if path == "/api/alumni/challenges":
+            self._send_json(201, api.create_design_challenge(conn, user, payload))
+            return
+
+        m_chl_sub = re.fullmatch(r"/api/alumni/challenges/(\d+)/submit", path)
+        if m_chl_sub:
+            self._send_json(201, api.submit_challenge_solution(conn, user, _parse_path_id(m_chl_sub.group(1)), payload))
+            return
+
+        m_chl_rev = re.fullmatch(r"/api/alumni/challenges/submissions/(\d+)/review", path)
+        if m_chl_rev:
+            self._send_json(200, api.review_challenge_submission(conn, user, _parse_path_id(m_chl_rev.group(1)), payload))
+            return
+
+        if path == "/api/alumni/playbooks":
+            self._send_json(201, api.create_alumni_playbook(conn, user, payload))
+            return
+
+        m_plb_hlp = re.fullmatch(r"/api/alumni/playbooks/(\d+)/helpful", path)
+        if m_plb_hlp:
+            self._send_json(200, api.mark_playbook_helpful(conn, user, _parse_path_id(m_plb_hlp.group(1)), payload))
             return
 
         if path == "/api/idt/projects":
@@ -574,12 +651,12 @@ class AvartanHandler(BaseHTTPRequestHandler):
 
         m_idt_app = re.fullmatch(r"/api/idt/projects/(\d+)/approval", path)
         if m_idt_app:
-            self._send_json(200, api.review_idt_project(conn, user, int(m_idt_app.group(1)), payload))
+            self._send_json(200, api.review_idt_project(conn, user, _parse_path_id(m_idt_app.group(1)), payload))
             return
 
         m_idt_fb = re.fullmatch(r"/api/idt/projects/(\d+)/feedback", path)
         if m_idt_fb:
-            self._send_json(201, api.submit_idt_alumni_feedback(conn, user, int(m_idt_fb.group(1)), payload))
+            self._send_json(201, api.submit_idt_alumni_feedback(conn, user, _parse_path_id(m_idt_fb.group(1)), payload))
             return
 
         self._send_json(404, {"error": f"Unknown API route: {path}"})

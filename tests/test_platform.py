@@ -475,7 +475,7 @@ class AvartanPlatformTest(unittest.TestCase):
                 "skills_required": "Pixhawk, Pitot Telemetry, Python",
                 "application_target": "sanjana.alumni@uavtech.in",
                 "deadline": "2027-03-15",
-                "description": "6-month paid internship on UAV flight test instrumentation & telemetry analysis.",
+                "description": "6-month technical internship on UAV flight test instrumentation & telemetry analysis.",
             },
             cookie=alumni_cookie,
         )
@@ -1845,6 +1845,898 @@ class AvartanPlatformTest(unittest.TestCase):
         pub_q = next(q for q in pub_portal["qa_questions"] if q["id"] == q_id)
         self.assertEqual(pub_q["answers_count"], 1)
         self.assertTrue(pub_q["answers"][0]["is_featured_by_hod"])
+
+    def test_22_alumni_design_challenges_end_to_end_and_zero_money(self) -> None:
+        # 1. Public list & portal/hub integration
+        st, ch_list, _ = self._req("GET", "/api/alumni/challenges")
+        self.assertEqual(st, 200, f"Challenges list failed: {ch_list}")
+        self.assertGreaterEqual(ch_list["total"], 3)
+        self.assertTrue(all(c["challenge_code"].startswith("AVT-CHL-") for c in ch_list["challenges"]))
+
+        st_p, portal, _ = self._req("GET", "/api/alumni/portal")
+        self.assertEqual(st_p, 200)
+        self.assertIn("challenges", portal)
+        self.assertIn("action_triage", portal)
+        self.assertGreaterEqual(portal["action_triage"]["open_challenges"], 3)
+
+        st_h, hub, _ = self._req("GET", "/api/hub/overview")
+        self.assertEqual(st_h, 200)
+        self.assertIn("pulse", hub)
+        self.assertGreaterEqual(hub["pulse"]["open_challenges"], 3)
+
+        # 2. Zero-money enforcement on challenge creation
+        st_bad_key, _, _ = self._req(
+            "POST",
+            "/api/alumni/challenges",
+            {
+                "alumni_identifier": "AVT-ALM-2021-002",
+                "club_slug": "saosc",
+                "skill_track": "Avionics",
+                "title": "Invalid Prize Challenge",
+                "problem_brief": "Should be rejected due to prize_inr field.",
+                "evaluation_criteria": "Accuracy",
+                "deliverable_format": "PDF",
+                "deadline": "2027-05-01",
+                "prize_inr": 5000,
+            },
+        )
+        self.assertEqual(st_bad_key, 400)
+
+        st_bad_sym, _, _ = self._req(
+            "POST",
+            "/api/alumni/challenges",
+            {
+                "alumni_identifier": "AVT-ALM-2021-002",
+                "club_slug": "saosc",
+                "skill_track": "Avionics",
+                "title": "Invalid Currency Challenge",
+                "problem_brief": "Win ₹2000 or INR 2000.",
+                "evaluation_criteria": "Accuracy",
+                "deliverable_format": "PDF",
+                "deadline": "2027-05-01",
+            },
+        )
+        self.assertEqual(st_bad_sym, 400)
+
+        # 3. Create challenge with zero-retype Alumni Code (AVT-ALM-2021-002 -> Sanjana Pai)
+        st_new, created, _ = self._req(
+            "POST",
+            "/api/alumni/challenges",
+            {
+                "alumni_identifier": "AVT-ALM-2021-002",
+                "club_slug": "saosc",
+                "skill_track": "Flight Control & Telemetry",
+                "title": "Coastal Gust Rejection PID Benchmark for Fixed-Wing UAV",
+                "problem_brief": "Design and simulate a roll/pitch TECS gain schedule for 18-knot gusts using SAOSC airspeed logs.",
+                "evaluation_criteria": "Overshoot < 8%, zero integrator windup, clean Simulink/Python script.",
+                "deliverable_format": "GitHub Repo URL + 2-page PDF summary",
+                "deadline": "2027-06-30",
+            },
+        )
+        self.assertEqual(st_new, 201, f"Challenge creation failed: {created}")
+        ch = created["challenge"]
+        self.assertTrue(ch["challenge_code"].startswith("AVT-CHL-"))
+        self.assertEqual(ch["alumni_name"], "Sanjana Pai")
+        self.assertEqual(ch["status"], "open")
+        ch_id = ch["id"]
+
+        # 4. Student submits solution via zero-retype USN (4SN23AE014 -> Karthik Nayak)
+        st_sub, sub_res, _ = self._req(
+            "POST",
+            f"/api/alumni/challenges/{ch_id}/submit",
+            {
+                "participant_identifier": "4SN23AE014",
+                "solution_summary": "Tuned inner-loop roll rate D-gain and TECS speed-weight to hold altitude within 0.4 m under 18-knot coastal shear.",
+                "artifact_url": "github.com/sit-saosc/coastal-gust-tecs",
+            },
+        )
+        self.assertEqual(st_sub, 201, f"Challenge submission failed: {sub_res}")
+        sub_id = sub_res["submission"]["id"]
+        self.assertEqual(sub_res["submission"]["student_usn"], "4SN23AE014")
+        self.assertTrue(sub_res["submission"]["artifact_url"].startswith("https://"))
+
+        # 5. Duplicate submission by same USN returns 409
+        st_dup, _, _ = self._req(
+            "POST",
+            f"/api/alumni/challenges/{ch_id}/submit",
+            {
+                "participant_identifier": "4SN23AE014",
+                "solution_summary": "Duplicate submission attempt for the same challenge.",
+                "artifact_url": "https://github.com/sit-saosc/dup",
+            },
+        )
+        self.assertEqual(st_dup, 409)
+
+        # 6. Unauthorized reviewer (Varun Acharya) returns 403
+        varun_cookie = self._login("varun.alumni@xrflight.io")
+        st_unauth, _, _ = self._req(
+            "POST",
+            f"/api/alumni/challenges/submissions/{sub_id}/review",
+            {
+                "endorsement_status": "endorsed_standout",
+                "alumni_feedback": "Unauthorized endorsement attempt.",
+            },
+            cookie=varun_cookie,
+        )
+        self.assertEqual(st_unauth, 403)
+
+        # 7. Authorized author alumnus (Sanjana Pai via AVT-ALM-2021-002) endorses standout -> logs verified Research & Testing entry
+        st_rev, rev_res, _ = self._req(
+            "POST",
+            f"/api/alumni/challenges/submissions/{sub_id}/review",
+            {
+                "alumni_identifier": "AVT-ALM-2021-002",
+                "endorsement_status": "endorsed_standout",
+                "alumni_feedback": "Excellent TECS speed-weight boundary analysis and reproducible SITL flight traces.",
+            },
+        )
+        self.assertEqual(st_rev, 200, f"Authorized review failed: {rev_res}")
+        self.assertEqual(rev_res["submission"]["endorsement_status"], "endorsed_standout")
+        self.assertTrue(rev_res["portfolio_recorded"])
+
+        # Verify Karthik's verified dossier includes the new Research & Testing achievement
+        st_dos, dos_res, _ = self._req("GET", "/api/contributors/4SN23AE014")
+        self.assertEqual(st_dos, 200)
+        self.assertTrue(
+            any(
+                c["category"] == "Research & Testing" and ch["challenge_code"] in c["title"]
+                for c in dos_res["dossier"]["contributions"]
+            ),
+            f"Standout challenge achievement missing from dossier: {dos_res['dossier']['contributions']}",
+        )
+
+        # Verify Honour Roll reflects Sanjana's challenge & zero money symbols appear in API JSON
+        _, portal_after, _ = self._req("GET", "/api/alumni/portal")
+        sanjana_hr = next(h for h in portal_after["honour_roll"] if h["email"] == "sanjana.alumni@uavtech.in")
+        self.assertGreaterEqual(sanjana_hr["challenges_count"], 2)
+        for blob in (ch_list, created, portal_after, hub):
+            txt = json.dumps(blob, ensure_ascii=False)
+            self.assertNotIn("₹", txt)
+            self.assertNotIn("INR", txt)
+
+    def test_23_alumni_aerospace_playbooks_helpful_and_zero_money(self) -> None:
+        # 1. List & filter playbooks
+        st, pb_all, _ = self._req("GET", "/api/alumni/playbooks")
+        self.assertEqual(st, 200, f"Playbooks list failed: {pb_all}")
+        self.assertGreaterEqual(pb_all["total"], 4)
+        self.assertTrue(all(p["playbook_code"].startswith("AVT-PLB-") for p in pb_all["playbooks"]))
+
+        st_lak, pb_lak, _ = self._req("GET", "/api/alumni/playbooks?club=lakshya")
+        self.assertEqual(st_lak, 200)
+        self.assertGreaterEqual(pb_lak["total"], 1)
+        self.assertTrue(all(p["club_slug"] == "lakshya" for p in pb_lak["playbooks"]))
+
+        st_q, pb_q, _ = self._req("GET", "/api/alumni/playbooks?q=EKF3")
+        self.assertEqual(st_q, 200)
+        self.assertGreaterEqual(pb_q["total"], 1)
+
+        # 2. Invalid category & zero-money checks return 400
+        st_bad_cat, _, _ = self._req(
+            "POST",
+            "/api/alumni/playbooks",
+            {
+                "alumni_identifier": "AVT-ALM-2020-005",
+                "club_slug": "lakshya",
+                "category": "Nonexistent Category",
+                "title": "Bad Category Playbook",
+                "summary": "Should fail category validation.",
+                "key_takeaways": "Check 1",
+            },
+        )
+        self.assertEqual(st_bad_cat, 400)
+
+        st_bad_fee, _, _ = self._req(
+            "POST",
+            "/api/alumni/playbooks",
+            {
+                "alumni_identifier": "AVT-ALM-2020-005",
+                "club_slug": "lakshya",
+                "category": "Propulsion & Static Fire",
+                "title": "Paid Guide",
+                "summary": "Available for ₹500 INR.",
+                "key_takeaways": "Check 1",
+                "fee": 500,
+            },
+        )
+        self.assertEqual(st_bad_fee, 400)
+
+        # 3. Create playbook via zero-retype Alumni Code (AVT-ALM-2020-005 -> Nikhil Kulkarni)
+        st_new, created, _ = self._req(
+            "POST",
+            "/api/alumni/playbooks",
+            {
+                "alumni_identifier": "AVT-ALM-2020-005",
+                "club_slug": "lakshya",
+                "category": "Propulsion & Static Fire",
+                "title": "Nozzle Throat Erosion Inspection & Graphite Liner Reuse Guide",
+                "summary": "Step-by-step dimensional inspection and post-firing thermal check for Lab 202 solid motor nozzles.",
+                "resource_url": "github.com/sit-lakshya/nozzle-inspection-guide",
+                "key_takeaways": "Measure throat diameter at 3 clock angles pre/post firing|Discard liner if eccentricity exceeds 2.5%|Log thermal discoloration photos against asset serial tag",
+            },
+        )
+        self.assertEqual(st_new, 201, f"Playbook creation failed: {created}")
+        pb = created["playbook"]
+        self.assertTrue(pb["playbook_code"].startswith("AVT-PLB-"))
+        self.assertEqual(pb["alumni_name"], "Nikhil Kulkarni")
+        self.assertEqual(len(pb["takeaways_list"]), 3)
+        self.assertEqual(pb["helpful_count"], 0)
+        pb_id = pb["id"]
+
+        # 4. Mark helpful -> increments helpful_count and records USN
+        st_hlp, hlp_res, _ = self._req(
+            "POST",
+            f"/api/alumni/playbooks/{pb_id}/helpful",
+            {"participant_identifier": "4SN24AE018"},
+        )
+        self.assertEqual(st_hlp, 200, f"Playbook helpful failed: {hlp_res}")
+        self.assertEqual(hlp_res["playbook"]["helpful_count"], 1)
+        self.assertIn("4SN24AE018", hlp_res["playbook"]["helpful_usns"])
+
+        # 5. Portal action_triage, Honour Roll & zero-money check
+        _, portal, _ = self._req("GET", "/api/alumni/portal")
+        self.assertGreaterEqual(portal["action_triage"]["published_playbooks"], 5)
+        nikhil_hr = next(h for h in portal["honour_roll"] if h["email"] == "nikhil.alumni@skyroot-prop.in")
+        self.assertGreaterEqual(nikhil_hr["playbooks_count"], 1)
+        for blob in (pb_all, created, hlp_res, portal):
+            txt = json.dumps(blob, ensure_ascii=False)
+            self.assertNotIn("₹", txt)
+            self.assertNotIn("INR", txt)
+
+    def test_24_tier5_adversarial_hardening(self) -> None:
+        # 1. Unscoped GET /api/inventory must not leak saosc/lakshya vault transactions to guests or non-members
+        st_g, g_inv, _ = self._req("GET", "/api/inventory")
+        self.assertEqual(st_g, 200)
+        self.assertFalse({t["club_slug"] for t in g_inv.get("transactions", [])} & {"saosc", "lakshya"})
+        self.assertFalse({t["club_slug"] for t in g_inv.get("active_loans", [])} & {"saosc", "lakshya"})
+
+        saosc_cookie = self._login("shreya.saosc@sitmng.ac.in")
+        st_s, s_inv, _ = self._req("GET", "/api/inventory", cookie=saosc_cookie)
+        self.assertEqual(st_s, 200)
+        self.assertNotIn("lakshya", {t["club_slug"] for t in s_inv.get("transactions", [])})
+
+        # 2. Bounded total_qty (max 500) & strict int/bool/0/negative coercion -> 400 (never 500)
+        lead_cookie = self._login("karthik.saosc@sitmng.ac.in")
+        st_huge, _, _ = self._req(
+            "POST",
+            "/api/inventory/items",
+            {
+                "club_slug": "saosc",
+                "asset_tag": "SAOSC-HUGE-T24",
+                "name": "Huge Batch",
+                "category": "Sensor",
+                "total_qty": 100000,
+                "bin_location": "Lab 104",
+            },
+            cookie=lead_cookie,
+        )
+        self.assertEqual(st_huge, 400)
+
+        st_iss_bad, _, _ = self._req(
+            "POST",
+            "/api/inventory/issue",
+            {"item_id": "not-an-id", "participant_identifier": "4SN24AE032", "due_date": "2027-06-01", "purpose": "Check"},
+            cookie=lead_cookie,
+        )
+        self.assertEqual(st_iss_bad, 400)
+
+        st_reg_bool, _, _ = self._req(
+            "POST",
+            "/api/auth/register-alumni",
+            {
+                "full_name": "Bool Batch",
+                "email": "boolbatch24@aero.in",
+                "password": "password2026",
+                "batch_year": True,
+                "company_or_title": "Aero",
+                "non_monetary_pledge": True,
+            },
+        )
+        self.assertEqual(st_reg_bool, 400)
+
+        # 3. Oversized path IDs return 400/404 instead of SQLite OverflowError 500
+        st_ovf, ovf_res, _ = self._req("GET", "/api/alumni/component-contributions/99999999999999999999999/receipt")
+        self.assertIn(st_ovf, (400, 404))
+        self.assertNotIn("OverflowError", json.dumps(ovf_res))
+
+        # 4. Student session blocked from R3 alumni creation (403) & Honour Roll
+        stud_cookie = self._login("meghana.student@sitmng.ac.in")
+        st_imp, _, _ = self._req(
+            "POST",
+            "/api/alumni/challenges",
+            {
+                "club_slug": "saosc",
+                "skill_track": "Avionics",
+                "title": "Student Impersonation",
+                "problem_brief": "Blocked",
+                "evaluation_criteria": "N/A",
+                "deliverable_format": "PDF",
+                "deadline": "2027-08-01",
+            },
+            cookie=stud_cookie,
+        )
+        self.assertEqual(st_imp, 403)
+
+        # 5. javascript: URL, /static/../ traversal, //evil.com, INR500, 500/- rejected 400
+        st_xss, _, _ = self._req(
+            "POST",
+            "/api/inventory/items",
+            {
+                "club_slug": "saosc",
+                "asset_tag": "SAOSC-XSS-T24",
+                "name": "XSS",
+                "category": "Sensor",
+                "total_qty": 1,
+                "bin_location": "Lab 104",
+                "datasheet_url": "javascript:alert(1)",
+            },
+            cookie=lead_cookie,
+        )
+        self.assertEqual(st_xss, 400)
+
+        st_trav, _, _ = self._req(
+            "POST",
+            "/api/alumni/voluntary-shipments",
+            {
+                "alumni_identifier": "AVT-ALM-2019-001",
+                "component_name": "Trav",
+                "category": "Sensor",
+                "specifications": "Spec",
+                "quantity_pledged": 1,
+                "in_kind_confirmed": True,
+                "bill_file_url": "/static/../server.py",
+            },
+        )
+        self.assertEqual(st_trav, 400)
+
+        for bad_txt in ("Win INR500", "Fee 500/-"):
+            st_cur, _, _ = self._req(
+                "POST",
+                "/api/alumni/challenges",
+                {
+                    "alumni_identifier": "AVT-ALM-2021-002",
+                    "club_slug": "saosc",
+                    "skill_track": "Avionics",
+                    "title": "Currency Probe",
+                    "problem_brief": bad_txt,
+                    "evaluation_criteria": "N/A",
+                    "deliverable_format": "PDF",
+                    "deadline": "2027-08-01",
+                },
+            )
+            self.assertEqual(st_cur, 400)
+
+        # 6. Playbook helpful vote deduplication & boolean string "false"
+        _, pbs, _ = self._req("GET", "/api/alumni/playbooks")
+        pb_id = pbs["playbooks"][0]["id"]
+        st_h1, h1, _ = self._req(
+            "POST",
+            f"/api/alumni/playbooks/{pb_id}/helpful",
+            {"participant_identifier": "4SN24AE018"},
+        )
+        self.assertEqual(st_h1, 200)
+        cnt_after_first = h1["playbook"]["helpful_count"]
+        st_h2, h2, _ = self._req(
+            "POST",
+            f"/api/alumni/playbooks/{pb_id}/helpful",
+            {"participant_identifier": "4SN24AE018"},
+        )
+        self.assertEqual(st_h2, 200)
+        self.assertEqual(h2["playbook"]["helpful_count"], cnt_after_first)
+        self.assertTrue(h2["already_marked"])
+
+        # 7. Inverted borrow dates rejected 400
+        st_dt, _, _ = self._req(
+            "POST",
+            "/api/inventory/borrow-requests",
+            {
+                "asset_tag": "SAOSC-PIT-03",
+                "needed_from": "2027-06-10",
+                "expected_return_date": "2027-06-01",
+                "project_purpose": "Bad date order",
+            },
+            cookie=stud_cookie,
+        )
+        self.assertEqual(st_dt, 400)
+
+        # 8. Authenticated student & cross-alumni impersonation + voter spoofing rejected 403; guest AVT-ALM-* preserved
+        for ident_field in (
+            {"alumni_identifier": "AVT-ALM-2021-002"},
+            {"alumni_email": "sanjana.alumni@uavtech.in"},
+        ):
+            st_stu_ch, _, _ = self._req(
+                "POST",
+                "/api/alumni/challenges",
+                {
+                    **ident_field,
+                    "club_slug": "saosc",
+                    "skill_track": "Avionics",
+                    "title": "Spoofed",
+                    "problem_brief": "Blocked",
+                    "evaluation_criteria": "N/A",
+                    "deliverable_format": "PDF",
+                    "deadline": "2027-08-01",
+                },
+                cookie=stud_cookie,
+            )
+            self.assertEqual(st_stu_ch, 403)
+
+            st_stu_prof, _, _ = self._req(
+                "POST",
+                "/api/alumni/profile",
+                {**ident_field, "alumni_advice": "OVERWRITTEN"},
+                cookie=stud_cookie,
+            )
+            self.assertEqual(st_stu_prof, 403)
+
+        varun_cookie = self._login("varun.alumni@xrflight.io")
+        st_cross_prof, _, _ = self._req(
+            "POST",
+            "/api/alumni/profile",
+            {"alumni_identifier": "AVT-ALM-2021-002", "alumni_advice": "OVERWRITTEN BY VARUN"},
+            cookie=varun_cookie,
+        )
+        self.assertEqual(st_cross_prof, 403)
+
+        st_spoof_vote, _, _ = self._req(
+            "POST",
+            f"/api/alumni/playbooks/{pb_id}/helpful",
+            {"participant_identifier": "4SN24AE032"},
+            cookie=stud_cookie,
+        )
+        self.assertEqual(st_spoof_vote, 403)
+
+        st_guest_ok, _, _ = self._req(
+            "POST",
+            "/api/alumni/challenges",
+            {
+                "alumni_identifier": "AVT-ALM-2021-002",
+                "club_slug": "saosc",
+                "skill_track": "Avionics",
+                "title": "Guest Zero-Retype Preserved T24",
+                "problem_brief": "Unauthenticated AVT-ALM-* remains 201.",
+                "evaluation_criteria": "Clean design",
+                "deliverable_format": "PDF",
+                "deadline": "2027-08-01",
+            },
+        )
+        self.assertEqual(st_guest_ok, 201)
+
+        # 9. R4 "500 Rs" and "500 Rs." suffix bypasses rejected 400
+        for bad_rs in ("Grant 500 Rs", "Grant 500 Rs."):
+            st_rs, _, _ = self._req(
+                "POST",
+                "/api/alumni/challenges",
+                {
+                    "alumni_identifier": "AVT-ALM-2021-002",
+                    "club_slug": "saosc",
+                    "skill_track": "Avionics",
+                    "title": "Rs Probe",
+                    "problem_brief": bad_rs,
+                    "evaluation_criteria": "N/A",
+                    "deliverable_format": "PDF",
+                    "deadline": "2027-08-01",
+                },
+            )
+            self.assertEqual(st_rs, 400)
+
+        # 10. Explicit JSON null in profile updates never stores literal "None"
+        st_null_prof, null_prof_res, _ = self._req(
+            "POST",
+            "/api/profile/update",
+            {"recruiter_headline": None},
+            cookie=saosc_cookie,
+        )
+        self.assertEqual(st_null_prof, 200)
+        self.assertNotEqual(null_prof_res["user"]["recruiter_headline"], "None")
+
+        meera_cookie = self._login("meera.alumni@tum-flight.de")
+        st_null_alum, _, _ = self._req(
+            "POST",
+            "/api/alumni/profile",
+            {"alumni_identifier": "AVT-ALM-2023-006", "alumni_city": None},
+            cookie=meera_cookie,
+        )
+        self.assertEqual(st_null_alum, 200)
+        _, dir_after_null, _ = self._req("GET", "/api/alumni/directory")
+        meera_entry = next(a for a in dir_after_null["alumni"] if a["alumni_reg_no"] == "AVT-ALM-2023-006")
+        self.assertNotEqual(meera_entry["alumni_city"], "None")
+
+        # 11. Authenticated student participant impersonation & club-gate bypass rejected 403
+        _, bcat, _ = self._req("GET", "/api/inventory/borrow-catalog", cookie=stud_cookie)
+        restricted_item = next(i for i in bcat["items"] if not i["allow_non_member_borrow"] and i["available_qty"] > 0)
+        st_imp_br, _, _ = self._req(
+            "POST",
+            "/api/inventory/borrow-requests",
+            {
+                "item_id": restricted_item["id"],
+                "participant_identifier": "4SN23AE014",
+                "needed_from": "2027-06-01",
+                "expected_return_date": "2027-06-05",
+                "project_purpose": "Impersonate SAOSC lead",
+            },
+            cookie=stud_cookie,
+        )
+        self.assertEqual(st_imp_br, 403)
+
+        _, portal_t24, _ = self._req("GET", "/api/alumni/portal")
+        restricted_job = next(j for j in portal_t24["jobs"] if j["status"] == "open" and j["club_membership_required"])
+        st_imp_job, _, _ = self._req(
+            "POST",
+            f"/api/alumni/jobs/{restricted_job['id']}/interest",
+            {
+                "participant_identifier": "4SN23AE014",
+                "resume_filename": "cv.pdf",
+                "resume_content_base64": SAMPLE_PDF_B64,
+                "linkedin_url": "https://linkedin.com/in/test",
+                "idt_external_url": "https://sitmng.ac.in/idt/",
+                "prerequisites_confirmed": True,
+            },
+            cookie=stud_cookie,
+        )
+        self.assertEqual(st_imp_job, 403)
+
+        ch_id = portal_t24["challenges"][0]["id"]
+        st_imp_chl, _, _ = self._req(
+            "POST",
+            f"/api/alumni/challenges/{ch_id}/submit",
+            {"participant_identifier": "4SN23AE014", "solution_summary": "Impersonating Karthik on challenge."},
+            cookie=stud_cookie,
+        )
+        self.assertEqual(st_imp_chl, 403)
+
+        mentor_id = portal_t24["alumni_directory"][0]["id"]
+        st_imp_ment, _, _ = self._req(
+            "POST",
+            "/api/alumni/mentorship-requests",
+            {
+                "participant_identifier": "4SN23AE014",
+                "alumni_user_id": mentor_id,
+                "topic_category": "Career Guidance",
+                "question_summary": "Impersonation attempt for mentorship request.",
+            },
+            cookie=stud_cookie,
+        )
+        self.assertEqual(st_imp_ment, 403)
+
+        st_imp_qa, _, _ = self._req(
+            "POST",
+            "/api/alumni/qa/questions",
+            {
+                "participant_identifier": "4SN23AE014",
+                "category": "Core Aero Careers",
+                "title": "Impersonated Q&A Question",
+                "body": "Attempting to file Q&A under another USN.",
+            },
+            cookie=stud_cookie,
+        )
+        self.assertEqual(st_imp_qa, 403)
+
+        _, ov_t24, _ = self._req("GET", "/api/alumni/overview")
+        if ov_t24.get("upcoming_sessions"):
+            ws_id = ov_t24["upcoming_sessions"][0]["id"]
+            st_imp_ws, _, _ = self._req(
+                "POST",
+                f"/api/alumni/contributions/{ws_id}/register",
+                {"participant_identifier": "4SN23AE014"},
+                cookie=stud_cookie,
+            )
+            self.assertEqual(st_imp_ws, 403)
+
+        # 12. Duplicate/colliding USN in register-alumni rejected 409
+        st_dup_usn, _, _ = self._req(
+            "POST",
+            "/api/auth/register-alumni",
+            {
+                "full_name": "USN Collider",
+                "email": "usn_collider_t24@example.com",
+                "password": "password2026",
+                "batch_year": 2020,
+                "usn": "4SN23AE014",
+                "company_or_title": "Aero Corp",
+                "non_monetary_pledge": True,
+            },
+        )
+        self.assertEqual(st_dup_usn, 409)
+
+        # 13. Stored javascript: XSS URI via alumni_linkedin rejected 400
+        st_li_xss, _, _ = self._req(
+            "POST",
+            "/api/alumni/voluntary-shipments",
+            {
+                "alumni_name": "Guest Donor",
+                "alumni_email": "guest.xss.t24@example.com",
+                "alumni_org": "Aero Org",
+                "alumni_linkedin": "javascript:alert(1)",
+                "component_name": "XSS Probe Sensor",
+                "category": "Sensor",
+                "specifications": "Spec",
+                "quantity_pledged": 1,
+                "in_kind_confirmed": True,
+                "bill_filename": "bill.pdf",
+                "bill_content_base64": SAMPLE_PDF_B64,
+            },
+        )
+        self.assertEqual(st_li_xss, 400)
+
+        # 14. R4 zero-money validation enforced across applications, inventory, honors, reviews & other write endpoints
+        st_app_mon, _, _ = self._req(
+            "POST",
+            "/api/applications",
+            {
+                "club_slug": "saosc",
+                "applicant_name": "Money App",
+                "usn": "4SN25AE099",
+                "email": "moneyapp@sitmng.ac.in",
+                "semester": "4th Sem",
+                "skills": "CAD",
+                "statement": "Fee 500 Rs",
+                "fee": 500,
+            },
+        )
+        self.assertEqual(st_app_mon, 400)
+
+        st_inv_mon, _, _ = self._req(
+            "POST",
+            "/api/inventory/items",
+            {
+                "club_slug": "saosc",
+                "asset_tag": "SAOSC-MON-T24",
+                "name": "Monetary Item ₹500",
+                "category": "Sensor",
+                "total_qty": 1,
+                "bin_location": "Lab 104",
+            },
+            cookie=lead_cookie,
+        )
+        self.assertEqual(st_inv_mon, 400)
+
+        hod_cookie = self._login("hod.aero@sitmng.ac.in")
+        st_hon_mon, _, _ = self._req(
+            "POST",
+            "/api/alumni/honors",
+            {
+                "alumni_email": "deepak.alumni@aerospace.in",
+                "alumni_name": "Deepak M. K.",
+                "distinction_title": "Patron Award",
+                "citation_note": "Contributed ₹500 worth of gear",
+            },
+            cookie=hod_cookie,
+        )
+        self.assertEqual(st_hon_mon, 400)
+
+        _, gov_t24, _ = self._req("GET", "/api/governance/dashboard", cookie=hod_cookie)
+        if gov_t24.get("pending_alumni"):
+            pend_id = gov_t24["pending_alumni"][0]["id"]
+            st_rev_mon, _, _ = self._req(
+                "POST",
+                f"/api/alumni/contributions/{pend_id}/review",
+                {"status": "approved", "review_note": "500 Rs honorarium"},
+                cookie=hod_cookie,
+            )
+            self.assertEqual(st_rev_mon, 400)
+
+        # 15. Authenticated student IDT USN/name spoofing rejected 403 (test_13 omitted flow preserved)
+        st_idt_spoof, _, _ = self._req(
+            "POST",
+            "/api/idt/projects",
+            {
+                "student_name": "Karthik Nayak",
+                "student_usn": "4SN23AE014",
+                "title": "Spoofed IDT Entry T24",
+                "problem_statement": "Injected project attempt.",
+                "field_site": "Valachil",
+                "side_stage": "Step 1 · Problem Discovery",
+                "linked_club": "saosc",
+            },
+            cookie=stud_cookie,
+        )
+        self.assertEqual(st_idt_spoof, 403)
+
+        st_idt_name_spoof, _, _ = self._req(
+            "POST",
+            "/api/idt/projects",
+            {
+                "student_name": "Karthik Nayak",
+                "title": "Spoofed IDT Name T24",
+                "problem_statement": "Injected name attempt.",
+                "field_site": "Valachil",
+                "side_stage": "Step 1 · Problem Discovery",
+                "linked_club": "saosc",
+            },
+            cookie=stud_cookie,
+        )
+        self.assertEqual(st_idt_name_spoof, 403)
+
+        # 16. Alumni job unowned-USN squatting (403 on '4SN23AE029') & multi-application bypass (409)
+        sanjana_cookie = self._login("sanjana.alumni@uavtech.in")
+        st_open_j, open_j, _ = self._req(
+            "POST",
+            "/api/alumni/jobs",
+            {
+                "alumni_identifier": "AVT-ALM-2021-002",
+                "title": "Open Telemetry Intern T24",
+                "role_type": "Internship",
+                "location_mode": "Bengaluru · Hybrid",
+                "skills_required": "Python, ArduPilot",
+                "deadline": "2027-09-01",
+                "description": "Open internship for Tier 5 regression verification.",
+                "require_resume": False,
+                "require_linkedin": False,
+                "require_idt": False,
+                "club_membership_required": False,
+            },
+            cookie=sanjana_cookie,
+        )
+        self.assertEqual(st_open_j, 201, open_j)
+        t24_job_id = open_j["id"]
+
+        st_squat, _, _ = self._req(
+            "POST",
+            f"/api/alumni/jobs/{t24_job_id}/interest",
+            {
+                "student_name": "Squatter",
+                "usn": "4SN23AE029",
+                "email": "meghana.student@sitmng.ac.in",
+            },
+            cookie=stud_cookie,
+        )
+        self.assertEqual(st_squat, 403)
+
+        st_leg1, _, _ = self._req(
+            "POST",
+            f"/api/alumni/jobs/{t24_job_id}/interest",
+            {
+                "student_name": "Meghana Legacy",
+                "usn": "4SN99AE011",
+                "email": "meghana.student@sitmng.ac.in",
+            },
+            cookie=stud_cookie,
+        )
+        self.assertEqual(st_leg1, 201)
+
+        st_leg2, _, _ = self._req(
+            "POST",
+            f"/api/alumni/jobs/{t24_job_id}/interest",
+            {
+                "student_name": "Meghana Second",
+                "usn": "4SN99AE012",
+                "email": "meghana.student@sitmng.ac.in",
+            },
+            cookie=stud_cookie,
+        )
+        self.assertEqual(st_leg2, 409)
+
+        # Shreya (owner of idt_projects '4SN23AE029') still succeeds 201
+        shreya_cookie = self._login("shreya.saosc@sitmng.ac.in")
+        st_shreya, _, _ = self._req(
+            "POST",
+            f"/api/alumni/jobs/{t24_job_id}/interest",
+            {
+                "student_name": "Shreya Kulkarni",
+                "usn": "4SN23AE029",
+                "email": "shreya.saosc@sitmng.ac.in",
+            },
+            cookie=shreya_cookie,
+        )
+        self.assertEqual(st_shreya, 201)
+
+        # 17. CSV formula injection neutralized in GET /api/reports/no-dues?format=csv
+        import csv
+        import io
+
+        for idx, (usn, bad_name) in enumerate(
+            [
+                ("4SN25AE091", "=CMD|'/C calc'!A0"),
+                ("4SN25AE092", "+1+1"),
+                ("4SN25AE093", "-2+3"),
+                ("4SN25AE094", "@SUM(1+1)"),
+            ]
+        ):
+            st_capp, capp, _ = self._req(
+                "POST",
+                "/api/applications",
+                {
+                    "club_slug": "saosc",
+                    "applicant_name": bad_name,
+                    "usn": usn,
+                    "email": f"t24csv{idx}@sitmng.ac.in",
+                    "semester": "2nd Sem",
+                    "skills": "CAD",
+                    "statement": "CSV formula check.",
+                },
+            )
+            self.assertEqual(st_capp, 201, capp)
+            st_crev, _, _ = self._req(
+                "POST",
+                f"/api/applications/{capp['id']}/review",
+                {"status": "approved"},
+                cookie=hod_cookie,
+            )
+            self.assertEqual(st_crev, 200)
+
+        st_csv, csv_body, _ = self._req("GET", "/api/reports/no-dues?format=csv", cookie=hod_cookie)
+        self.assertEqual(st_csv, 200)
+        csv_rows = list(csv.reader(io.StringIO(csv_body)))
+        by_usn = {row[0]: row for row in csv_rows[1:] if row}
+        for usn, bad_name in [
+            ("4SN25AE091", "=CMD|'/C calc'!A0"),
+            ("4SN25AE092", "+1+1"),
+            ("4SN25AE093", "-2+3"),
+            ("4SN25AE094", "@SUM(1+1)"),
+        ]:
+            self.assertIn(usn, by_usn)
+            self.assertEqual(by_usn[usn][1], f"'{bad_name}")
+
+        # 18. Unauthenticated guest USN impersonation/club-gate hijack & NULL-owner IDT USN squatting -> 403
+        st_kar_idt, idt_res, _ = self._req("GET", "/api/idt/projects")
+        self.assertEqual(st_kar_idt, 200)
+        kar_idt_id = next(p["id"] for p in idt_res["projects"] if p["student_usn"] == "4SN23AE014")
+
+        st_guest_gated, _, _ = self._req(
+            "POST",
+            f"/api/alumni/jobs/{restricted_job['id']}/interest",
+            {
+                "student_name": "Attacker",
+                "usn": "4SN23AE014",
+                "email": "attacker@evil.com",
+                "idt_project_ids": [kar_idt_id],
+                "prerequisites_confirmed": True,
+            },
+        )
+        self.assertEqual(st_guest_gated, 403)
+
+        st_guest_open, _, _ = self._req(
+            "POST",
+            f"/api/alumni/jobs/{t24_job_id}/interest",
+            {
+                "student_name": "Attacker",
+                "usn": "4SN23AE014",
+                "email": "attacker@evil.com",
+            },
+        )
+        self.assertEqual(st_guest_open, 403)
+
+        st_guest_cross, _, _ = self._req(
+            "POST",
+            f"/api/alumni/jobs/{t24_job_id}/interest",
+            {
+                "student_name": "Attacker",
+                "usn": "4SN99AE777",
+                "email": "karthik.saosc@sitmng.ac.in",
+            },
+        )
+        self.assertEqual(st_guest_cross, 403)
+
+        st_auth_null_idt, _, _ = self._req(
+            "POST",
+            f"/api/alumni/jobs/{t24_job_id}/interest",
+            {
+                "student_name": "Meghana",
+                "usn": "4SN25AE006",
+                "email": "meghana.student@sitmng.ac.in",
+            },
+            cookie=stud_cookie,
+        )
+        self.assertEqual(st_auth_null_idt, 403)
+
+        st_guest_null_idt, _, _ = self._req(
+            "POST",
+            f"/api/alumni/jobs/{t24_job_id}/interest",
+            {
+                "student_name": "Attacker",
+                "usn": "4SN25AE006",
+                "email": "attacker@evil.com",
+            },
+        )
+        self.assertEqual(st_guest_null_idt, 403)
+
+        # Zero-retype guest participant_identifier still works cleanly (201)
+        st_guest_ident_ok, _, _ = self._req(
+            "POST",
+            f"/api/alumni/jobs/{t24_job_id}/interest",
+            {"participant_identifier": "4SN23AE014"},
+        )
+        self.assertEqual(st_guest_ident_ok, 201)
 
 
 if __name__ == "__main__":

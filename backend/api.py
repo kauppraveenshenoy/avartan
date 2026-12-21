@@ -83,6 +83,226 @@ VALID_SIDE_BADGES = (
     "Verified Proof",
     "SDG Champion",
 )
+VALID_PLAYBOOK_CATEGORIES = (
+    "Flight Test & Avionics",
+    "Propulsion & Static Fire",
+    "CAD, FEA & CFD",
+    "XR & Simulation",
+    "Careers & GATE/MS",
+)
+VALID_ENDORSEMENT_STATUSES = ("reviewed", "endorsed_standout")
+FORBIDDEN_MONETARY_KEYS = (
+    "prize",
+    "prize_inr",
+    "prize_amount",
+    "bounty",
+    "reward",
+    "reward_amount",
+    "reward_inr",
+    "fee",
+    "fees",
+    "entry_fee",
+    "stipend",
+    "stipend_inr",
+    "salary",
+    "compensation",
+    "cost",
+    "cost_inr",
+    "price",
+    "pricing",
+    "budget",
+    "budget_inr",
+    "rupee",
+    "rupees",
+    "inr",
+    "pledged_share",
+    "estimated_cost_inr",
+    "pledged_share_inr",
+    "monetary",
+    "monetary_amount",
+    "monetary_donations_allowed",
+    "amount_inr",
+)
+_MONETARY_KEY_RE = re.compile(
+    r"(?i)(?:^|_)(?:cost|price|pricing|rupee|rupees|inr|pledged_share|stipend|salary|compensation|fee|fees|budget|monetary|bounty|prize|reward)(?:_|$)"
+)
+_ALLOWED_NON_MONETARY_KEYS = frozenset({
+    "non_monetary_confirmed",
+    "non_monetary_pledge",
+    "non_monetary_policy",
+    "non_monetary_note",
+    "feedback_types",
+    "alumni_feedback",
+})
+_BASE64_UPLOAD_KEYS = frozenset({
+    "bill_content_base64",
+    "resume_content_base64",
+    "content_base64",
+})
+_CURRENCY_PATTERN = re.compile(
+    r"(?:₹|\bINR\b|\bINR\s*\d|\bRs\.?\s*\d|\brupees?\s*\d|\b\d[\d,]*(?:\.\d+)?\s*(?:inr|rupees?|rs\.?)(?=\W|$)|\b\d[\d,]*(?:\.\d+)?\s*/-(?!\d))",
+    re.IGNORECASE,
+)
+_EXPLICIT_URI_SCHEME_RE = re.compile(r"^([a-zA-Z][a-zA-Z0-9+.-]*):(.*)$")
+_HOST_PORT_REST_RE = re.compile(r"^\d{1,5}(?:$|[/?#])")
+_STATIC_DIR = (BASE_DIR / "static").resolve()
+SQLITE_INT_MAX = 9223372036854775807
+
+
+def _is_forbidden_monetary_key(key: str) -> bool:
+    norm = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", key.strip())
+    norm = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", norm)
+    low = norm.lower()
+    if low in _ALLOWED_NON_MONETARY_KEYS:
+        return False
+    return low in FORBIDDEN_MONETARY_KEYS or bool(_MONETARY_KEY_RE.search(low))
+
+
+def _assert_non_monetary_payload(payload: dict[str, Any]) -> None:
+    """Strictly reject any monetary fields, fees, prizes, or currency strings (₹ / INR / Rs.)."""
+    zero_compat_vals = (None, "", 0, 0.0, "0", False)
+
+    def _scan(val: Any) -> None:
+        if isinstance(val, str):
+            if _CURRENCY_PATTERN.search(val):
+                raise APIError(
+                    400,
+                    "Monetary symbols or currency amounts (₹ / INR / Rs.) are not permitted on Avartan.",
+                )
+        elif isinstance(val, dict):
+            for k, v in val.items():
+                k_str = str(k).strip()
+                k_low = k_str.lower()
+                if _is_forbidden_monetary_key(k_str) and v not in zero_compat_vals:
+                    raise APIError(
+                        400,
+                        "Avartan strictly prohibits monetary prizes, fees, stipends, or financial fields. Keep all contributions non-monetary.",
+                    )
+                if k_low in _BASE64_UPLOAD_KEYS or k_low.endswith("_base64"):
+                    continue
+                _scan(v)
+        elif isinstance(val, list):
+            for item in val:
+                _scan(item)
+
+    _scan(payload)
+
+
+def _validate_static_path(val: str) -> str:
+    if any(ord(c) < 32 or ord(c) == 127 for c in val) or "\\" in val:
+        raise APIError(400, "Invalid /static/ file path.")
+    if not val.startswith("/static/"):
+        raise APIError(400, "Static file path must begin with /static/.")
+    rel = val[len("/static/"):]
+    low_rel = rel.lower()
+    if (
+        not rel
+        or rel.startswith("/")
+        or ".." in rel.split("/")
+        or "%2e" in low_rel
+        or "%2f" in low_rel
+        or "%5c" in low_rel
+        or "?" in rel
+        or "#" in rel
+    ):
+        raise APIError(400, "Invalid /static/ file path.")
+    target = (_STATIC_DIR / rel.lstrip("/")).resolve()
+    try:
+        target.relative_to(_STATIC_DIR)
+    except ValueError:
+        raise APIError(400, "Invalid /static/ file path.")
+    if target == _STATIC_DIR:
+        raise APIError(400, "Invalid /static/ file path.")
+    return val
+
+
+def _clean_str(val: Any, fallback: str = "") -> str:
+    if val is None:
+        return fallback
+    if isinstance(val, (dict, list)):
+        raise APIError(400, "Expected text value, got structured object or list.")
+    return str(val)
+
+
+def _normalize_external_url(raw: Any, *, allow_static: bool = False) -> str:
+    val = _clean_str(raw).strip()
+    if not val:
+        return ""
+    if any(ord(c) < 32 or ord(c) == 127 for c in val):
+        raise APIError(400, "External URLs must use http:// or https://.")
+    if allow_static and val.startswith("/static/"):
+        return _validate_static_path(val)
+    if val.startswith("//") or val.startswith("/"):
+        raise APIError(400, "External URLs must use http:// or https://.")
+    low = val.lower()
+    if low.startswith(("https://", "http://")):
+        return val
+    m = _EXPLICIT_URI_SCHEME_RE.match(val)
+    if m:
+        host_or_scheme = m.group(1).lower()
+        rest = m.group(2)
+        is_host_port = (
+            (host_or_scheme == "localhost" or "." in host_or_scheme)
+            and bool(_HOST_PORT_REST_RE.match(rest))
+        )
+        if not is_host_port:
+            raise APIError(400, "External URLs must use http:// or https://.")
+    return f"https://{val}"
+
+
+def _parse_int(
+    value: Any,
+    field_name: str,
+    *,
+    min_val: int | None = None,
+    max_val: int | None = None,
+    default: int | None = None,
+    allow_none: bool = False,
+) -> int | None:
+    """Strictly parse an integer, rejecting bool, float, dict, list, and out-of-range values with 400."""
+    if value is None or (isinstance(value, str) and value.strip() == ""):
+        if allow_none:
+            return default
+        if default is not None:
+            return default
+        raise APIError(400, f"{field_name} must be a valid integer.")
+    if isinstance(value, bool):
+        raise APIError(400, f"{field_name} must be a valid integer.")
+    if isinstance(value, int):
+        parsed = value
+    elif isinstance(value, str):
+        s = value.strip()
+        if not re.fullmatch(r"[+-]?\d+", s):
+            raise APIError(400, f"{field_name} must be a valid integer.")
+        try:
+            parsed = int(s)
+        except ValueError:
+            raise APIError(400, f"{field_name} must be a valid integer.")
+    else:
+        raise APIError(400, f"{field_name} must be a valid integer.")
+
+    if min_val is not None and parsed < min_val:
+        raise APIError(400, f"{field_name} must be at least {min_val}.")
+    if max_val is not None and parsed > max_val:
+        raise APIError(400, f"{field_name} must be at most {max_val}.")
+    return parsed
+
+
+def _parse_bool(val: Any, *, default: bool = False) -> bool:
+    if val is None:
+        return default
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (int, float)):
+        return val != 0
+    if isinstance(val, str):
+        s = val.strip().lower()
+        if s in ("", "0", "false", "no", "off", "n"):
+            return False
+        if s in ("1", "true", "yes", "on", "y"):
+            return True
+        raise APIError(400, f"Invalid boolean value: {val!r}")
+    return bool(val)
 
 
 class APIError(Exception):
@@ -103,9 +323,35 @@ def today_str() -> str:
 
 
 def _require_fields(payload: dict[str, Any], fields: list[str]) -> None:
+    for f in fields:
+        v = payload.get(f)
+        if isinstance(v, (dict, list)):
+            raise APIError(400, f"Field '{f}' must be a scalar or text value.")
     missing = [f for f in fields if payload.get(f) is None or str(payload.get(f)).strip() == ""]
     if missing:
         raise APIError(400, f"Missing required field(s): {', '.join(missing)}")
+
+
+def _begin_immediate(conn: sqlite3.Connection) -> None:
+    """Acquire an immediate SQLite write lock before multi-step read-check-write transactions."""
+    if conn.in_transaction:
+        conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+
+
+def _next_seq_for_prefix(conn: sqlite3.Connection, table: str, column: str, prefix: str) -> int:
+    """Compute next integer suffix (MAX + 1) for codes starting with `prefix` so gaps/deletions never collide."""
+    rows = conn.execute(
+        f"SELECT {column} AS val FROM {table} WHERE UPPER(COALESCE({column}, '')) LIKE ?",
+        (f"{prefix.upper()}%",),
+    ).fetchall()
+    max_seq = 0
+    plen = len(prefix)
+    for r in rows:
+        tail = str(r["val"] or "")[plen:]
+        if tail.isdigit():
+            max_seq = max(max_seq, int(tail))
+    return max_seq + 1
 
 
 def _is_overdue(due_date: str | None, status: str) -> tuple[bool, int]:
@@ -225,12 +471,10 @@ def get_bootstrap(conn: sqlite3.Connection, user: dict[str, Any] | None, host_cl
 
 def _next_alumni_reg_no(conn: sqlite3.Connection, batch_year: int | None) -> str:
     yr = batch_year or datetime.now().year
-    cnt = conn.execute(
-        "SELECT COUNT(*) AS cnt FROM users WHERE COALESCE(alumni_reg_no, '') != ''"
-    ).fetchone()["cnt"]
-    seq = cnt + 1
+    prefix = f"AVT-ALM-{yr}-"
+    seq = _next_seq_for_prefix(conn, "users", "alumni_reg_no", prefix)
     while True:
-        candidate = f"AVT-ALM-{yr}-{seq:03d}"
+        candidate = f"{prefix}{seq:03d}"
         exists = conn.execute("SELECT 1 FROM users WHERE UPPER(alumni_reg_no) = ?", (candidate.upper(),)).fetchone()
         if not exists:
             return candidate
@@ -270,59 +514,80 @@ def demo_login(conn: sqlite3.Connection, payload: dict[str, Any]) -> tuple[dict[
 
 
 def register_alumni(conn: sqlite3.Connection, payload: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    _assert_non_monetary_payload(payload)
     _require_fields(payload, ["full_name", "email", "password", "batch_year", "company_or_title"])
-    if not payload.get("non_monetary_pledge"):
+    if not _parse_bool(payload.get("non_monetary_pledge"), default=False):
         raise APIError(400, "Please confirm Avartan's in-kind and mentorship contribution charter.")
 
     email = str(payload["email"]).strip().lower()
-    existing = conn.execute("SELECT id FROM users WHERE LOWER(email) = ?", (email,)).fetchone()
-    if existing:
+    if conn.execute("SELECT id FROM users WHERE LOWER(email) = ?", (email,)).fetchone():
         raise APIError(409, "An account with this email already exists. Please sign in or look up your profile by email.")
 
-    try:
-        batch_year = int(payload["batch_year"])
-    except (TypeError, ValueError):
-        raise APIError(400, "Batch year must be a valid graduation year (e.g., 2021).")
+    usn_norm = _clean_str(payload.get("usn")).strip().upper() or None
+    if usn_norm and conn.execute(
+        "SELECT id FROM users WHERE UPPER(COALESCE(usn, '')) = ? OR UPPER(COALESCE(alumni_reg_no, '')) = ?",
+        (usn_norm, usn_norm),
+    ).fetchone():
+        raise APIError(409, "An account with this SIT Enrollment Number (USN) already exists. Please sign in or look up your profile.")
 
-    linkedin_raw = str(payload.get("linkedin_url", "")).strip()
-    if linkedin_raw and not linkedin_raw.startswith(("https://", "http://")):
-        linkedin_raw = f"https://{linkedin_raw}"
+    batch_year = _parse_int(payload.get("batch_year"), "batch_year", min_val=1950, max_val=2100)
 
-    alumni_reg_no = _next_alumni_reg_no(conn, batch_year)
+    linkedin_raw = _normalize_external_url(payload.get("linkedin_url", ""))
     pw_hash = hash_password(str(payload["password"]))
-    cur = conn.execute(
-        """
-        INSERT INTO users (
-            email, usn, alumni_reg_no, full_name, password_hash, global_role, batch_year,
-            department, company_or_title, linkedin_url, bio, is_active, created_at
-        )
-        VALUES (?, ?, ?, ?, ?, 'alumni', ?, 'Aeronautical Engineering', ?, ?, ?, 1, ?)
-        """,
-        (
-            email,
-            str(payload.get("usn", "")).strip().upper() or None,
-            alumni_reg_no,
-            str(payload["full_name"]).strip(),
-            pw_hash,
-            batch_year,
-            str(payload["company_or_title"]).strip(),
-            linkedin_raw,
-            str(payload.get("bio", "")).strip(),
-            now_ts(),
-        ),
-    )
-    user_id = cur.lastrowid
+    former_club = _clean_str(payload.get("former_club")).strip().lower()
 
-    former_club = str(payload.get("former_club", "")).strip().lower()
-    if former_club in VALID_CLUBS:
-        conn.execute(
+    _begin_immediate(conn)
+    try:
+        existing = conn.execute("SELECT id FROM users WHERE LOWER(email) = ?", (email,)).fetchone()
+        if existing:
+            raise APIError(409, "An account with this email already exists. Please sign in or look up your profile by email.")
+        if usn_norm and conn.execute(
+            "SELECT id FROM users WHERE UPPER(COALESCE(usn, '')) = ? OR UPPER(COALESCE(alumni_reg_no, '')) = ?",
+            (usn_norm, usn_norm),
+        ).fetchone():
+            raise APIError(409, "An account with this SIT Enrollment Number (USN) already exists. Please sign in or look up your profile.")
+
+        alumni_reg_no = _next_alumni_reg_no(conn, batch_year)
+        cur = conn.execute(
             """
-            INSERT OR IGNORE INTO club_memberships (user_id, club_slug, club_role, status, joined_at)
-            VALUES (?, ?, 'alumni_mentor', 'graduated', ?)
+            INSERT INTO users (
+                email, usn, alumni_reg_no, full_name, password_hash, global_role, batch_year,
+                department, company_or_title, linkedin_url, bio, is_active, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, 'alumni', ?, 'Aeronautical Engineering', ?, ?, ?, 1, ?)
             """,
-            (user_id, former_club, now_ts()),
+            (
+                email,
+                usn_norm,
+                alumni_reg_no,
+                str(payload["full_name"]).strip(),
+                pw_hash,
+                batch_year,
+                str(payload["company_or_title"]).strip(),
+                linkedin_raw,
+                _clean_str(payload.get("bio")).strip(),
+                now_ts(),
+            ),
         )
-    conn.commit()
+        user_id = cur.lastrowid
+
+        if former_club in VALID_CLUBS:
+            conn.execute(
+                "UPDATE users SET alumni_former_clubs = ? WHERE id = ?",
+                (former_club, user_id),
+            )
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO club_memberships (user_id, club_slug, club_role, status, joined_at)
+                VALUES (?, ?, 'alumni_mentor', 'graduated', ?)
+                """,
+                (user_id, former_club, now_ts()),
+            )
+        conn.commit()
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
     row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
     token = auth.create_session(conn, user_id)
     return {
@@ -359,9 +624,18 @@ def lookup_alumni(conn: sqlite3.Connection, query: str | None) -> dict[str, Any]
 
     reg_no = row["alumni_reg_no"] or ""
     if not reg_no and row["global_role"] == "alumni":
-        reg_no = _next_alumni_reg_no(conn, row["batch_year"])
-        conn.execute("UPDATE users SET alumni_reg_no = ? WHERE id = ?", (reg_no, row["id"]))
-        conn.commit()
+        _begin_immediate(conn)
+        try:
+            fresh = conn.execute("SELECT alumni_reg_no FROM users WHERE id = ?", (row["id"],)).fetchone()
+            reg_no = (fresh["alumni_reg_no"] if fresh else "") or ""
+            if not reg_no:
+                reg_no = _next_alumni_reg_no(conn, row["batch_year"])
+                conn.execute("UPDATE users SET alumni_reg_no = ? WHERE id = ?", (reg_no, row["id"]))
+            conn.commit()
+        except Exception:
+            if conn.in_transaction:
+                conn.rollback()
+            raise
 
     memberships = [
         dict(m)
@@ -384,7 +658,8 @@ def lookup_alumni(conn: sqlite3.Connection, query: str | None) -> dict[str, Any]
             """
             SELECT id, discovery_code, title, side_stage, linked_club, approval_status
             FROM idt_projects
-            WHERE student_user_id = ? OR (COALESCE(?, '') != '' AND UPPER(COALESCE(student_usn, '')) = UPPER(?))
+            WHERE approval_status = 'published'
+              AND (student_user_id = ? OR (COALESCE(?, '') != '' AND UPPER(COALESCE(student_usn, '')) = UPPER(?)))
             ORDER BY created_at DESC
             """,
             (row["id"], usn_val, usn_val),
@@ -417,10 +692,19 @@ def _resolve_alumni_identity(
     user: dict[str, Any] | None,
     payload: dict[str, Any],
     org_field: str = "alumni_org",
+    *,
+    allow_colleague_email: bool = False,
 ) -> dict[str, Any]:
     """Resolve alumnus name/email/batch/org/LinkedIn from Alumni Code, USN, Email, or active session."""
+    if user and (user.get("global_role") or "").strip().lower() == "student":
+        raise APIError(403, "Active student accounts cannot submit or publish alumni contributions.")
+
+    is_fac_hod = auth.is_faculty_or_hod(user)
+    user_email = (user.get("email") or "").strip().lower() if user else ""
+
     matched_user = None
-    ident = str(payload.get("alumni_identifier", "")).strip().lower()
+    ident = _clean_str(payload.get("alumni_identifier")).strip().lower()
+    email_arg = _clean_str(payload.get("alumni_email")).strip().lower()
     if ident:
         matched_user = conn.execute(
             """
@@ -433,18 +717,34 @@ def _resolve_alumni_identity(
         ).fetchone()
         if not matched_user:
             raise APIError(404, f"No registered profile found for '{payload.get('alumni_identifier')}'. Please register once to receive your Avartan Alumni Code.")
-    elif user and not payload.get("alumni_email"):
+        if matched_user["global_role"] == "student":
+            raise APIError(403, "Active student accounts cannot submit or publish alumni contributions.")
+        if user and not is_fac_hod:
+            if matched_user["id"] != user["id"] and (matched_user["email"] or "").strip().lower() != user_email:
+                raise APIError(403, "Signed-in account does not match the provided alumni_identifier.")
+    elif user and not email_arg:
         matched_user = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
-    elif payload.get("alumni_email"):
+    elif email_arg:
+        if user and not is_fac_hod and not allow_colleague_email and email_arg != user_email:
+            raise APIError(403, "Signed-in account does not match the provided alumni_email.")
         matched_user = conn.execute(
             "SELECT * FROM users WHERE LOWER(email) = ? AND is_active = 1",
-            (str(payload["alumni_email"]).strip().lower(),),
+            (email_arg,),
         ).fetchone()
+        if matched_user and matched_user["global_role"] == "student":
+            raise APIError(403, "Active student accounts cannot be used for alumni contributions.")
 
-    explicit_org = str(payload.get(org_field) or payload.get("alumni_org") or payload.get("organization") or payload.get("company") or "").strip()
+    supplied_linkedin = _normalize_external_url(payload.get("alumni_linkedin", ""))
+    explicit_org = _clean_str(payload.get(org_field) or payload.get("alumni_org") or payload.get("organization") or payload.get("company")).strip()
     if matched_user:
-        batch_val = payload.get("alumni_batch")
-        batch_int = int(batch_val) if batch_val not in (None, "") else matched_user["batch_year"]
+        batch_int = _parse_int(
+            payload.get("alumni_batch"),
+            "alumni_batch",
+            min_val=1950,
+            max_val=2100,
+            default=matched_user["batch_year"],
+            allow_none=True,
+        )
         return {
             "user_id": matched_user["id"],
             "alumni_reg_no": matched_user["alumni_reg_no"] or "",
@@ -453,24 +753,30 @@ def _resolve_alumni_identity(
             "email": matched_user["email"].lower(),
             "batch_year": batch_int,
             "org": explicit_org or matched_user["company_or_title"] or "SIT Aeronautical Engineering Alumnus",
-            "linkedin_url": matched_user["linkedin_url"] or str(payload.get("alumni_linkedin", "")).strip(),
+            "linkedin_url": _normalize_external_url(matched_user["linkedin_url"] or "") or supplied_linkedin,
         }
 
     req_list = ["alumni_name", "alumni_email"]
     if org_field and not explicit_org:
         req_list.append(org_field)
     _require_fields(payload, req_list)
-    batch_val = payload.get("alumni_batch")
-    batch_int = int(batch_val) if batch_val not in (None, "") else None
+    batch_int = _parse_int(
+        payload.get("alumni_batch"),
+        "alumni_batch",
+        min_val=1950,
+        max_val=2100,
+        default=None,
+        allow_none=True,
+    )
     return {
-        "user_id": user["id"] if user else None,
+        "user_id": user["id"] if (user and user.get("global_role") in ("alumni", "hod", "faculty")) else None,
         "alumni_reg_no": "",
         "usn": "",
-        "name": str(payload["alumni_name"]).strip(),
-        "email": str(payload["alumni_email"]).strip().lower(),
+        "name": _clean_str(payload["alumni_name"]).strip(),
+        "email": _clean_str(payload["alumni_email"]).strip().lower(),
         "batch_year": batch_int,
         "org": explicit_org or "SIT Aeronautical Engineering Alumnus",
-        "linkedin_url": str(payload.get("alumni_linkedin", "")).strip(),
+        "linkedin_url": supplied_linkedin,
     }
 
 
@@ -478,9 +784,76 @@ def _resolve_participant_identity(
     conn: sqlite3.Connection,
     user: dict[str, Any] | None,
     payload: dict[str, Any],
+    *,
+    allow_unowned_usn: bool = False,
 ) -> tuple[str, str, str]:
     """Resolve student or alumnus participant (name, enrollment_no/alumni_code, email) with zero re-entry."""
-    ident = str(payload.get("participant_identifier") or payload.get("student_identifier") or payload.get("alumni_identifier") or "").strip().lower()
+    if user is not None and not auth.is_faculty_or_hod(user):
+        own_idents = {
+            str(x).strip().lower()
+            for x in (user.get("usn"), user.get("alumni_reg_no"), user.get("email"))
+            if x and str(x).strip()
+        }
+        own_codes = {
+            str(x).strip().lower()
+            for x in (user.get("usn"), user.get("alumni_reg_no"))
+            if x and str(x).strip()
+        }
+        user_email = str(user.get("email") or "").strip().lower()
+
+        has_ident_field = False
+        for field in ("participant_identifier", "student_identifier", "alumni_identifier"):
+            sup = _clean_str(payload.get(field)).strip().lower()
+            if sup:
+                has_ident_field = True
+                if sup not in own_idents:
+                    raise APIError(403, "Signed-in account does not match the provided participant identity.")
+
+        sup_email = _clean_str(payload.get("email")).strip().lower()
+        if sup_email and sup_email != user_email:
+            raise APIError(403, "Signed-in account does not match the provided participant identity.")
+
+        matched = conn.execute("SELECT * FROM users WHERE id = ? AND is_active = 1", (user["id"],)).fetchone()
+        if not matched:
+            raise APIError(401, "Active user account not found.")
+
+        sup_usn = _clean_str(payload.get("usn")).strip().lower()
+        if sup_usn and sup_usn not in own_codes:
+            if not allow_unowned_usn or has_ident_field or sup_email != user_email:
+                raise APIError(403, "Signed-in account does not match the provided participant identity.")
+            owner = conn.execute(
+                """
+                SELECT id FROM users
+                WHERE id != ?
+                  AND (LOWER(COALESCE(usn, '')) = ? OR LOWER(COALESCE(alumni_reg_no, '')) = ?)
+                LIMIT 1
+                """,
+                (user["id"], sup_usn, sup_usn),
+            ).fetchone()
+            if owner:
+                raise APIError(403, "Signed-in account does not match the provided participant identity.")
+            idt_owner = conn.execute(
+                """
+                SELECT student_user_id FROM idt_projects
+                WHERE UPPER(COALESCE(student_usn, '')) = ?
+                  AND (student_user_id IS NULL OR student_user_id != ?)
+                LIMIT 1
+                """,
+                (sup_usn.upper(), user["id"]),
+            ).fetchone()
+            if idt_owner:
+                raise APIError(403, "Signed-in account does not match the provided participant identity.")
+            student_name = _clean_str(payload.get("student_name")).strip() or matched["full_name"]
+            return student_name, sup_usn.upper(), matched["email"].lower()
+
+        code = (matched["usn"] or matched["alumni_reg_no"] or f"SIT-{matched['id']}").upper()
+        return matched["full_name"], code, matched["email"].lower()
+
+    ident = _clean_str(payload.get("participant_identifier") or payload.get("student_identifier") or payload.get("alumni_identifier")).strip().lower()
+    sup_name = _clean_str(payload.get("student_name")).strip()
+    sup_usn = _clean_str(payload.get("usn")).strip().upper()
+    sup_email = _clean_str(payload.get("email")).strip().lower()
+
     matched = None
     if ident:
         matched = conn.execute(
@@ -494,22 +867,73 @@ def _resolve_participant_identity(
         ).fetchone()
         if not matched:
             raise APIError(404, f"No registered SIT profile found for '{ident.upper()}'. Enter your Enrollment Number (USN), Alumni Code, or Email.")
-    elif user and not payload.get("usn") and not payload.get("student_name"):
+        if user is None:
+            matched_email = (matched["email"] or "").strip().lower()
+            if sup_email and sup_email != matched_email:
+                raise APIError(403, "Provided email does not match the registered participant identity.")
+            matched_codes = {
+                str(c).strip().upper()
+                for c in (matched["usn"], matched["alumni_reg_no"])
+                if c and str(c).strip()
+            }
+            if sup_usn and sup_usn not in matched_codes:
+                raise APIError(403, "Provided USN/Alumni Code does not match the registered participant identity.")
+    elif user and not sup_usn and not sup_name and (not sup_email or sup_email == (user.get("email") or "").strip().lower()):
         matched = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
-    elif payload.get("usn") and not payload.get("student_name"):
-        u_key = str(payload["usn"]).strip().lower()
+    elif user is not None and auth.is_faculty_or_hod(user) and sup_usn and not sup_name:
         matched = conn.execute(
             "SELECT * FROM users WHERE is_active = 1 AND (LOWER(COALESCE(usn, '')) = ? OR LOWER(COALESCE(alumni_reg_no, '')) = ?)",
-            (u_key, u_key),
+            (sup_usn.lower(), sup_usn.lower()),
         ).fetchone()
+    elif user is None:
+        if sup_usn:
+            usn_user = conn.execute(
+                """
+                SELECT * FROM users
+                WHERE UPPER(COALESCE(usn, '')) = ? OR UPPER(COALESCE(alumni_reg_no, '')) = ?
+                LIMIT 1
+                """,
+                (sup_usn, sup_usn),
+            ).fetchone()
+            if usn_user:
+                if not usn_user["is_active"] or (usn_user["email"] or "").strip().lower() != sup_email:
+                    raise APIError(403, "Provided USN/Alumni Code belongs to a registered SIT profile whose email does not match.")
+                matched = usn_user
+        if sup_email and not matched:
+            email_user = conn.execute(
+                "SELECT * FROM users WHERE LOWER(email) = ? LIMIT 1",
+                (sup_email,),
+            ).fetchone()
+            if email_user:
+                email_codes = {
+                    str(c).strip().upper()
+                    for c in (email_user["usn"], email_user["alumni_reg_no"])
+                    if c and str(c).strip()
+                }
+                if not email_user["is_active"] or not sup_usn or sup_usn not in email_codes:
+                    raise APIError(403, "Provided email belongs to a registered SIT profile whose USN/Alumni Code does not match.")
+                matched = email_user
+        if sup_usn:
+            idt_rows = conn.execute(
+                """
+                SELECT p.student_user_id, u.email AS owner_email
+                FROM idt_projects p
+                LEFT JOIN users u ON u.id = p.student_user_id
+                WHERE UPPER(COALESCE(p.student_usn, '')) = ?
+                """,
+                (sup_usn,),
+            ).fetchall()
+            for r in idt_rows:
+                if r["student_user_id"] is None or (r["owner_email"] or "").strip().lower() != sup_email:
+                    raise APIError(403, "Provided USN belongs to an existing SIT IDT Showcase record whose owner email does not match.")
 
     if matched:
         code = (matched["usn"] or matched["alumni_reg_no"] or f"SIT-{matched['id']}").upper()
         return matched["full_name"], code, matched["email"].lower()
 
-    student_name = str(payload.get("student_name") or (user["full_name"] if user else "")).strip()
-    usn = str(payload.get("usn") or (user.get("usn") or user.get("alumni_reg_no") if user else "")).strip().upper()
-    email = str(payload.get("email") or (user["email"] if user else "")).strip().lower()
+    student_name = sup_name or (user["full_name"] if user else "")
+    usn = (sup_usn or ((user.get("usn") or user.get("alumni_reg_no") or "") if user else "")).strip().upper()
+    email = (sup_email or (user["email"] if user else "")).strip().lower()
     if not student_name or not usn or not email:
         raise APIError(400, "Enter your Enrollment Number (USN) or Alumni Code, or provide name, USN, and email.")
     return student_name, usn, email
@@ -560,6 +984,15 @@ def get_hub_overview(conn: sqlite3.Connection, user: dict[str, Any] | None) -> d
         ).fetchall()
     ]
     idt_bundle = get_idt_showcase(conn, user)
+    open_challenges_cnt = conn.execute(
+        "SELECT COUNT(*) AS cnt FROM alumni_design_challenges WHERE status = 'open'"
+    ).fetchone()["cnt"]
+    active_jobs_cnt = conn.execute(
+        "SELECT COUNT(*) AS cnt FROM alumni_job_openings WHERE status = 'open'"
+    ).fetchone()["cnt"]
+    open_comp_needs_cnt = conn.execute(
+        "SELECT COUNT(*) AS cnt FROM component_requests WHERE approval_status = 'published' AND status IN ('open', 'pledged', 'partially_received')"
+    ).fetchone()["cnt"]
     return {
         "progress_posts": posts,
         "alumni": alumni_data,
@@ -569,6 +1002,13 @@ def get_hub_overview(conn: sqlite3.Connection, user: dict[str, Any] | None) -> d
         "idt_preview": [p for p in idt_bundle["projects"] if p["approval_status"] == "published"][:3],
         "idt_summary": idt_bundle["summary"],
         "idt_portal_url": SITMNG_IDT_PORTAL_URL,
+        "pulse": {
+            "latest_posts": len(posts),
+            "upcoming_workshops": len(alumni_data.get("upcoming_sessions", [])),
+            "open_challenges": open_challenges_cnt,
+            "active_jobs": active_jobs_cnt,
+            "open_component_needs": open_comp_needs_cnt,
+        },
     }
 
 
@@ -790,6 +1230,7 @@ def get_inventory(
 
     clauses = []
     params: list[Any] = []
+    allowed: list[str] | None = None
     if slug and slug in VALID_CLUBS:
         clauses.append("club_slug = ?")
         params.append(slug)
@@ -831,8 +1272,15 @@ def get_inventory(
             item["issued_qty"] = max(0, item["total_qty"] - item["available_qty"])
             _mask_inventory_donor(item, user)
 
-    tx_where = "WHERE t.club_slug = ?" if (slug and slug in VALID_CLUBS) else ""
-    tx_params = [slug] if (slug and slug in VALID_CLUBS) else []
+    if slug and slug in VALID_CLUBS:
+        tx_where = "WHERE t.club_slug = ?"
+        tx_params = [slug]
+    elif allowed is not None:
+        tx_where = f"WHERE t.club_slug IN ({','.join('?' for _ in allowed)})"
+        tx_params = list(allowed)
+    else:
+        tx_where = ""
+        tx_params = []
     tx_rows = conn.execute(
         f"""
         SELECT t.*, i.asset_tag, i.name AS item_name, i.unit, i.bin_location,
@@ -910,6 +1358,7 @@ def get_inventory_by_tag(conn: sqlite3.Connection, asset_tag: str, user: dict[st
 
 
 def create_inventory_item(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    _assert_non_monetary_payload(payload)
     _require_fields(payload, ["club_slug", "asset_tag", "name", "category", "total_qty", "bin_location"])
     slug = str(payload["club_slug"]).strip().lower()
     if slug not in VALID_CLUBS:
@@ -917,78 +1366,94 @@ def create_inventory_item(conn: sqlite3.Connection, user: dict[str, Any] | None,
     if not auth.can_manage_inventory(user, slug):
         raise APIError(403, "Only authorized Lab Custodians, Club Leads, Faculty, or HOD can add inventory components.")
 
-    try:
-        total_qty = int(payload["total_qty"])
-        if total_qty < 1:
-            raise ValueError()
-    except ValueError:
-        raise APIError(400, "Total quantity must be a positive integer.")
+    total_qty = _parse_int(payload.get("total_qty"), "total_qty", min_val=1, max_val=500)
 
-    item_type = str(payload.get("item_type", "returnable")).strip()
+    item_type = _clean_str(payload.get("item_type"), "returnable").strip()
     if item_type not in ("returnable", "consumable", "controlled", "xr_rig"):
         item_type = "returnable"
 
     asset_tag = str(payload["asset_tag"]).strip().upper()
-    existing = conn.execute("SELECT id FROM inventory_items WHERE UPPER(asset_tag) = ?", (asset_tag,)).fetchone()
-    if existing:
-        raise APIError(409, f"Asset tag {asset_tag} already exists.")
-
     default_img = "/static/images/gallery-sensors-kit.jpg" if slug == "saosc" else f"/static/images/club-{slug}.jpg"
-    cur = conn.execute(
-        """
-        INSERT INTO inventory_items (
-            club_slug, asset_tag, name, category, manufacturer, model_number, item_type,
-            total_qty, available_qty, unit, bin_location, condition_status, specs,
-            image_url, datasheet_url, allow_non_member_borrow, requires_faculty_signoff, updated_at
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Good', ?, ?, ?, ?, ?, ?)
-        """,
-        (
-            slug,
-            asset_tag,
-            str(payload["name"]).strip(),
-            str(payload["category"]).strip(),
-            str(payload.get("manufacturer", "")).strip(),
-            str(payload.get("model_number", "")).strip(),
-            item_type,
-            total_qty,
-            total_qty,
-            str(payload.get("unit", "units")).strip() or "units",
-            str(payload["bin_location"]).strip(),
-            str(payload.get("specs", "")).strip(),
-            str(payload.get("image_url", "")).strip() or default_img,
-            str(payload.get("datasheet_url", "")).strip(),
-            1 if payload.get("allow_non_member_borrow", True) else 0,
-            1 if (payload.get("requires_faculty_signoff") or item_type == "controlled") else 0,
-            now_ts(),
-        ),
-    )
-    new_item_id = cur.lastrowid
+    image_url = _normalize_external_url(payload.get("image_url", ""), allow_static=True) or default_img
+    datasheet_url = _normalize_external_url(payload.get("datasheet_url", ""), allow_static=True)
 
-    # Parse explicit serial numbers OR auto-generate clean serial units matching total_qty
-    raw_serials = str(payload.get("serial_numbers", "")).strip()
-    parsed_serials = [s.strip().upper() for s in re.split(r"[\n,;]+", raw_serials) if s.strip()] if raw_serials else []
+    raw_serials = _clean_str(payload.get("serial_numbers")).strip()
+    parsed_serials: list[str] = []
+    seen_serials: set[str] = set()
+    if raw_serials:
+        for s in re.split(r"[\n,;]+", raw_serials):
+            sn = s.strip().upper()
+            if sn and sn not in seen_serials:
+                seen_serials.add(sn)
+                parsed_serials.append(sn)
     serial_prefix = f"SN-{asset_tag}"
+    idx = len(parsed_serials) + 1
     while len(parsed_serials) < total_qty:
-        idx = len(parsed_serials) + 1
         candidate = f"{serial_prefix}-{idx:03d}"
-        if candidate not in parsed_serials:
+        idx += 1
+        if candidate not in seen_serials:
+            seen_serials.add(candidate)
             parsed_serials.append(candidate)
 
-    today = today_str()
-    for sn in parsed_serials[:total_qty]:
+    _begin_immediate(conn)
+    try:
+        existing = conn.execute("SELECT id FROM inventory_items WHERE UPPER(asset_tag) = ?", (asset_tag,)).fetchone()
+        if existing:
+            raise APIError(409, f"Asset tag {asset_tag} already exists.")
+
         try:
-            conn.execute(
+            cur = conn.execute(
                 """
-                INSERT INTO inventory_serial_units (item_id, serial_number, unit_status, assigned_to_usn, purchase_date, calibration_date, unit_notes)
-                VALUES (?, ?, 'Available', '', ?, ?, 'Registered in lab vault')
+                INSERT INTO inventory_items (
+                    club_slug, asset_tag, name, category, manufacturer, model_number, item_type,
+                    total_qty, available_qty, unit, bin_location, condition_status, specs,
+                    image_url, datasheet_url, allow_non_member_borrow, requires_faculty_signoff, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Good', ?, ?, ?, ?, ?, ?)
                 """,
-                (new_item_id, sn, today, today),
+                (
+                    slug,
+                    asset_tag,
+                    str(payload["name"]).strip(),
+                    str(payload["category"]).strip(),
+                    _clean_str(payload.get("manufacturer")).strip(),
+                    _clean_str(payload.get("model_number")).strip(),
+                    item_type,
+                    total_qty,
+                    total_qty,
+                    _clean_str(payload.get("unit"), "units").strip() or "units",
+                    str(payload["bin_location"]).strip(),
+                    _clean_str(payload.get("specs")).strip(),
+                    image_url,
+                    datasheet_url,
+                    1 if _parse_bool(payload.get("allow_non_member_borrow"), default=True) else 0,
+                    1 if (_parse_bool(payload.get("requires_faculty_signoff"), default=False) or item_type == "controlled") else 0,
+                    now_ts(),
+                ),
             )
         except sqlite3.IntegrityError:
-            raise APIError(409, f"Serial number '{sn}' is already registered to another unit.")
+            raise APIError(409, f"Asset tag {asset_tag} already exists.")
+        new_item_id = cur.lastrowid
 
-    conn.commit()
+        today = today_str()
+        for sn in parsed_serials[:total_qty]:
+            try:
+                conn.execute(
+                    """
+                    INSERT INTO inventory_serial_units (item_id, serial_number, unit_status, assigned_to_usn, purchase_date, calibration_date, unit_notes)
+                    VALUES (?, ?, 'Available', '', ?, ?, 'Registered in lab vault')
+                    """,
+                    (new_item_id, sn, today, today),
+                )
+            except sqlite3.IntegrityError:
+                raise APIError(409, f"Serial number '{sn}' is already registered to another unit.")
+
+        conn.commit()
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
+
     item = dict(conn.execute("SELECT * FROM inventory_items WHERE id = ?", (new_item_id,)).fetchone())
     item["serial_units"] = [
         dict(s) for s in conn.execute("SELECT * FROM inventory_serial_units WHERE item_id = ?", (new_item_id,)).fetchall()
@@ -996,23 +1461,18 @@ def create_inventory_item(conn: sqlite3.Connection, user: dict[str, Any] | None,
     return {"item": item, "message": f"Component {asset_tag} registered with {total_qty} serialized unit(s)."}
 
 
-def issue_inventory_item(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
-    _require_fields(payload, ["purpose"])
-    if not payload.get("item_id") and not payload.get("asset_tag"):
-        raise APIError(400, "Provide item_id or asset_tag.")
+def _issue_inventory_item_tx(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    """Execute inventory issue/deduction inside caller's active BEGIN IMMEDIATE transaction (no commit)."""
+    qty = _parse_int(payload.get("quantity"), "quantity", min_val=1, max_val=10000, default=1, allow_none=True)
 
-    if payload.get("participant_identifier") and not payload.get("borrower_usn"):
-        b_name, b_usn, b_email = _resolve_participant_identity(conn, None, {"participant_identifier": payload["participant_identifier"]})
-        payload = {**payload, "borrower_name": b_name, "borrower_usn": b_usn, "borrower_email": b_email}
-    else:
-        _require_fields(payload, ["borrower_name", "borrower_usn"])
-
-    if payload.get("item_id"):
-        item = conn.execute("SELECT * FROM inventory_items WHERE id = ?", (int(payload["item_id"]),)).fetchone()
+    raw_item_id = payload.get("item_id")
+    if raw_item_id is not None and raw_item_id != "":
+        item_id = _parse_int(raw_item_id, "item_id", min_val=1, max_val=SQLITE_INT_MAX)
+        item = conn.execute("SELECT * FROM inventory_items WHERE id = ?", (item_id,)).fetchone()
     else:
         item = conn.execute(
             "SELECT * FROM inventory_items WHERE UPPER(asset_tag) = ?",
-            (str(payload["asset_tag"]).strip().upper(),),
+            (_clean_str(payload.get("asset_tag")).strip().upper(),),
         ).fetchone()
 
     if not item:
@@ -1025,19 +1485,12 @@ def issue_inventory_item(conn: sqlite3.Connection, user: dict[str, Any] | None, 
     if item["requires_faculty_signoff"] and not auth.is_faculty_or_hod(user):
         raise APIError(403, "This controlled/high-risk item requires Faculty Coordinator or HOD sign-off to issue.")
 
-    try:
-        qty = int(payload.get("quantity", 1))
-        if qty < 1:
-            raise ValueError()
-    except ValueError:
-        raise APIError(400, "Quantity must be at least 1.")
-
     if item["available_qty"] < qty:
         raise APIError(400, f"Insufficient stock. Only {item['available_qty']} {item['unit']} available.")
 
     borrower_usn = str(payload["borrower_usn"]).strip().upper()
     borrower_name = str(payload["borrower_name"]).strip()
-    borrower_email = str(payload.get("borrower_email", "")).strip()
+    borrower_email = _clean_str(payload.get("borrower_email")).strip()
 
     member_row = conn.execute(
         """
@@ -1058,12 +1511,12 @@ def issue_inventory_item(conn: sqlite3.Connection, user: dict[str, Any] | None, 
     is_consumable = item["item_type"] in ("consumable", "controlled")
     tx_type = "consume" if is_consumable else "issue"
     tx_status = "consumed" if is_consumable else "issued"
-    due_date = None if is_consumable else str(payload.get("due_date", "")).strip()
+    due_date = None if is_consumable else _clean_str(payload.get("due_date")).strip()
     if not is_consumable and not due_date:
         raise APIError(400, "Expected return due_date is required for returnable hardware.")
 
     # Allocate specific serial number(s) from inventory_serial_units
-    chosen_sn = str(payload.get("serial_number", "")).strip().upper()
+    chosen_sn = _clean_str(payload.get("serial_number")).strip().upper()
     allocated_serials: list[str] = []
     if chosen_sn:
         sn_row = conn.execute(
@@ -1084,10 +1537,13 @@ def issue_inventory_item(conn: sqlite3.Connection, user: dict[str, Any] | None, 
 
     new_unit_status = "Consumed" if is_consumable else "Issued"
     for sn in allocated_serials:
-        conn.execute(
-            "UPDATE inventory_serial_units SET unit_status = ?, assigned_to_usn = ? WHERE serial_number = ?",
-            (new_unit_status, borrower_usn, sn),
+        cur_sn = conn.execute(
+            "UPDATE inventory_serial_units SET unit_status = ?, assigned_to_usn = ? "
+            "WHERE item_id = ? AND serial_number = ? AND unit_status = 'Available'",
+            (new_unit_status, borrower_usn, item["id"], sn),
         )
+        if cur_sn.rowcount != 1:
+            raise APIError(409, f"Serial unit {sn} is no longer available.")
     serial_str = ", ".join(allocated_serials)
 
     now = now_ts()
@@ -1118,14 +1574,16 @@ def issue_inventory_item(conn: sqlite3.Connection, user: dict[str, Any] | None, 
             now if is_consumable else None,
             user["id"] if is_consumable else None,
             "Consumed" if is_consumable else None,
-            str(payload.get("notes", "")).strip(),
+            _clean_str(payload.get("notes")).strip(),
         ),
     )
-    conn.execute(
-        "UPDATE inventory_items SET available_qty = available_qty - ?, updated_at = ? WHERE id = ?",
-        (qty, now, item["id"]),
+    cur_inv = conn.execute(
+        "UPDATE inventory_items SET available_qty = available_qty - ?, updated_at = ? "
+        "WHERE id = ? AND available_qty >= ?",
+        (qty, now, item["id"], qty),
     )
-    conn.commit()
+    if cur_inv.rowcount == 0:
+        raise APIError(400, f"Insufficient stock. Only {item['available_qty']} {item['unit']} available.")
 
     tx = _enrich_transaction(
         conn.execute(
@@ -1146,64 +1604,101 @@ def issue_inventory_item(conn: sqlite3.Connection, user: dict[str, Any] | None, 
     return {"transaction": tx, "message": f"{qty} {item['unit']} of {item['asset_tag']}{sn_note} {action_label} to {borrower_name} ({borrower_usn})."}
 
 
-def return_inventory_item(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
-    _require_fields(payload, ["transaction_id", "return_condition"])
-    tx_id = int(payload["transaction_id"])
-    row = conn.execute("SELECT * FROM inventory_transactions WHERE id = ?", (tx_id,)).fetchone()
-    if not row:
-        raise APIError(404, "Logbook entry not found.")
-    if row["status"] != "issued":
-        raise APIError(400, "This logbook entry is already closed.")
+def issue_inventory_item(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    _assert_non_monetary_payload(payload)
+    _require_fields(payload, ["purpose"])
+    has_item_id = payload.get("item_id") is not None and payload.get("item_id") != ""
+    if not has_item_id and not _clean_str(payload.get("asset_tag")).strip():
+        raise APIError(400, "Provide item_id or asset_tag.")
 
-    slug = row["club_slug"]
-    if not auth.can_manage_inventory(user, slug):
-        raise APIError(403, f"Only selected {slug.upper()} custodians, leads, faculty, or HOD can log returns.")
+    if payload.get("participant_identifier") and not payload.get("borrower_usn"):
+        b_name, b_usn, b_email = _resolve_participant_identity(conn, None, {"participant_identifier": payload["participant_identifier"]})
+        payload = {**payload, "borrower_name": b_name, "borrower_usn": b_usn, "borrower_email": b_email}
+    else:
+        _require_fields(payload, ["borrower_name", "borrower_usn"])
+
+    _parse_int(payload.get("quantity"), "quantity", min_val=1, max_val=10000, default=1, allow_none=True)
+
+    _begin_immediate(conn)
+    try:
+        res = _issue_inventory_item_tx(conn, user, payload)
+        conn.commit()
+        return res
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
+
+
+def return_inventory_item(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    _assert_non_monetary_payload(payload)
+    _require_fields(payload, ["transaction_id", "return_condition"])
+    tx_id = _parse_int(payload.get("transaction_id"), "transaction_id", min_val=1, max_val=SQLITE_INT_MAX)
 
     condition = str(payload["return_condition"]).strip()
-    if condition not in ("Good", "Needs Calibration", "Damaged"):
-        raise APIError(400, "return_condition must be 'Good', 'Needs Calibration', or 'Damaged'.")
 
-    new_status = "damaged_return" if condition == "Damaged" else "returned"
-    note_addition = str(payload.get("notes", "")).strip()
-    combined_notes = f"{row['notes']} | Return: {note_addition}".strip(" |") if note_addition else row["notes"]
-    now = now_ts()
+    _begin_immediate(conn)
+    try:
+        row = conn.execute("SELECT * FROM inventory_transactions WHERE id = ?", (tx_id,)).fetchone()
+        if not row:
+            raise APIError(404, "Logbook entry not found.")
+        if row["status"] != "issued":
+            raise APIError(400, "This logbook entry is already closed.")
 
-    conn.execute(
-        """
-        UPDATE inventory_transactions
-        SET status = ?, returned_at = ?, returned_to = ?, return_condition = ?, notes = ?
-        WHERE id = ?
-        """,
-        (new_status, now, user["id"], condition, combined_notes, tx_id),
-    )
+        slug = row["club_slug"]
+        if not auth.can_manage_inventory(user, slug):
+            raise APIError(403, f"Only selected {slug.upper()} custodians, leads, faculty, or HOD can log returns.")
 
-    # Restore tracked serial unit statuses
-    unit_target_status = "Damaged" if condition == "Damaged" else ("Needs Calibration" if condition == "Needs Calibration" else "Available")
-    serials = [s.strip() for s in (row["serial_number"] or "").split(",") if s.strip()]
-    for sn in serials:
-        conn.execute(
-            "UPDATE inventory_serial_units SET unit_status = ?, assigned_to_usn = '' WHERE serial_number = ?",
-            (unit_target_status, sn),
-        )
+        if condition not in ("Good", "Needs Calibration", "Damaged"):
+            raise APIError(400, "return_condition must be 'Good', 'Needs Calibration', or 'Damaged'.")
 
-    if condition == "Damaged":
-        conn.execute(
-            "UPDATE inventory_items SET condition_status = 'Damaged', updated_at = ? WHERE id = ?",
-            (now, row["item_id"]),
-        )
-    else:
-        item_cond = "Needs Calibration" if condition == "Needs Calibration" else "Good"
-        conn.execute(
+        new_status = "damaged_return" if condition == "Damaged" else "returned"
+        note_addition = _clean_str(payload.get("notes")).strip()
+        combined_notes = f"{row['notes']} | Return: {note_addition}".strip(" |") if note_addition else row["notes"]
+        now = now_ts()
+
+        cur_ret = conn.execute(
             """
-            UPDATE inventory_items
-            SET available_qty = MIN(total_qty, available_qty + ?),
-                condition_status = ?,
-                updated_at = ?
-            WHERE id = ?
+            UPDATE inventory_transactions
+            SET status = ?, returned_at = ?, returned_to = ?, return_condition = ?, notes = ?
+            WHERE id = ? AND status = 'issued'
             """,
-            (row["quantity"], item_cond, now, row["item_id"]),
+            (new_status, now, user["id"], condition, combined_notes, tx_id),
         )
-    conn.commit()
+        if cur_ret.rowcount == 0:
+            raise APIError(400, "This logbook entry is already closed.")
+
+        # Restore tracked serial unit statuses
+        unit_target_status = "Damaged" if condition == "Damaged" else ("Needs Calibration" if condition == "Needs Calibration" else "Available")
+        serials = [s.strip() for s in (row["serial_number"] or "").split(",") if s.strip()]
+        for sn in serials:
+            conn.execute(
+                "UPDATE inventory_serial_units SET unit_status = ?, assigned_to_usn = '' WHERE item_id = ? AND serial_number = ?",
+                (unit_target_status, row["item_id"], sn),
+            )
+
+        if condition == "Damaged":
+            conn.execute(
+                "UPDATE inventory_items SET condition_status = 'Damaged', updated_at = ? WHERE id = ?",
+                (now, row["item_id"]),
+            )
+        else:
+            item_cond = "Needs Calibration" if condition == "Needs Calibration" else "Good"
+            conn.execute(
+                """
+                UPDATE inventory_items
+                SET available_qty = MIN(total_qty, available_qty + ?),
+                    condition_status = ?,
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                (row["quantity"], item_cond, now, row["item_id"]),
+            )
+        conn.commit()
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
     return {"message": f"Return recorded ({condition}) and digital logbook closed."}
 
 
@@ -1283,11 +1778,12 @@ def get_alumni_overview(conn: sqlite3.Connection, user: dict[str, Any] | None, c
 
 
 def submit_alumni_contribution(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    _assert_non_monetary_payload(payload)
     _require_fields(
         payload,
         ["club_slug", "contribution_type", "title", "abstract", "delivery_mode", "proposed_date"],
     )
-    if not payload.get("non_monetary_confirmed"):
+    if not _parse_bool(payload.get("non_monetary_confirmed"), default=False):
         raise APIError(
             400,
             "Please confirm that this contribution is strictly knowledge/workshop/mentorship-based (no monetary contribution).",
@@ -1307,7 +1803,7 @@ def submit_alumni_contribution(conn: sqlite3.Connection, user: dict[str, Any] | 
     if mode not in VALID_DELIVERY_MODES:
         raise APIError(400, f"Invalid delivery_mode. Choose from: {', '.join(VALID_DELIVERY_MODES)}")
 
-    max_seats = int(payload.get("max_seats") or 40)
+    max_seats = _parse_int(payload.get("max_seats"), "max_seats", min_val=1, max_val=1000, default=40, allow_none=True)
 
     cur = conn.execute(
         """
@@ -1330,8 +1826,8 @@ def submit_alumni_contribution(conn: sqlite3.Connection, user: dict[str, Any] | 
             str(payload["abstract"]).strip(),
             mode,
             str(payload["proposed_date"]).strip(),
-            str(payload.get("duration_hours", "2 Hours")).strip() or "2 Hours",
-            str(payload.get("prerequisites", "Open to selected club members and Aero students")).strip(),
+            _clean_str(payload.get("duration_hours"), "2 Hours").strip() or "2 Hours",
+            _clean_str(payload.get("prerequisites"), "Open to selected club members and Aero students").strip(),
             max(5, min(max_seats, 300)),
             now_ts(),
         ),
@@ -1353,32 +1849,53 @@ def review_alumni_contribution(
 ) -> dict[str, Any]:
     if not auth.can_approve_alumni(user):
         raise APIError(403, "Only HOD or Faculty Coordinators can approve or update alumni sessions.")
+    _assert_non_monetary_payload(payload)
 
-    decision = str(payload.get("status", "")).strip().lower()
+    decision = _clean_str(payload.get("status")).strip().lower()
     if decision not in ("approved", "completed", "declined"):
         raise APIError(400, "Status must be approved, completed, or declined.")
 
-    row = conn.execute("SELECT id FROM alumni_contributions WHERE id = ?", (contribution_id,)).fetchone()
-    if not row:
-        raise APIError(404, "Alumni contribution proposal not found.")
+    allowed_from = {
+        "approved": ("pending",),
+        "completed": ("approved",),
+        "declined": ("pending", "approved"),
+    }
+    review_note = _clean_str(payload.get("review_note")).strip()
+    impact_summary = _clean_str(payload.get("impact_summary")).strip()
 
-    conn.execute(
-        """
-        UPDATE alumni_contributions
-        SET status = ?, approved_by = ?, review_note = ?,
-            impact_summary = CASE WHEN ? != '' THEN ? ELSE impact_summary END
-        WHERE id = ?
-        """,
-        (
-            decision,
-            user["id"],
-            str(payload.get("review_note", "")).strip(),
-            str(payload.get("impact_summary", "")).strip(),
-            str(payload.get("impact_summary", "")).strip(),
-            contribution_id,
-        ),
-    )
-    conn.commit()
+    _begin_immediate(conn)
+    try:
+        row = conn.execute("SELECT id, status FROM alumni_contributions WHERE id = ?", (contribution_id,)).fetchone()
+        if not row:
+            raise APIError(404, "Alumni contribution proposal not found.")
+        current_status = row["status"]
+        if current_status not in allowed_from[decision]:
+            raise APIError(409, f"Alumni contribution is already '{current_status}' and cannot transition to '{decision}'.")
+
+        cur = conn.execute(
+            """
+            UPDATE alumni_contributions
+            SET status = ?, approved_by = ?, review_note = ?,
+                impact_summary = CASE WHEN ? != '' THEN ? ELSE impact_summary END
+            WHERE id = ? AND status = ?
+            """,
+            (
+                decision,
+                user["id"],
+                review_note,
+                impact_summary,
+                impact_summary,
+                contribution_id,
+                current_status,
+            ),
+        )
+        if cur.rowcount == 0:
+            raise APIError(409, "Alumni contribution status changed concurrently.")
+        conn.commit()
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
     return {"message": f"Alumni session marked as {decision}."}
 
 
@@ -1388,33 +1905,42 @@ def register_for_workshop(
     contribution_id: int,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
-    session = conn.execute(
-        "SELECT * FROM alumni_contributions WHERE id = ? AND status = 'approved'",
-        (contribution_id,),
-    ).fetchone()
-    if not session:
-        raise APIError(404, "Approved alumni session not found.")
-
-    student_name, usn, email = _resolve_participant_identity(conn, user, payload)
-
-    current_count = conn.execute(
-        "SELECT COUNT(*) AS cnt FROM workshop_registrations WHERE contribution_id = ?",
-        (contribution_id,),
-    ).fetchone()["cnt"]
-    if current_count >= session["max_seats"]:
-        raise APIError(400, "This session has reached maximum seat capacity.")
-
+    _assert_non_monetary_payload(payload)
+    _begin_immediate(conn)
     try:
-        conn.execute(
-            """
-            INSERT INTO workshop_registrations (contribution_id, student_name, usn, email, registered_at)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            (contribution_id, student_name, usn, email, now_ts()),
-        )
-        conn.commit()
-    except sqlite3.IntegrityError:
-        raise APIError(409, f"{usn} is already registered for this session.")
+        session = conn.execute(
+            "SELECT * FROM alumni_contributions WHERE id = ? AND status = 'approved'",
+            (contribution_id,),
+        ).fetchone()
+        if not session:
+            raise APIError(404, "Approved alumni session not found.")
+
+        student_name, usn, email = _resolve_participant_identity(conn, user, payload)
+
+        current_count = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM workshop_registrations WHERE contribution_id = ?",
+            (contribution_id,),
+        ).fetchone()["cnt"]
+        if current_count >= session["max_seats"]:
+            raise APIError(400, "This session has reached maximum seat capacity.")
+
+        try:
+            conn.execute(
+                """
+                INSERT INTO workshop_registrations (contribution_id, student_name, usn, email, registered_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (contribution_id, student_name, usn, email, now_ts()),
+            )
+            conn.commit()
+        except sqlite3.IntegrityError:
+            if conn.in_transaction:
+                conn.rollback()
+            raise APIError(409, f"{usn} is already registered for this session.")
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
 
     return {
         "participant_name": student_name,
@@ -1424,6 +1950,7 @@ def register_for_workshop(
 
 
 def create_expertise_need(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    _assert_non_monetary_payload(payload)
     _require_fields(payload, ["club_slug", "title", "contribution_type", "description", "target_timeframe"])
     slug = str(payload["club_slug"]).strip().lower()
     if slug not in VALID_CLUBS:
@@ -1451,53 +1978,66 @@ def create_expertise_need(conn: sqlite3.Connection, user: dict[str, Any] | None,
 
 
 def volunteer_for_need(conn: sqlite3.Connection, user: dict[str, Any] | None, need_id: int, payload: dict[str, Any]) -> dict[str, Any]:
-    need = conn.execute("SELECT * FROM expertise_needs WHERE id = ?", (need_id,)).fetchone()
-    if not need:
-        raise APIError(404, "Expertise need not found.")
-    if need["status"] != "open":
-        raise APIError(400, "This expertise need has already been matched.")
-
+    _assert_non_monetary_payload(payload)
     _require_fields(payload, ["proposed_date", "delivery_mode"])
-    if not payload.get("non_monetary_confirmed"):
+    delivery_mode = str(payload["delivery_mode"]).strip()
+    if delivery_mode not in VALID_DELIVERY_MODES:
+        raise APIError(400, f"Invalid delivery_mode. Choose from: {', '.join(VALID_DELIVERY_MODES)}")
+    if not _parse_bool(payload.get("non_monetary_confirmed"), default=False):
         raise APIError(400, "Please confirm this is a non-monetary knowledge contribution.")
 
-    alum = _resolve_alumni_identity(conn, user, payload, org_field="alumni_org")
-    alumni_name = alum["name"]
-    batch = alum["batch_year"]
-    label = f"{alumni_name} (Batch {batch})" if batch else alumni_name
+    _begin_immediate(conn)
+    try:
+        need = conn.execute("SELECT * FROM expertise_needs WHERE id = ?", (need_id,)).fetchone()
+        if not need:
+            raise APIError(404, "Expertise need not found.")
+        if need["status"] != "open":
+            raise APIError(400, "This expertise need has already been matched.")
 
-    # Mark need as matched AND create a linked pending alumni workshop/tech talk proposal
-    conn.execute(
-        "UPDATE expertise_needs SET status = 'matched', matched_alumni_name = ? WHERE id = ?",
-        (label, need_id),
-    )
-    conn.execute(
-        """
-        INSERT INTO alumni_contributions (
-            club_slug, alumni_user_id, alumni_name, alumni_email, alumni_batch, alumni_org,
-            contribution_type, title, abstract, delivery_mode, proposed_date, duration_hours,
-            prerequisites, max_seats, status, non_monetary_confirmed, created_at
+        alum = _resolve_alumni_identity(conn, user, payload, org_field="alumni_org", allow_colleague_email=True)
+        alumni_name = alum["name"]
+        batch = alum["batch_year"]
+        label = f"{alumni_name} (Batch {batch})" if batch else alumni_name
+
+        # Mark need as matched AND create a linked pending alumni workshop/tech talk proposal
+        cur_need = conn.execute(
+            "UPDATE expertise_needs SET status = 'matched', matched_alumni_name = ? WHERE id = ? AND status = 'open'",
+            (label, need_id),
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 45, 'pending', 1, ?)
-        """,
-        (
-            need["club_slug"],
-            alum["user_id"],
-            alumni_name,
-            alum["email"],
-            batch,
-            alum["org"],
-            need["contribution_type"] if need["contribution_type"] in VALID_CONTRIBUTION_TYPES else "Hands-On Workshop",
-            need["title"],
-            f"Volunteered for lab need: {need['description']}\n\nAlumni note: {str(payload.get('note', '')).strip()}",
-            str(payload["delivery_mode"]).strip(),
-            str(payload["proposed_date"]).strip(),
-            str(payload.get("duration_hours", "2 Hours")).strip() or "2 Hours",
-            "Open to requesting club members & Aero students",
-            now_ts(),
-        ),
-    )
-    conn.commit()
+        if cur_need.rowcount == 0:
+            raise APIError(400, "This expertise need has already been matched.")
+
+        conn.execute(
+            """
+            INSERT INTO alumni_contributions (
+                club_slug, alumni_user_id, alumni_name, alumni_email, alumni_batch, alumni_org,
+                contribution_type, title, abstract, delivery_mode, proposed_date, duration_hours,
+                prerequisites, max_seats, status, non_monetary_confirmed, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 45, 'pending', 1, ?)
+            """,
+            (
+                need["club_slug"],
+                alum["user_id"],
+                alumni_name,
+                alum["email"],
+                batch,
+                alum["org"],
+                need["contribution_type"] if need["contribution_type"] in VALID_CONTRIBUTION_TYPES else "Hands-On Workshop",
+                need["title"],
+                f"Volunteered for lab need: {need['description']}\n\nAlumni note: {_clean_str(payload.get('note')).strip()}",
+                delivery_mode,
+                str(payload["proposed_date"]).strip(),
+                _clean_str(payload.get("duration_hours"), "2 Hours").strip() or "2 Hours",
+                "Open to requesting club members & Aero students",
+                now_ts(),
+            ),
+        )
+        conn.commit()
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
     return {
         "alumni_name": alumni_name,
         "alumni_reg_no": alum["alumni_reg_no"],
@@ -1516,6 +2056,7 @@ def create_progress_post(conn: sqlite3.Connection, user: dict[str, Any] | None, 
         raise APIError(400, "Invalid club.")
     if not auth.is_club_member(user, slug):
         raise APIError(403, f"Only selected {slug.upper()} members, faculty, or HOD can publish lab progress updates.")
+    _assert_non_monetary_payload(payload)
 
     cur = conn.execute(
         """
@@ -1527,7 +2068,7 @@ def create_progress_post(conn: sqlite3.Connection, user: dict[str, Any] | None, 
             str(payload["title"]).strip(),
             str(payload["category"]).strip(),
             str(payload["summary"]).strip(),
-            str(payload.get("metrics_badge", "")).strip(),
+            _clean_str(payload.get("metrics_badge")).strip(),
             user["id"],
             now_ts(),
         ),
@@ -1539,52 +2080,65 @@ def create_progress_post(conn: sqlite3.Connection, user: dict[str, Any] | None, 
 def add_saosc_fleet_entry(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
     if not auth.is_club_member(user, "saosc"):
         raise APIError(403, "Only selected SAOSC members can log fleet updates.")
+    _assert_non_monetary_payload(payload)
     _require_fields(payload, ["callsign", "aircraft_name", "platform_type", "flight_stack"])
-    callsign = str(payload["callsign"]).strip().upper()
-    existing = conn.execute("SELECT id FROM saosc_fleet WHERE UPPER(callsign) = ?", (callsign,)).fetchone()
-    if existing:
-        conn.execute(
-            """
-            UPDATE saosc_fleet
-            SET status = ?, battery_cycles = ?, last_flight_note = ?, competition_target = ?, updated_at = ?
-            WHERE id = ?
-            """,
-            (
-                str(payload.get("status", "Flight Ready")).strip(),
-                int(payload.get("battery_cycles", 0)),
-                str(payload.get("last_flight_note", "")).strip(),
-                str(payload.get("competition_target", "")).strip(),
-                now_ts(),
-                existing["id"],
-            ),
-        )
-        conn.commit()
-        return {"message": f"Flight log updated for {callsign}."}
+    battery_cycles = _parse_int(payload.get("battery_cycles"), "battery_cycles", min_val=0, max_val=100000, default=0, allow_none=True)
 
-    conn.execute(
-        """
-        INSERT INTO saosc_fleet (callsign, aircraft_name, platform_type, flight_stack, status, battery_cycles, last_flight_note, competition_target, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        (
-            callsign,
-            str(payload["aircraft_name"]).strip(),
-            str(payload["platform_type"]).strip(),
-            str(payload["flight_stack"]).strip(),
-            str(payload.get("status", "Flight Ready")).strip(),
-            int(payload.get("battery_cycles", 0)),
-            str(payload.get("last_flight_note", "")).strip(),
-            str(payload.get("competition_target", "")).strip(),
-            now_ts(),
-        ),
-    )
-    conn.commit()
+    callsign = str(payload["callsign"]).strip().upper()
+    _begin_immediate(conn)
+    try:
+        existing = conn.execute("SELECT id FROM saosc_fleet WHERE UPPER(callsign) = ?", (callsign,)).fetchone()
+        if existing:
+            conn.execute(
+                """
+                UPDATE saosc_fleet
+                SET status = ?, battery_cycles = ?, last_flight_note = ?, competition_target = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    _clean_str(payload.get("status"), "Flight Ready").strip(),
+                    battery_cycles,
+                    _clean_str(payload.get("last_flight_note")).strip(),
+                    _clean_str(payload.get("competition_target")).strip(),
+                    now_ts(),
+                    existing["id"],
+                ),
+            )
+            conn.commit()
+            return {"message": f"Flight log updated for {callsign}."}
+
+        try:
+            conn.execute(
+                """
+                INSERT INTO saosc_fleet (callsign, aircraft_name, platform_type, flight_stack, status, battery_cycles, last_flight_note, competition_target, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    callsign,
+                    str(payload["aircraft_name"]).strip(),
+                    str(payload["platform_type"]).strip(),
+                    str(payload["flight_stack"]).strip(),
+                    _clean_str(payload.get("status"), "Flight Ready").strip(),
+                    battery_cycles,
+                    _clean_str(payload.get("last_flight_note")).strip(),
+                    _clean_str(payload.get("competition_target")).strip(),
+                    now_ts(),
+                ),
+            )
+        except sqlite3.IntegrityError:
+            raise APIError(409, f"Aircraft callsign {callsign} already exists.")
+        conn.commit()
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
     return {"message": f"Aircraft {callsign} added to SAOSC fleet tracker."}
 
 
 def submit_lakshya_safety(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
     if not auth.is_club_member(user, "lakshya"):
         raise APIError(403, "Only selected Lakshya members can submit propulsion/static-fire safety checklists.")
+    _assert_non_monetary_payload(payload)
     _require_fields(payload, ["mission_code", "activity_title", "propellant_class", "checklist_summary"])
     cur = conn.execute(
         """
@@ -1608,21 +2162,39 @@ def submit_lakshya_safety(conn: sqlite3.Connection, user: dict[str, Any] | None,
 def review_lakshya_safety(conn: sqlite3.Connection, user: dict[str, Any] | None, clearance_id: int, payload: dict[str, Any]) -> dict[str, Any]:
     if not auth.can_approve_safety(user):
         raise APIError(403, "Only Faculty Coordinator or HOD can sign off Lakshya propulsion safety clearances.")
-    decision = str(payload.get("status", "")).strip().lower()
+    _assert_non_monetary_payload(payload)
+    decision = _clean_str(payload.get("status")).strip().lower()
     if decision not in ("approved", "flagged"):
         raise APIError(400, "Decision must be approved or flagged.")
-    conn.execute(
-        "UPDATE lakshya_safety_clearances SET status = ?, approved_by = ?, decision_note = ? WHERE id = ?",
-        (decision, user["id"], str(payload.get("decision_note", "")).strip(), clearance_id),
-    )
-    conn.commit()
+    decision_note = _clean_str(payload.get("decision_note")).strip()
+
+    _begin_immediate(conn)
+    try:
+        row = conn.execute("SELECT id, status FROM lakshya_safety_clearances WHERE id = ?", (clearance_id,)).fetchone()
+        if not row:
+            raise APIError(404, "Safety clearance record not found.")
+        if row["status"] != "pending":
+            raise APIError(409, f"Safety clearance #{clearance_id} has already been reviewed ({row['status']}).")
+        cur = conn.execute(
+            "UPDATE lakshya_safety_clearances SET status = ?, approved_by = ?, decision_note = ? WHERE id = ? AND status = 'pending'",
+            (decision, user["id"], decision_note, clearance_id),
+        )
+        if cur.rowcount == 0:
+            raise APIError(409, f"Safety clearance #{clearance_id} has already been reviewed.")
+        conn.commit()
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
     return {"message": f"Safety clearance #{clearance_id} marked {decision}."}
 
 
 def submit_lakshya_print_job(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
     if not auth.is_club_member(user, "lakshya"):
         raise APIError(403, "Only selected Lakshya members can queue 3D print jobs.")
+    _assert_non_monetary_payload(payload)
     _require_fields(payload, ["part_name", "mission_code", "material", "estimated_grams"])
+    estimated_grams = _parse_int(payload.get("estimated_grams"), "estimated_grams", min_val=1, max_val=50000)
     cur = conn.execute(
         """
         INSERT INTO lakshya_print_jobs (part_name, mission_code, material, estimated_grams, requester_name, requester_usn, status, created_at)
@@ -1632,7 +2204,7 @@ def submit_lakshya_print_job(conn: sqlite3.Connection, user: dict[str, Any] | No
             str(payload["part_name"]).strip(),
             str(payload["mission_code"]).strip().upper(),
             str(payload["material"]).strip(),
-            int(payload["estimated_grams"]),
+            estimated_grams,
             user["full_name"],
             user.get("usn") or "LAK-MEM",
             now_ts(),
@@ -1645,17 +2217,27 @@ def submit_lakshya_print_job(conn: sqlite3.Connection, user: dict[str, Any] | No
 def update_lakshya_print_job(conn: sqlite3.Connection, user: dict[str, Any] | None, job_id: int, payload: dict[str, Any]) -> dict[str, Any]:
     if not auth.can_manage_inventory(user, "lakshya"):
         raise APIError(403, "Only Lakshya leads/custodians, faculty, or HOD can update print queue status.")
-    status = str(payload.get("status", "")).strip()
+    _assert_non_monetary_payload(payload)
+    status = _clean_str(payload.get("status")).strip()
     if status not in ("Queued", "Printing", "Completed"):
         raise APIError(400, "Invalid print job status.")
-    conn.execute("UPDATE lakshya_print_jobs SET status = ? WHERE id = ?", (status, job_id))
-    conn.commit()
+    _begin_immediate(conn)
+    try:
+        cur = conn.execute("UPDATE lakshya_print_jobs SET status = ? WHERE id = ?", (status, job_id))
+        if cur.rowcount == 0:
+            raise APIError(404, "Print job not found.")
+        conn.commit()
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
     return {"message": f"Print job updated to {status}."}
 
 
 def create_parallax_booking(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
     if not auth.is_club_member(user, "parallax"):
         raise APIError(403, "Only selected Aero Parallax members, faculty, or HOD may book XR headsets & GPU workstations.")
+    _assert_non_monetary_payload(payload)
     _require_fields(payload, ["asset_tag", "booking_date", "time_slot", "project_purpose"])
 
     asset_tag = str(payload["asset_tag"]).strip().upper()
@@ -1685,6 +2267,8 @@ def create_parallax_booking(conn: sqlite3.Connection, user: dict[str, Any] | Non
         )
         conn.commit()
     except sqlite3.IntegrityError:
+        if conn.in_transaction:
+            conn.rollback()
         raise APIError(409, "That XR rig is already booked for the selected date and time slot.")
 
     return {"id": cur.lastrowid, "message": f"Booked {item['name']} for {payload['booking_date']} ({payload['time_slot']})."}
@@ -1695,6 +2279,7 @@ def create_parallax_booking(conn: sqlite3.Connection, user: dict[str, Any] | Non
 # ---------------------------------------------------------------------------
 
 def submit_application(conn: sqlite3.Connection, payload: dict[str, Any]) -> dict[str, Any]:
+    _assert_non_monetary_payload(payload)
     _require_fields(payload, ["club_slug", "applicant_name", "usn", "email", "semester", "skills", "statement"])
     slug = str(payload["club_slug"]).strip().lower()
     if slug not in VALID_CLUBS:
@@ -1941,68 +2526,93 @@ def review_application(conn: sqlite3.Connection, user: dict[str, Any] | None, ap
         raise APIError(404, "Application not found.")
     if not auth.can_review_applications(user, app_row["club_slug"]):
         raise APIError(403, "Only the HOD, Club Faculty Coordinator, or Club Lead can review applications.")
+    _assert_non_monetary_payload(payload)
+    if app_row["status"] != "pending":
+        raise APIError(409, "Application has already been reviewed.")
 
-    decision = str(payload.get("status", "")).strip().lower()
+    decision = _clean_str(payload.get("status")).strip().lower()
     if decision not in ("approved", "rejected"):
         raise APIError(400, "Decision must be approved or rejected.")
 
-    conn.execute(
-        "UPDATE membership_applications SET status = ?, reviewed_by = ?, review_note = ? WHERE id = ?",
-        (decision, user["id"], str(payload.get("review_note", "")).strip(), app_id),
-    )
+    review_note = _clean_str(payload.get("review_note")).strip()
+    # Compute PBKDF2 hash BEFORE acquiring the SQLite write lock
+    default_pw_hash = hash_password("avartan2026") if decision == "approved" else ""
 
-    if decision == "approved":
-        # Find or create student account and grant curated membership in that club
-        existing_user = conn.execute(
-            "SELECT id FROM users WHERE LOWER(email) = ? OR UPPER(COALESCE(usn, '')) = ?",
-            (app_row["email"].lower(), app_row["usn"].upper()),
-        ).fetchone()
-        if existing_user:
-            target_uid = existing_user["id"]
-        else:
-            cur = conn.execute(
-                """
-                INSERT INTO users (email, usn, full_name, password_hash, global_role, batch_year, department, company_or_title, is_active, created_at)
-                VALUES (?, ?, ?, ?, 'student', 2028, 'Aeronautical Engineering', ?, 1, ?)
-                """,
-                (
-                    app_row["email"].lower(),
-                    app_row["usn"].upper(),
-                    app_row["applicant_name"],
-                    hash_password("avartan2026"),
-                    f"{app_row['semester']} Aero Student",
-                    now_ts(),
-                ),
-            )
-            target_uid = cur.lastrowid
-
-        conn.execute(
-            """
-            INSERT INTO club_memberships (user_id, club_slug, club_role, status, joined_at)
-            VALUES (?, ?, 'member', 'active', ?)
-            ON CONFLICT(user_id, club_slug) DO UPDATE SET status = 'active', club_role = 'member'
-            """,
-            (target_uid, app_row["club_slug"], now_ts()),
+    _begin_immediate(conn)
+    try:
+        cur_rev = conn.execute(
+            "UPDATE membership_applications SET status = ?, reviewed_by = ?, review_note = ? WHERE id = ? AND status = 'pending'",
+            (decision, user["id"], review_note, app_id),
         )
+        if cur_rev.rowcount == 0:
+            raise APIError(409, "Application has already been reviewed.")
 
-    conn.commit()
+        if decision == "approved":
+            # Find or create student account and grant curated membership in that club
+            existing_user = conn.execute(
+                "SELECT id, global_role FROM users WHERE LOWER(email) = ? OR UPPER(COALESCE(usn, '')) = ?",
+                (app_row["email"].lower(), app_row["usn"].upper()),
+            ).fetchone()
+            skip_reactivate = False
+            if existing_user:
+                target_uid = existing_user["id"]
+                skip_reactivate = existing_user["global_role"] == "alumni"
+            else:
+                cur = conn.execute(
+                    """
+                    INSERT INTO users (email, usn, full_name, password_hash, global_role, batch_year, department, company_or_title, is_active, created_at)
+                    VALUES (?, ?, ?, ?, 'student', 2028, 'Aeronautical Engineering', ?, 1, ?)
+                    """,
+                    (
+                        app_row["email"].lower(),
+                        app_row["usn"].upper(),
+                        app_row["applicant_name"],
+                        default_pw_hash,
+                        f"{app_row['semester']} Aero Student",
+                        now_ts(),
+                    ),
+                )
+                target_uid = cur.lastrowid
+
+            if not skip_reactivate:
+                conn.execute(
+                    """
+                    INSERT INTO club_memberships (user_id, club_slug, club_role, status, joined_at)
+                    VALUES (?, ?, 'member', 'active', ?)
+                    ON CONFLICT(user_id, club_slug) DO UPDATE SET
+                        status = 'active',
+                        club_role = CASE
+                            WHEN club_memberships.club_role IN ('faculty_coordinator', 'club_lead', 'custodian', 'alumni_mentor')
+                            THEN club_memberships.club_role
+                            ELSE 'member'
+                        END
+                    """,
+                    (target_uid, app_row["club_slug"], now_ts()),
+                )
+
+        conn.commit()
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
     return {"message": f"Application for {app_row['applicant_name']} ({app_row['usn']}) {decision}."}
 
 
 def update_member_role(conn: sqlite3.Connection, user: dict[str, Any] | None, membership_id: int, payload: dict[str, Any]) -> dict[str, Any]:
     if not auth.is_faculty_or_hod(user):
         raise APIError(403, "Only HOD or Faculty Coordinators may promote, demote, or revoke club roles.")
+    _assert_non_monetary_payload(payload)
 
     row = conn.execute("SELECT * FROM club_memberships WHERE id = ?", (membership_id,)).fetchone()
     if not row:
         raise APIError(404, "Membership record not found.")
 
-    if payload.get("revoke"):
+    if _parse_bool(payload.get("revoke"), default=False):
         conn.execute("UPDATE club_memberships SET status = 'revoked' WHERE id = ?", (membership_id,))
         conn.commit()
         return {"message": "Member access has been revoked."}
 
-    new_role = str(payload.get("club_role", "")).strip()
+    new_role = _clean_str(payload.get("club_role")).strip()
     if new_role not in ("club_lead", "custodian", "member", "faculty_coordinator"):
         raise APIError(400, "Invalid club role.")
 
@@ -2015,58 +2625,82 @@ def execute_batch_handover(conn: sqlite3.Connection, user: dict[str, Any] | None
     if not auth.is_hod(user):
         raise APIError(403, "Only the Head of Department can execute an Annual Batch Graduation Handover.")
     _require_fields(payload, ["batch_year"])
-    batch_year = int(payload["batch_year"])
+    batch_year = _parse_int(payload.get("batch_year"), "batch_year", min_val=1950, max_val=2100)
 
-    graduating = conn.execute(
-        "SELECT id, full_name, usn FROM users WHERE global_role = 'student' AND batch_year = ? AND is_active = 1",
-        (batch_year,),
-    ).fetchall()
-    if not graduating:
-        raise APIError(404, f"No active student accounts found for graduating batch {batch_year}.")
+    _begin_immediate(conn)
+    try:
+        graduating = conn.execute(
+            "SELECT id, full_name, usn FROM users WHERE global_role = 'student' AND batch_year = ? AND is_active = 1",
+            (batch_year,),
+        ).fetchall()
+        if not graduating:
+            raise APIError(404, f"No active student accounts found for graduating batch {batch_year}.")
 
-    uids = [r["id"] for r in graduating]
-    placeholders = ",".join("?" for _ in uids)
+        uids = [r["id"] for r in graduating]
+        placeholders = ",".join("?" for _ in uids)
 
-    # Check if any graduating student still holds unreturned equipment
-    open_loans = conn.execute(
-        f"""
-        SELECT borrower_name, borrower_usn, COUNT(*) AS cnt
-        FROM inventory_transactions
-        WHERE status = 'issued' AND UPPER(borrower_usn) IN (
-            SELECT UPPER(COALESCE(usn, '')) FROM users WHERE id IN ({placeholders})
-        )
-        GROUP BY borrower_usn
-        """,
-        uids,
-    ).fetchall()
-    if open_loans and not payload.get("force"):
-        names = ", ".join(f"{r['borrower_name']} ({r['borrower_usn']}: {r['cnt']} items)" for r in open_loans)
-        raise APIError(
-            409,
-            f"Unable to complete batch handover — unreturned laboratory hardware is held by: {names}. Clear No-Dues first or confirm override handover.",
-        )
-
-    # Transition students -> verified alumni, issue Alumni Registration IDs, & update memberships
-    for g_uid in uids:
-        reg_no = _next_alumni_reg_no(conn, batch_year)
-        conn.execute(
-            """
-            UPDATE users
-            SET global_role = 'alumni',
-                alumni_reg_no = CASE WHEN COALESCE(alumni_reg_no, '') = '' THEN ? ELSE alumni_reg_no END,
-                company_or_title = 'Avartan Alumni Mentor — Batch of ' || ?
-            WHERE id = ?
+        # Check if any graduating student still holds unreturned equipment
+        open_loans = conn.execute(
+            f"""
+            SELECT borrower_name, borrower_usn, COUNT(*) AS cnt
+            FROM inventory_transactions
+            WHERE status = 'issued' AND UPPER(borrower_usn) IN (
+                SELECT UPPER(COALESCE(usn, '')) FROM users WHERE id IN ({placeholders})
+            )
+            GROUP BY borrower_usn
             """,
-            (reg_no, batch_year, g_uid),
+            uids,
+        ).fetchall()
+        if open_loans and not _parse_bool(payload.get("force"), default=False):
+            names = ", ".join(f"{r['borrower_name']} ({r['borrower_usn']}: {r['cnt']} items)" for r in open_loans)
+            raise APIError(
+                409,
+                f"Unable to complete batch handover — unreturned laboratory hardware is held by: {names}. Clear No-Dues first or confirm override handover.",
+            )
+
+        # Transition students -> verified alumni, issue Alumni Registration IDs, & update memberships + club roots
+        for g_uid in uids:
+            reg_no = _next_alumni_reg_no(conn, batch_year)
+            u_former_row = conn.execute("SELECT alumni_former_clubs FROM users WHERE id = ?", (g_uid,)).fetchone()
+            merged_clubs = [
+                c.strip().lower()
+                for c in ((u_former_row["alumni_former_clubs"] if u_former_row else "") or "").split(",")
+                if c.strip()
+            ]
+            for m in conn.execute(
+                "SELECT club_slug FROM club_memberships WHERE user_id = ? AND status IN ('active', 'graduated') ORDER BY id ASC",
+                (g_uid,),
+            ).fetchall():
+                slug_m = (m["club_slug"] or "").strip().lower()
+                if slug_m in VALID_CLUBS and slug_m not in merged_clubs:
+                    merged_clubs.append(slug_m)
+            conn.execute(
+                """
+                UPDATE users
+                SET global_role = 'alumni',
+                    alumni_reg_no = CASE WHEN COALESCE(alumni_reg_no, '') = '' THEN ? ELSE alumni_reg_no END,
+                    company_or_title = 'Avartan Alumni Mentor — Batch of ' || ?,
+                    alumni_former_clubs = ?
+                WHERE id = ?
+                """,
+                (reg_no, batch_year, ",".join(merged_clubs), g_uid),
+            )
+        conn.execute(
+            f"UPDATE club_memberships SET club_role = 'alumni_mentor', status = 'graduated' WHERE user_id IN ({placeholders}) AND status = 'active'",
+            uids,
         )
-    conn.execute(
-        f"UPDATE club_memberships SET club_role = 'alumni_mentor', status = 'graduated' WHERE user_id IN ({placeholders}) AND status = 'active'",
+        conn.commit()
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
+    updated_students = conn.execute(
+        f"SELECT id, full_name, usn, alumni_reg_no, alumni_former_clubs FROM users WHERE id IN ({placeholders}) ORDER BY id",
         uids,
-    )
-    conn.commit()
+    ).fetchall()
     return {
         "transitioned_count": len(uids),
-        "students": [dict(r) for r in graduating],
+        "students": [dict(r) for r in updated_students],
         "message": f"Batch {batch_year} handover complete: {len(uids)} student(s) had lab custodian access revoked and transitioned to Verified Alumni Mentors.",
     }
 
@@ -2080,11 +2714,18 @@ def get_no_dues_report(conn: sqlite3.Connection, usn_filter: str | None = None) 
         """
         SELECT u.full_name, u.usn, u.email, u.batch_year, u.global_role
         FROM users u
-        WHERE u.global_role = 'student' AND u.usn IS NOT NULL
+        WHERE u.usn IS NOT NULL AND (
+            u.global_role = 'student'
+            OR EXISTS (
+                SELECT 1 FROM inventory_transactions t
+                WHERE UPPER(t.borrower_usn) = UPPER(u.usn)
+                  AND t.status IN ('issued', 'damaged_return')
+            )
+        )
         UNION
         SELECT DISTINCT t.borrower_name AS full_name, t.borrower_usn AS usn, t.borrower_email AS email, NULL AS batch_year, 'student' AS global_role
         FROM inventory_transactions t
-        WHERE t.borrower_usn NOT IN (SELECT COALESCE(usn, '') FROM users)
+        WHERE UPPER(t.borrower_usn) NOT IN (SELECT UPPER(COALESCE(usn, '')) FROM users)
         ORDER BY usn
         """
     ).fetchall()
@@ -2146,6 +2787,14 @@ def get_no_dues_report(conn: sqlite3.Connection, usn_filter: str | None = None) 
     }
 
 
+def _csv_safe(val: Any) -> Any:
+    if isinstance(val, str):
+        stripped = val.lstrip(" \t\r\n")
+        if val.startswith(("=", "+", "-", "@", "\t", "\r")) or stripped.startswith(("=", "+", "-", "@")):
+            return f"'{val}"
+    return val
+
+
 def no_dues_csv(report: dict[str, Any]) -> str:
     buf = io.StringIO()
     writer = csv.writer(buf)
@@ -2153,13 +2802,13 @@ def no_dues_csv(report: dict[str, Any]) -> str:
     for r in report["records"]:
         writer.writerow(
             [
-                r["usn"],
-                r["student_name"],
-                r["batch_year"] or "",
-                r["open_items_count"],
-                r["overdue_count"],
-                r["clearance_status"],
-                "; ".join(r["pending_items"]),
+                _csv_safe(r["usn"]),
+                _csv_safe(r["student_name"]),
+                _csv_safe(r["batch_year"] or ""),
+                _csv_safe(r["open_items_count"]),
+                _csv_safe(r["overdue_count"]),
+                _csv_safe(r["clearance_status"]),
+                _csv_safe("; ".join(r["pending_items"])),
             ]
         )
     return buf.getvalue()
@@ -2248,6 +2897,8 @@ def get_annual_report(conn: sqlite3.Connection) -> dict[str, Any]:
         "alumni_rd_collaborations": rd_collabs,
         "alumni_jobs_count": alumni_jobs_count,
         "alumni_component_contributions": alumni_components,
+        "alumni_challenges_count": conn.execute("SELECT COUNT(*) AS cnt FROM alumni_design_challenges").fetchone()["cnt"],
+        "alumni_playbooks_count": conn.execute("SELECT COUNT(*) AS cnt FROM alumni_playbooks").fetchone()["cnt"],
         "idt_projects_count": conn.execute("SELECT COUNT(*) AS cnt FROM idt_projects WHERE approval_status = 'published'").fetchone()["cnt"],
         "idt_stakeholders_count": conn.execute("SELECT COALESCE(SUM(stakeholders_interviewed), 0) AS cnt FROM idt_projects WHERE approval_status = 'published'").fetchone()["cnt"],
     }
@@ -2353,7 +3004,10 @@ def get_contributors(conn: sqlite3.Connection, club_slug: str | None = None, que
 def get_contributor_dossier(conn: sqlite3.Connection, key: str) -> dict[str, Any]:
     clean = key.strip()
     if clean.isdigit():
-        row = conn.execute("SELECT * FROM users WHERE id = ? AND is_active = 1", (int(clean),)).fetchone()
+        uid = int(clean)
+        if uid <= 0 or uid > SQLITE_INT_MAX:
+            raise APIError(404, f"Associated member profile '{key}' not found.")
+        row = conn.execute("SELECT * FROM users WHERE id = ? AND is_active = 1", (uid,)).fetchone()
     else:
         row = conn.execute(
             "SELECT * FROM users WHERE UPPER(COALESCE(usn, '')) = ? AND is_active = 1",
@@ -2392,6 +3046,7 @@ def get_contributor_dossier(conn: sqlite3.Connection, key: str) -> dict[str, Any
 
 
 def add_member_contribution(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    _assert_non_monetary_payload(payload)
     _require_fields(payload, ["club_slug", "member_usn", "category", "title", "role_played", "impact_metric", "description", "date_label"])
     slug = str(payload["club_slug"]).strip().lower()
     if slug not in VALID_CLUBS:
@@ -2435,14 +3090,10 @@ def add_member_contribution(conn: sqlite3.Connection, user: dict[str, Any] | Non
 def update_my_profile(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
     if not user:
         raise APIError(401, "Sign in to update your profile links and recruiter bio.")
+    _assert_non_monetary_payload(payload)
 
     def _safe_url(raw: Any) -> str:
-        val = str(raw or "").strip()
-        if not val:
-            return ""
-        if val.startswith(("https://", "http://", "/static/")):
-            return val
-        return f"https://{val}"
+        return _normalize_external_url(raw, allow_static=True)
 
     conn.execute(
         """
@@ -2452,13 +3103,13 @@ def update_my_profile(conn: sqlite3.Connection, user: dict[str, Any] | None, pay
         WHERE id = ?
         """,
         (
-            str(payload.get("recruiter_headline", user.get("recruiter_headline", ""))).strip(),
-            str(payload.get("skills", user.get("skills", ""))).strip(),
-            str(payload.get("bio", user.get("bio", ""))).strip(),
-            _safe_url(payload.get("avatar_url", user.get("avatar_url", ""))),
-            _safe_url(payload.get("linkedin_url", user.get("linkedin_url", ""))),
-            _safe_url(payload.get("instagram_url", user.get("instagram_url", ""))),
-            _safe_url(payload.get("github_url", user.get("github_url", ""))),
+            _clean_str(payload.get("recruiter_headline"), user.get("recruiter_headline") or "").strip(),
+            _clean_str(payload.get("skills"), user.get("skills") or "").strip(),
+            _clean_str(payload.get("bio"), user.get("bio") or "").strip(),
+            _safe_url(payload.get("avatar_url") if payload.get("avatar_url") is not None else (user.get("avatar_url") or "")),
+            _safe_url(payload.get("linkedin_url") if payload.get("linkedin_url") is not None else (user.get("linkedin_url") or "")),
+            _safe_url(payload.get("instagram_url") if payload.get("instagram_url") is not None else (user.get("instagram_url") or "")),
+            _safe_url(payload.get("github_url") if payload.get("github_url") is not None else (user.get("github_url") or "")),
             user["id"],
         ),
     )
@@ -2474,14 +3125,18 @@ def create_event_media(conn: sqlite3.Connection, user: dict[str, Any] | None, pa
         raise APIError(400, "Invalid club.")
     if not auth.is_club_member(user, slug):
         raise APIError(403, f"Only selected {slug.upper()} members, faculty, or HOD can publish flyers, brochures, and competition records.")
+    _assert_non_monetary_payload(payload)
 
     etype = str(payload["event_type"]).strip()
     if etype not in ("Workshop", "Competition", "Brochure", "Flyer"):
         raise APIError(400, "event_type must be Workshop, Competition, Brochure, or Flyer.")
 
     default_flyer = "/static/images/flyer-saosc-drone.jpg" if slug == "saosc" else ("/static/images/flyer-lakshya-rocket.jpg" if slug == "lakshya" else "/static/images/club-parallax.jpg")
-    raw_highlights = str(payload.get("highlights", "")).strip()
+    flyer_image_url = _normalize_external_url(payload.get("flyer_image_url", ""), allow_static=True) or default_flyer
+    brochure_file_url = _normalize_external_url(payload.get("brochure_file_url", ""), allow_static=True)
+    raw_highlights = _clean_str(payload.get("highlights")).strip()
     norm_highlights = "|".join(line.strip() for line in raw_highlights.replace("|", "\n").splitlines() if line.strip())
+    participants_count = _parse_int(payload.get("participants_count"), "participants_count", min_val=0, max_val=100000, default=0, allow_none=True)
 
     cur = conn.execute(
         """
@@ -2495,15 +3150,15 @@ def create_event_media(conn: sqlite3.Connection, user: dict[str, Any] | None, pa
             slug,
             etype,
             str(payload["title"]).strip(),
-            str(payload.get("subtitle", "")).strip(),
+            _clean_str(payload.get("subtitle")).strip(),
             str(payload["event_date"]).strip(),
             str(payload["venue"]).strip(),
-            str(payload.get("achievement_badge", "")).strip(),
-            int(payload.get("participants_count") or 0),
+            _clean_str(payload.get("achievement_badge")).strip(),
+            participants_count,
             str(payload["summary"]).strip(),
             norm_highlights,
-            str(payload.get("flyer_image_url", "")).strip() or default_flyer,
-            str(payload.get("brochure_file_url", "")).strip(),
+            flyer_image_url,
+            brochure_file_url,
             user["id"],
             now_ts(),
         ),
@@ -2519,10 +3174,13 @@ def add_gallery_photo(conn: sqlite3.Connection, user: dict[str, Any] | None, pay
         raise APIError(400, "Invalid club.")
     if not auth.is_club_member(user, slug):
         raise APIError(403, f"Only selected {slug.upper()} members, faculty, or HOD can add lab gallery photos.")
+    _assert_non_monetary_payload(payload)
 
     pcat = str(payload["photo_category"]).strip()
     if pcat not in ("Club & Lab", "Sensors & Equipment", "Workshops & Competitions", "Team & People"):
         raise APIError(400, "Invalid photo_category.")
+
+    image_url = _normalize_external_url(payload["image_url"], allow_static=True)
 
     cur = conn.execute(
         """
@@ -2534,8 +3192,8 @@ def add_gallery_photo(conn: sqlite3.Connection, user: dict[str, Any] | None, pay
             pcat,
             str(payload["title"]).strip(),
             str(payload["caption"]).strip(),
-            str(payload["image_url"]).strip(),
-            str(payload.get("taken_date", today_str())).strip(),
+            image_url,
+            _clean_str(payload.get("taken_date"), today_str()).strip(),
             user["id"],
             now_ts(),
         ),
@@ -2561,6 +3219,9 @@ def upload_media_file(user: dict[str, Any] | None, payload: dict[str, Any]) -> d
         data = base64.b64decode(raw_b64, validate=True)
     except Exception:
         raise APIError(400, "Invalid base64 file content.")
+
+    if not data:
+        raise APIError(400, "Uploaded media file is empty.")
 
     if len(data) > 4_500_000:
         raise APIError(413, "File exceeds 4.5 MB limit.")
@@ -2643,7 +3304,7 @@ def _resolve_co_contributors(
     for entry in raw:
         if isinstance(entry, dict):
             ident = str(entry.get("identifier") or entry.get("alumni_reg_no") or entry.get("usn") or entry.get("email") or "").strip()
-            co_anon = bool(entry.get("is_anonymous"))
+            co_anon = _parse_bool(entry.get("is_anonymous"), default=False)
         else:
             ident = str(entry).strip()
             co_anon = False
@@ -2685,9 +3346,9 @@ def _resolve_co_contributors(
 
 def _save_component_bill(payload: dict[str, Any]) -> tuple[str, str]:
     """Validate and persist compulsory component purchase bill / vendor invoice (PDF, PNG, JPG, WEBP)."""
-    existing_url = str(payload.get("bill_file_url") or "").strip()
-    existing_name = str(payload.get("bill_filename") or "").strip()
-    raw_b64 = str(payload.get("bill_content_base64") or "").strip()
+    existing_url = _clean_str(payload.get("bill_file_url")).strip()
+    existing_name = _clean_str(payload.get("bill_filename")).strip()
+    raw_b64 = _clean_str(payload.get("bill_content_base64")).strip()
 
     if raw_b64:
         orig_name = Path(existing_name or "component_bill.pdf").name
@@ -2711,8 +3372,11 @@ def _save_component_bill(payload: dict[str, Any]) -> tuple[str, str]:
         (bills_dir / out_name).write_bytes(data)
         return f"/static/uploads/bills/{out_name}", orig_name
 
-    if existing_url and existing_url.startswith("/static/"):
-        return existing_url, existing_name or Path(existing_url).name
+    if existing_url:
+        if existing_url.startswith("/static/"):
+            safe_url = _validate_static_path(existing_url)
+            return safe_url, existing_name or Path(safe_url).name
+        raise APIError(400, "Component purchase bill URL must be an uploaded /static/ file.")
 
     raise APIError(
         400,
@@ -2757,14 +3421,39 @@ def _mask_contribution(c: dict[str, Any], user: dict[str, Any] | None) -> dict[s
     return c
 
 
+def _compute_alumni_impact_score(
+    *,
+    components_count: int = 0,
+    workshops_count: int = 0,
+    jobs_count: int = 0,
+    rd_count: int = 0,
+    challenges_count: int = 0,
+    playbooks_count: int = 0,
+    qa_answers_count: int = 0,
+    mentorships_answered_count: int = 0,
+) -> int:
+    return (
+        components_count * 3
+        + workshops_count * 2
+        + jobs_count * 2
+        + rd_count * 3
+        + challenges_count * 2
+        + playbooks_count * 2
+        + qa_answers_count * 2
+        + mentorships_answered_count * 2
+    )
+
+
 def _compute_honour_roll(conn: sqlite3.Connection) -> list[dict[str, Any]]:
-    """Aggregate alumni contributions across Components, Workshops, Careers & R&D into 4 departmental tiers."""
+    """Aggregate alumni contributions across all non-monetary pillars into 4 departmental tiers."""
     profiles: dict[str, dict[str, Any]] = {}
 
-    def ensure_entry(email: str, name: str, batch: int | None, org: str, linkedin: str = "") -> dict[str, Any]:
+    def ensure_entry(email: str, name: str, batch: int | None, org: str, linkedin: str = "") -> dict[str, Any] | None:
         key = email.strip().lower()
+        u_row = conn.execute("SELECT * FROM users WHERE LOWER(email) = ?", (key,)).fetchone()
+        if u_row and u_row["global_role"] == "student":
+            return None
         if key not in profiles:
-            u_row = conn.execute("SELECT * FROM users WHERE LOWER(email) = ?", (key,)).fetchone()
             profiles[key] = {
                 "email": key,
                 "name": u_row["full_name"] if u_row else name,
@@ -2785,6 +3474,10 @@ def _compute_honour_roll(conn: sqlite3.Connection) -> list[dict[str, Any]]:
                 "workshops_count": 0,
                 "jobs_count": 0,
                 "rd_count": 0,
+                "challenges_count": 0,
+                "playbooks_count": 0,
+                "qa_answers_count": 0,
+                "mentorships_answered_count": 0,
                 "highlights": [],
                 "hod_distinction": None,
                 "citation_note": "",
@@ -2835,6 +3528,10 @@ def _compute_honour_roll(conn: sqlite3.Connection) -> list[dict[str, Any]]:
                 "workshops_count": 0,
                 "jobs_count": 0,
                 "rd_count": 0,
+                "challenges_count": 0,
+                "playbooks_count": 0,
+                "qa_answers_count": 0,
+                "mentorships_answered_count": 0,
                 "highlights": [],
                 "hod_distinction": None,
                 "citation_note": "",
@@ -2844,6 +3541,8 @@ def _compute_honour_roll(conn: sqlite3.Connection) -> list[dict[str, Any]]:
             profiles[anon_key] = p
         else:
             p = ensure_entry(email, name, batch, org, linkedin)
+            if p is None:
+                return
 
         p["components_count"] += 1
         unit_note = f"{role_label} · ×{cc['quantity_pledged']} {cc['unit']}" if role_label else f"×{cc['quantity_pledged']} {cc['unit']}"
@@ -2914,12 +3613,16 @@ def _compute_honour_roll(conn: sqlite3.Connection) -> list[dict[str, Any]]:
         "SELECT * FROM alumni_contributions WHERE status IN ('approved', 'completed')"
     ).fetchall():
         p = ensure_entry(w["alumni_email"], w["alumni_name"], w["alumni_batch"], w["alumni_org"])
+        if p is None:
+            continue
         p["workshops_count"] += 1
         p["highlights"].append(f"{w['contribution_type']}: {w['title']}")
 
-    # 3. Career / Internship Openings (+1 weight each)
+    # 3. Career / Internship Openings (+2 weight each)
     for j in conn.execute("SELECT * FROM alumni_job_openings").fetchall():
         p = ensure_entry(j["alumni_email"], j["alumni_name"], j["alumni_batch"], j["company"])
+        if p is None:
+            continue
         p["jobs_count"] += 1
         p["highlights"].append(f"Career Opening ({j['role_type']}): {j['title']} at {j['company']}")
 
@@ -2928,40 +3631,128 @@ def _compute_honour_roll(conn: sqlite3.Connection) -> list[dict[str, Any]]:
         "SELECT * FROM alumni_rd_collaborations WHERE status != 'declined'"
     ).fetchall():
         p = ensure_entry(r["alumni_email"], r["alumni_name"], r["alumni_batch"], r["organization"])
+        if p is None:
+            continue
         if r["status"] in ("discussion_scheduled", "active_collab", "completed"):
             p["rd_count"] += 1
             p["highlights"].append(f"Academic R&D ({r['collab_type']}): {r['title']}")
 
+    # 4b. Design Challenges (+2 weight each) & Aerospace Playbooks (+2 weight each)
+    for ch in conn.execute("SELECT * FROM alumni_design_challenges").fetchall():
+        p = ensure_entry(ch["alumni_email"], ch["alumni_name"], ch["alumni_batch"], ch["alumni_org"])
+        if p is None:
+            continue
+        p["challenges_count"] += 1
+        p["highlights"].append(f"Design Challenge ({ch['club_slug'].upper()}): {ch['title']}")
+
+    for pb in conn.execute("SELECT * FROM alumni_playbooks").fetchall():
+        p = ensure_entry(pb["alumni_email"], pb["alumni_name"], pb["alumni_batch"], pb["alumni_org"])
+        if p is None:
+            continue
+        p["playbooks_count"] += 1
+        p["highlights"].append(f"Aerospace Playbook ({pb['category']}): {pb['title']}")
+
+    # 4c. Published Q&A Board Answers (+2 weight each)
+    for qa in conn.execute(
+        """
+        SELECT a.*, q.title AS question_title
+        FROM alumni_qa_answers a
+        JOIN alumni_qa_questions q ON q.id = a.question_id
+        WHERE q.moderation_status = 'published'
+        """
+    ).fetchall():
+        p = ensure_entry(qa["alumni_email"], qa["alumni_name"], qa["alumni_batch"], qa["alumni_org"])
+        if p is None:
+            continue
+        p["qa_answers_count"] += 1
+        p["highlights"].append(f"Q&A Advice: {qa['question_title']}")
+
+    # 4d. 1-to-1 Mentorship Responses (+2 weight each)
+    for mr in conn.execute(
+        """
+        SELECT m.*, u.batch_year AS u_batch, u.company_or_title AS u_org
+        FROM alumni_mentorship_requests m
+        LEFT JOIN users u ON u.id = m.alumni_user_id
+        WHERE m.status IN ('accepted', 'answered')
+        """
+    ).fetchall():
+        p = ensure_entry(mr["alumni_email"], mr["alumni_name"], mr["u_batch"], mr["u_org"] or "SIT Aeronautical Alumni Network")
+        if p is None:
+            continue
+        p["mentorships_answered_count"] += 1
+        p["highlights"].append(f"1-to-1 Mentorship ({mr['topic_category']}): {mr['student_name']}")
+
     # 5. Direct HOD Distinctions / Citations
     for h in conn.execute("SELECT * FROM alumni_honors").fetchall():
         p = ensure_entry(h["alumni_email"], h["alumni_name"], None, "")
+        if p is None:
+            continue
         p["hod_distinction"] = h["distinction_title"]
         p["citation_note"] = h["citation_note"]
         p["awarded_by"] = h["awarded_by"]
         p["awarded_at"] = h["awarded_at"]
 
+    tier_rank = {"laureate": 1, "patron": 2, "fellow": 3, "mentor": 4}
     roll = []
     for p in profiles.values():
-        score = p["components_count"] * 3 + p["workshops_count"] * 2 + p["jobs_count"] * 1 + p["rd_count"] * 3
-        pillars = sum(1 for x in (p["components_count"], p["workshops_count"], p["jobs_count"], p["rd_count"]) if x > 0)
+        score = _compute_alumni_impact_score(
+            components_count=p["components_count"],
+            workshops_count=p["workshops_count"],
+            jobs_count=p["jobs_count"],
+            rd_count=p["rd_count"],
+            challenges_count=p["challenges_count"],
+            playbooks_count=p["playbooks_count"],
+            qa_answers_count=p["qa_answers_count"],
+            mentorships_answered_count=p["mentorships_answered_count"],
+        )
+        pillars = sum(
+            1
+            for x in (
+                p["components_count"],
+                p["workshops_count"],
+                p["jobs_count"],
+                p["rd_count"],
+                p["challenges_count"],
+                p["playbooks_count"],
+                p["qa_answers_count"],
+                p["mentorships_answered_count"],
+            )
+            if x > 0
+        )
         if score == 0 and not p["hod_distinction"]:
             continue
 
-        if p["hod_distinction"]:
-            tier = p["hod_distinction"]
-            tier_key = "laureate" if "laureate" in tier.lower() or "karman" in tier.lower() or "kármán" in tier.lower() else "patron"
-        elif score >= 8:
-            tier = "Kármán Laureate"
-            tier_key = "laureate"
+        if score >= 8:
+            earned_tier, earned_key = "Kármán Laureate", "laureate"
         elif score >= 5 and pillars >= 2:
-            tier = "Orbital Patron"
-            tier_key = "patron"
+            earned_tier, earned_key = "Orbital Patron", "patron"
         elif score >= 3:
-            tier = "Stratosphere Fellow"
-            tier_key = "fellow"
+            earned_tier, earned_key = "Stratosphere Fellow", "fellow"
         else:
-            tier = "Flight Mentor"
-            tier_key = "mentor"
+            earned_tier, earned_key = "Flight Mentor", "mentor"
+
+        if p["hod_distinction"]:
+            hod_tier = p["hod_distinction"]
+            hod_low = hod_tier.lower()
+            if "laureate" in hod_low or "karman" in hod_low or "kármán" in hod_low:
+                hod_key = "laureate"
+            elif "fellow" in hod_low:
+                hod_key = "fellow"
+            elif "mentor" in hod_low:
+                hod_key = "mentor"
+            else:
+                hod_key = "patron"
+            if score > 0 and tier_rank.get(earned_key, 9) < tier_rank.get(hod_key, 9):
+                tier = earned_tier
+                tier_key = earned_key
+                if tier != hod_tier:
+                    p["citation_note"] = ""
+            else:
+                tier = hod_tier
+                tier_key = hod_key
+        else:
+            tier = earned_tier
+            tier_key = earned_key
 
         if not p["citation_note"]:
             parts = []
@@ -2977,6 +3768,18 @@ def _compute_honour_roll(conn: sqlite3.Connection) -> list[dict[str, Any]]:
             if p["rd_count"]:
                 n = p["rd_count"]
                 parts.append(f"{n} collaborative R&D {'initiative' if n == 1 else 'initiatives'}")
+            if p["challenges_count"]:
+                n = p["challenges_count"]
+                parts.append(f"{n} engineering design {'challenge' if n == 1 else 'challenges'}")
+            if p["playbooks_count"]:
+                n = p["playbooks_count"]
+                parts.append(f"{n} aerospace technical {'playbook' if n == 1 else 'playbooks'}")
+            if p["qa_answers_count"]:
+                n = p["qa_answers_count"]
+                parts.append(f"{n} Q&A advisory {'response' if n == 1 else 'responses'}")
+            if p["mentorships_answered_count"]:
+                n = p["mentorships_answered_count"]
+                parts.append(f"{n} 1-to-1 mentorship {'session' if n == 1 else 'sessions'}")
             joined = ", ".join(parts) or "mentorship to SIT Aeronautical Engineering students"
             p["citation_note"] = (
                 f"Conferred the distinction of {tier} in appreciation of voluntary academic, mentorship, and in-kind laboratory support to the "
@@ -2990,7 +3793,6 @@ def _compute_honour_roll(conn: sqlite3.Connection) -> list[dict[str, Any]]:
         p["tier_key"] = tier_key
         roll.append(p)
 
-    tier_rank = {"laureate": 1, "patron": 2, "fellow": 3, "mentor": 4}
     roll.sort(key=lambda x: (tier_rank.get(x["tier_key"], 9), -x["impact_score"], x["name"]))
     return roll
 
@@ -3128,7 +3930,7 @@ def get_alumni_portal(conn: sqlite3.Connection, user: dict[str, Any] | None) -> 
             idt_list = [
                 dict(p)
                 for p in conn.execute(
-                    f"SELECT id, discovery_code, title, side_stage, linked_club FROM idt_projects WHERE id IN ({ph})",
+                    f"SELECT id, discovery_code, title, side_stage, linked_club FROM idt_projects WHERE id IN ({ph}) AND approval_status = 'published'",
                     pid_list,
                 ).fetchall()
             ]
@@ -3237,6 +4039,21 @@ def get_alumni_portal(conn: sqlite3.Connection, user: dict[str, Any] | None) -> 
     }
 
     idt_bundle = get_idt_showcase(conn, user)
+    challenges = list_design_challenges(conn, user)["challenges"]
+    playbooks = list_alumni_playbooks(conn, user)["playbooks"]
+    action_triage = {
+        "open_qa_questions": sum(
+            1 for q in qa_questions if q["moderation_status"] == "published" and len(q.get("answers", [])) == 0
+        ),
+        "open_component_requests": sum(
+            1
+            for r in component_requests
+            if r["approval_status"] == "published" and r["status"] in ("open", "pledged", "partially_received")
+        ),
+        "open_challenges": sum(1 for c in challenges if c["status"] == "open"),
+        "open_jobs": sum(1 for j in jobs if j["status"] == "open"),
+        "published_playbooks": len(playbooks),
+    }
     return {
         "faculty_incharge": {
             "name": "Dr. Praveen Shenoy",
@@ -3249,7 +4066,7 @@ def get_alumni_portal(conn: sqlite3.Connection, user: dict[str, Any] | None) -> 
         "recognition_tiers": [
             {"key": "mentor", "name": "Flight Mentor", "rule": "Verified technical workshop, career opening, or design review", "level": "Tier I · Academic Mentor"},
             {"key": "fellow", "name": "Stratosphere Fellow", "rule": "Direct laboratory component contribution, active R&D collaboration, or multiple technical sessions", "level": "Tier II · Lab & Research Fellow"},
-            {"key": "patron", "name": "Orbital Patron", "rule": "Sustained contributions across two or more pillars (Components, Workshops, Careers, R&D)", "level": "Tier III · Multi-Pillar Patron"},
+            {"key": "patron", "name": "Orbital Patron", "rule": "Sustained contributions across two or more pillars (Components, Workshops, Careers, R&D, Challenges, Playbooks)", "level": "Tier III · Multi-Pillar Patron"},
             {"key": "laureate", "name": "Kármán Laureate", "rule": "Distinguished multi-pillar service or direct Departmental Citation by the Head of Department", "level": "Tier IV · Highest Distinction"},
         ],
         "alumni_directory": alumni_directory,
@@ -3261,6 +4078,9 @@ def get_alumni_portal(conn: sqlite3.Connection, user: dict[str, Any] | None) -> 
         "jobs": jobs,
         "rd_collaborations": rd_collabs,
         "workshops": workshops,
+        "challenges": challenges,
+        "playbooks": playbooks,
+        "action_triage": action_triage,
         "honour_roll": honour_roll,
         "idt_glimpse": [p for p in idt_bundle["projects"] if p["approval_status"] == "published"][:3],
         "idt_summary": idt_bundle["summary"],
@@ -3269,6 +4089,7 @@ def get_alumni_portal(conn: sqlite3.Connection, user: dict[str, Any] | None) -> 
 
 
 def create_component_request(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    _assert_non_monetary_payload(payload)
     _require_fields(payload, ["club_slug", "project_name", "component_name", "category", "specifications", "quantity_needed"])
     slug = str(payload["club_slug"]).strip().lower()
     if slug not in VALID_CLUBS:
@@ -3280,70 +4101,77 @@ def create_component_request(conn: sqlite3.Connection, user: dict[str, Any] | No
     if cat not in VALID_COMPONENT_CATEGORIES:
         raise APIError(400, f"Invalid category. Choose from: {', '.join(VALID_COMPONENT_CATEGORIES)}")
 
-    priority = str(payload.get("priority", "Standard")).strip()
+    priority = _clean_str(payload.get("priority"), "Standard").strip()
     if priority not in ("Essential", "High Priority", "Standard"):
         priority = "Standard"
 
-    try:
-        qty = int(payload["quantity_needed"])
-    except (TypeError, ValueError):
-        raise APIError(400, "Quantity required must be a whole number.")
-    if qty < 1 or qty > 200:
-        raise APIError(400, "Quantity required must be between 1 and 200.")
+    qty = _parse_int(payload.get("quantity_needed"), "quantity_needed", min_val=1, max_val=200)
 
-    ref_url = str(payload.get("reference_url", "")).strip()
-    if ref_url and not ref_url.startswith(("https://", "http://")):
-        ref_url = f"https://{ref_url}"
+    ref_url = _normalize_external_url(payload.get("reference_url", ""))
 
-    # Auto-generate sequential reference code (AVT-COMP-007, etc.)
-    max_id = conn.execute("SELECT COALESCE(MAX(id), 0) AS mid FROM component_requests").fetchone()["mid"]
-    req_code = f"AVT-COMP-{max_id + 1:03d}"
-
-    allow_joint = 1 if payload.get("allow_joint_pledge") else 0
+    allow_joint = 1 if _parse_bool(payload.get("allow_joint_pledge"), default=False) else 0
     estimated_cost = 0
-    try:
-        target_contribs = max(1, min(int(payload.get("target_contributors") or (2 if allow_joint else 1)), 25))
-    except (TypeError, ValueError):
-        target_contribs = 2 if allow_joint else 1
+    target_contribs = _parse_int(
+        payload.get("target_contributors"),
+        "target_contributors",
+        min_val=1,
+        max_val=25,
+        default=(2 if allow_joint else 1),
+        allow_none=True,
+    )
 
     # HOD, Faculty, Club Leads & Custodians publish directly; regular student members route through HOD approval
     approval_status = "published" if auth.can_manage_inventory(user, slug) else "pending_hod"
 
-    cur = conn.execute(
-        """
-        INSERT INTO component_requests (
-            request_code, club_slug, project_name, component_name, category, manufacturer_model,
-            specifications, reference_url, quantity_needed, quantity_pledged, quantity_received,
-            unit, priority, needed_by, allow_joint_pledge, estimated_cost_inr, target_contributors,
-            requested_by_user_id, requested_by_name, requested_by_usn,
-            approval_status, status, created_at
+    _begin_immediate(conn)
+    try:
+        # Auto-generate sequential reference code (AVT-COMP-007, etc.) using MAX suffix
+        comp_seq = _next_seq_for_prefix(conn, "component_requests", "request_code", "AVT-COMP-")
+        while True:
+            req_code = f"AVT-COMP-{comp_seq:03d}"
+            if not conn.execute("SELECT 1 FROM component_requests WHERE UPPER(request_code) = ?", (req_code,)).fetchone():
+                break
+            comp_seq += 1
+
+        cur = conn.execute(
+            """
+            INSERT INTO component_requests (
+                request_code, club_slug, project_name, component_name, category, manufacturer_model,
+                specifications, reference_url, quantity_needed, quantity_pledged, quantity_received,
+                unit, priority, needed_by, allow_joint_pledge, estimated_cost_inr, target_contributors,
+                requested_by_user_id, requested_by_name, requested_by_usn,
+                approval_status, status, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)
+            """,
+            (
+                req_code,
+                slug,
+                str(payload["project_name"]).strip(),
+                str(payload["component_name"]).strip(),
+                cat,
+                _clean_str(payload.get("manufacturer_model")).strip(),
+                str(payload["specifications"]).strip(),
+                ref_url,
+                qty,
+                _clean_str(payload.get("unit"), "units").strip() or "units",
+                priority,
+                _clean_str(payload.get("needed_by")).strip(),
+                allow_joint,
+                estimated_cost,
+                target_contribs,
+                user["id"],
+                user["full_name"],
+                user.get("usn") or "",
+                approval_status,
+                now_ts(),
+            ),
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)
-        """,
-        (
-            req_code,
-            slug,
-            str(payload["project_name"]).strip(),
-            str(payload["component_name"]).strip(),
-            cat,
-            str(payload.get("manufacturer_model", "")).strip(),
-            str(payload["specifications"]).strip(),
-            ref_url,
-            qty,
-            str(payload.get("unit", "units")).strip() or "units",
-            priority,
-            str(payload.get("needed_by", "")).strip(),
-            allow_joint,
-            estimated_cost,
-            target_contribs,
-            user["id"],
-            user["full_name"],
-            user.get("usn") or "",
-            approval_status,
-            now_ts(),
-        ),
-    )
-    conn.commit()
+        conn.commit()
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
     msg = (
         f"Component request {req_code} published to the Avartan Alumni Portal."
         if approval_status == "published"
@@ -3355,26 +4183,45 @@ def create_component_request(conn: sqlite3.Connection, user: dict[str, Any] | No
 def review_component_request_approval(conn: sqlite3.Connection, user: dict[str, Any] | None, request_id: int, payload: dict[str, Any]) -> dict[str, Any]:
     if not auth.is_faculty_or_hod(user):
         raise APIError(403, "Only the Head of Department or Faculty Coordinator may approve component requests.")
-    decision = str(payload.get("approval_status", "")).strip().lower()
+    _assert_non_monetary_payload(payload)
+    decision = _clean_str(payload.get("approval_status")).strip().lower()
     if decision not in ("published", "declined"):
         raise APIError(400, "Decision must be published or declined.")
-    row = conn.execute("SELECT id, request_code FROM component_requests WHERE id = ?", (request_id,)).fetchone()
-    if not row:
-        raise APIError(404, "Component request not found.")
-    conn.execute("UPDATE component_requests SET approval_status = ? WHERE id = ?", (decision, request_id))
-    conn.commit()
+
+    _begin_immediate(conn)
+    try:
+        row = conn.execute(
+            "SELECT id, request_code, approval_status, status FROM component_requests WHERE id = ?",
+            (request_id,),
+        ).fetchone()
+        if not row:
+            raise APIError(404, "Component request not found.")
+        if row["approval_status"] != "pending_hod":
+            raise APIError(409, f"Component request {row['request_code']} has already been reviewed ({row['approval_status']}).")
+        if decision == "declined" and row["status"] != "open":
+            raise APIError(409, f"Component request {row['request_code']} already has pledges or receipts and cannot be declined.")
+        cur = conn.execute(
+            "UPDATE component_requests SET approval_status = ? WHERE id = ? AND approval_status = 'pending_hod'",
+            (decision, request_id),
+        )
+        if cur.rowcount == 0:
+            raise APIError(409, f"Component request {row['request_code']} has already been reviewed.")
+        conn.commit()
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
     action_label = "published to the Alumni Portal" if decision == "published" else "declined"
     return {"message": f"Component request {row['request_code']} has been {action_label}."}
 
 
 def _next_pledge_receipt_no(conn: sqlite3.Connection) -> str:
     yr = datetime.now().year
-    seq = conn.execute(
-        "SELECT COUNT(*) AS cnt FROM component_contributions WHERE COALESCE(pledge_receipt_no, '') != ''"
-    ).fetchone()["cnt"] + 1
+    prefix = f"AVT-SHP-{yr}-"
+    seq = _next_seq_for_prefix(conn, "component_contributions", "pledge_receipt_no", prefix)
     while True:
-        cand = f"AVT-SHP-{yr}-{seq:04d}"
-        if not conn.execute("SELECT 1 FROM component_contributions WHERE pledge_receipt_no = ?", (cand,)).fetchone():
+        cand = f"{prefix}{seq:04d}"
+        if not conn.execute("SELECT 1 FROM component_contributions WHERE UPPER(pledge_receipt_no) = ?", (cand.upper(),)).fetchone():
             return cand
         seq += 1
 
@@ -3487,156 +4334,187 @@ def get_component_pledge_receipt(
 
 
 def pledge_component_contribution(conn: sqlite3.Connection, user: dict[str, Any] | None, request_id: int, payload: dict[str, Any]) -> dict[str, Any]:
-    req = conn.execute("SELECT * FROM component_requests WHERE id = ? AND approval_status = 'published'", (request_id,)).fetchone()
-    if not req:
+    _assert_non_monetary_payload(payload)
+    req_pre = conn.execute("SELECT * FROM component_requests WHERE id = ? AND approval_status = 'published'", (request_id,)).fetchone()
+    if not req_pre:
         raise APIError(404, "Published component request not found.")
-    if req["status"] == "received":
+    if req_pre["status"] == "received":
         raise APIError(400, "This component request has already been fulfilled.")
 
-    if not payload.get("in_kind_confirmed"):
+    if not _parse_bool(payload.get("in_kind_confirmed"), default=False):
         raise APIError(400, "Please confirm that this contribution is a direct in-kind physical hardware shipment with no monetary transaction collected by the platform.")
 
-    # Compulsory vendor bill / component purchase invoice attachment
+    # Compulsory vendor bill / component purchase invoice attachment (written before acquiring write lock)
     bill_url, bill_name = _save_component_bill(payload)
 
-    remaining = max(0, int(req["quantity_needed"]) - int(req["quantity_pledged"]))
-    if remaining <= 0:
-        raise APIError(400, "All required units for this request have already been pledged.")
+    qty = _parse_int(payload.get("quantity_pledged"), "quantity_pledged", min_val=1, max_val=200, default=1, allow_none=True)
 
-    try:
-        qty = int(payload.get("quantity_pledged") or 1)
-    except (TypeError, ValueError):
-        raise APIError(400, "Quantity pledged must be a whole number.")
-    if qty < 1 or qty > remaining:
-        raise APIError(400, f"Quantity pledged must be between 1 and {remaining}.")
-
-    is_anonymous = 1 if payload.get("is_anonymous") else 0
-
-    # Resolve Lead Alumnus automatically from Registration ID / Email / USN or signed-in session (zero repetitive entry)
-    matched_user = None
-    ident = str(payload.get("alumni_identifier", "")).strip().lower()
-    if ident:
-        matched_user = conn.execute(
-            """
-            SELECT * FROM users
-            WHERE is_active = 1
-              AND (LOWER(COALESCE(alumni_reg_no, '')) = ? OR LOWER(email) = ? OR LOWER(COALESCE(usn, '')) = ?)
-            LIMIT 1
-            """,
-            (ident, ident, ident),
-        ).fetchone()
-        if not matched_user:
-            raise APIError(404, f"No registered alumnus found for '{payload.get('alumni_identifier')}'. Please register once to receive your Avartan Alumni ID.")
-    elif user and not payload.get("alumni_email"):
-        matched_user = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
-    elif payload.get("alumni_email"):
-        matched_user = conn.execute(
-            "SELECT * FROM users WHERE LOWER(email) = ? AND is_active = 1",
-            (str(payload["alumni_email"]).strip().lower(),),
-        ).fetchone()
-
-    if matched_user:
-        alumni_uid = matched_user["id"]
-        alumni_reg_no = matched_user["alumni_reg_no"] or ""
-        alumni_name = matched_user["full_name"]
-        alumni_email = matched_user["email"].lower()
-        batch_int = matched_user["batch_year"]
-        alumni_org = matched_user["company_or_title"] or str(payload.get("alumni_org", "")).strip() or "SIT Aeronautical Engineering Alumnus"
-        linkedin = matched_user["linkedin_url"] or str(payload.get("alumni_linkedin", "")).strip()
-    else:
-        _require_fields(payload, ["alumni_name", "alumni_email", "alumni_org"])
-        alumni_uid = user["id"] if user else None
-        alumni_reg_no = ""
-        alumni_name = str(payload["alumni_name"]).strip()
-        alumni_email = str(payload["alumni_email"]).strip().lower()
-        batch = payload.get("alumni_batch")
-        batch_int = int(batch) if batch not in (None, "") else None
-        alumni_org = str(payload["alumni_org"]).strip()
-        linkedin = str(payload.get("alumni_linkedin", "")).strip()
-
-    if linkedin and not linkedin.startswith(("https://", "http://")):
-        linkedin = f"https://{linkedin}"
-
-    # Resolve collaborating Co-Contributors entered by Alumni Code / SIT USN (Single-Source Joint Shipment)
-    co_contributors = _resolve_co_contributors(conn, payload, alumni_email)
-    is_joint_collab = bool(co_contributors)
-    pledge_type = "joint_share" if is_joint_collab else "full_unit"
-
-    raw_method = str(payload.get("dispatch_method") or ("Joint Alumni Collaboration (Single-Source Shipment)" if is_joint_collab else "Direct Courier Shipment")).strip()
-    if raw_method not in VALID_DISPATCH_METHODS:
-        raise APIError(400, f"Invalid dispatch_method. Choose from: {', '.join(VALID_DISPATCH_METHODS)}")
-    method = raw_method
-
-    tracking = str(payload.get("courier_tracking", "")).strip()
+    is_anonymous = 1 if _parse_bool(payload.get("is_anonymous"), default=False) else 0
+    tracking = _clean_str(payload.get("courier_tracking")).strip()
     contrib_status = "in_transit" if tracking else "pledged"
     ship_stage = "in_transit" if tracking else "pledged"
-    if is_joint_collab:
-        ship_note = (
-            f"Single-source joint alumni shipment ({1 + len(co_contributors)} alumni) dispatched with bill attached; ref {tracking}."
-            if tracking
-            else f"Single-source joint alumni shipment ({1 + len(co_contributors)} alumni) confirmed with bill attached; preparing dispatch to Dr. Praveen Shenoy (HOD)."
-        )
-    else:
-        ship_note = (
-            f"Courier tracking reference provided ({tracking}) with purchase bill attached; parcel in transit to Dr. Praveen Shenoy (HOD)."
-            if tracking
-            else "Component pledge recorded with purchase bill attached; awaiting dispatch to Dr. Praveen Shenoy (HOD)."
+
+    _begin_immediate(conn)
+    try:
+        req = conn.execute("SELECT * FROM component_requests WHERE id = ? AND approval_status = 'published'", (request_id,)).fetchone()
+        if not req:
+            raise APIError(404, "Published component request not found.")
+        if req["status"] == "received":
+            raise APIError(400, "This component request has already been fulfilled.")
+
+        remaining = max(0, int(req["quantity_needed"]) - int(req["quantity_pledged"]))
+        if remaining <= 0:
+            raise APIError(400, "All required units for this request have already been pledged.")
+        if qty < 1 or qty > remaining:
+            raise APIError(400, f"Quantity pledged must be between 1 and {remaining}.")
+
+        # Resolve Lead Alumnus automatically from Registration ID / Email / USN or signed-in session (zero repetitive entry)
+        if user and (user.get("global_role") or "").strip().lower() == "student":
+            raise APIError(403, "Active student accounts cannot submit alumni component pledges.")
+
+        is_fac_hod = auth.is_faculty_or_hod(user)
+        user_email = (user.get("email") or "").strip().lower() if user else ""
+
+        matched_user = None
+        ident = _clean_str(payload.get("alumni_identifier")).strip().lower()
+        email_arg = _clean_str(payload.get("alumni_email")).strip().lower()
+        if ident:
+            matched_user = conn.execute(
+                """
+                SELECT * FROM users
+                WHERE is_active = 1
+                  AND (LOWER(COALESCE(alumni_reg_no, '')) = ? OR LOWER(email) = ? OR LOWER(COALESCE(usn, '')) = ?)
+                LIMIT 1
+                """,
+                (ident, ident, ident),
+            ).fetchone()
+            if not matched_user:
+                raise APIError(404, f"No registered alumnus found for '{payload.get('alumni_identifier')}'. Please register once to receive your Avartan Alumni ID.")
+            if matched_user["global_role"] == "student":
+                raise APIError(403, "Active student accounts cannot submit alumni component pledges.")
+            if user and not is_fac_hod:
+                if matched_user["id"] != user["id"] and (matched_user["email"] or "").strip().lower() != user_email:
+                    raise APIError(403, "Signed-in account does not match the provided alumni_identifier.")
+        elif user and not email_arg:
+            matched_user = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
+        elif email_arg:
+            if user and not is_fac_hod and email_arg != user_email:
+                raise APIError(403, "Signed-in account does not match the provided alumni_email.")
+            matched_user = conn.execute(
+                "SELECT * FROM users WHERE LOWER(email) = ? AND is_active = 1",
+                (email_arg,),
+            ).fetchone()
+            if matched_user and matched_user["global_role"] == "student":
+                raise APIError(403, "Active student accounts cannot be used for alumni component pledges.")
+
+        supplied_linkedin = _normalize_external_url(payload.get("alumni_linkedin", ""))
+        if matched_user:
+            alumni_uid = matched_user["id"]
+            alumni_reg_no = matched_user["alumni_reg_no"] or ""
+            alumni_name = matched_user["full_name"]
+            alumni_email = matched_user["email"].lower()
+            batch_int = matched_user["batch_year"]
+            alumni_org = matched_user["company_or_title"] or _clean_str(payload.get("alumni_org")).strip() or "SIT Aeronautical Engineering Alumnus"
+            linkedin = matched_user["linkedin_url"] or supplied_linkedin
+        else:
+            _require_fields(payload, ["alumni_name", "alumni_email", "alumni_org"])
+            alumni_uid = user["id"] if (user and user.get("global_role") in ("alumni", "hod", "faculty")) else None
+            alumni_reg_no = ""
+            alumni_name = _clean_str(payload["alumni_name"]).strip()
+            alumni_email = _clean_str(payload["alumni_email"]).strip().lower()
+            batch_int = _parse_int(
+                payload.get("alumni_batch"),
+                "alumni_batch",
+                min_val=1950,
+                max_val=2100,
+                default=None,
+                allow_none=True,
+            )
+            alumni_org = _clean_str(payload["alumni_org"]).strip()
+            linkedin = supplied_linkedin
+
+        linkedin = _normalize_external_url(linkedin)
+
+        # Resolve collaborating Co-Contributors entered by Alumni Code / SIT USN (Single-Source Joint Shipment)
+        co_contributors = _resolve_co_contributors(conn, payload, alumni_email)
+        is_joint_collab = bool(co_contributors)
+        pledge_type = "joint_share" if is_joint_collab else "full_unit"
+
+        raw_method = _clean_str(payload.get("dispatch_method")) or ("Joint Alumni Collaboration (Single-Source Shipment)" if is_joint_collab else "Direct Courier Shipment").strip()
+        if raw_method not in VALID_DISPATCH_METHODS:
+            raise APIError(400, f"Invalid dispatch_method. Choose from: {', '.join(VALID_DISPATCH_METHODS)}")
+        method = raw_method
+
+        if is_joint_collab:
+            ship_note = (
+                f"Single-source joint alumni shipment ({1 + len(co_contributors)} alumni) dispatched with bill attached; ref {tracking}."
+                if tracking
+                else f"Single-source joint alumni shipment ({1 + len(co_contributors)} alumni) confirmed with bill attached; preparing dispatch to the Head of Department (HOD)."
+            )
+        else:
+            ship_note = (
+                f"Courier tracking reference provided ({tracking}) with purchase bill attached; parcel in transit to the Head of Department (HOD)."
+                if tracking
+                else "Component pledge recorded with purchase bill attached; awaiting dispatch to the Head of Department (HOD)."
+            )
+
+        ts_now = now_ts()
+        pledge_receipt_no = _next_pledge_receipt_no(conn)
+        cur = conn.execute(
+            """
+            INSERT INTO component_contributions (
+                request_id, alumni_user_id, alumni_reg_no, alumni_name, alumni_email, alumni_batch, alumni_org,
+                alumni_linkedin, pledge_type, quantity_pledged, pledged_share_inr, is_anonymous,
+                dispatch_method, courier_tracking, expected_delivery_date, notes,
+                status, shipment_stage, shipment_updated_at, shipment_note, pledge_receipt_no,
+                bill_file_url, bill_filename, co_contributors_json, in_kind_confirmed, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+            """,
+            (
+                request_id,
+                alumni_uid,
+                alumni_reg_no,
+                alumni_name,
+                alumni_email,
+                batch_int,
+                alumni_org,
+                linkedin,
+                pledge_type,
+                qty,
+                is_anonymous,
+                method,
+                tracking,
+                _clean_str(payload.get("expected_delivery_date")).strip(),
+                _clean_str(payload.get("notes")).strip(),
+                contrib_status,
+                ship_stage,
+                ts_now,
+                ship_note,
+                pledge_receipt_no,
+                bill_url,
+                bill_name,
+                json.dumps(co_contributors),
+                ts_now,
+            ),
         )
 
-    ts_now = now_ts()
-    pledge_receipt_no = _next_pledge_receipt_no(conn)
-    cur = conn.execute(
-        """
-        INSERT INTO component_contributions (
-            request_id, alumni_user_id, alumni_reg_no, alumni_name, alumni_email, alumni_batch, alumni_org,
-            alumni_linkedin, pledge_type, quantity_pledged, pledged_share_inr, is_anonymous,
-            dispatch_method, courier_tracking, expected_delivery_date, notes,
-            status, shipment_stage, shipment_updated_at, shipment_note, pledge_receipt_no,
-            bill_file_url, bill_filename, co_contributors_json, in_kind_confirmed, created_at
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
-        """,
-        (
-            request_id,
-            alumni_uid,
-            alumni_reg_no,
-            alumni_name,
-            alumni_email,
-            batch_int,
-            alumni_org,
-            linkedin,
-            pledge_type,
-            qty,
-            is_anonymous,
-            method,
-            tracking,
-            str(payload.get("expected_delivery_date", "")).strip(),
-            str(payload.get("notes", "")).strip(),
-            contrib_status,
-            ship_stage,
-            ts_now,
-            ship_note,
-            pledge_receipt_no,
-            bill_url,
-            bill_name,
-            json.dumps(co_contributors),
-            ts_now,
-        ),
-    )
-
-    new_pledged = int(req["quantity_pledged"]) + qty
-    new_req_status = "pledged" if int(req["quantity_received"]) == 0 else "partially_received"
-    if is_joint_collab:
-        conn.execute(
-            "UPDATE component_requests SET quantity_pledged = ?, status = ?, allow_joint_pledge = 1, target_contributors = ? WHERE id = ?",
-            (new_pledged, new_req_status, 1 + len(co_contributors), request_id),
-        )
-    else:
-        conn.execute(
-            "UPDATE component_requests SET quantity_pledged = ?, status = ? WHERE id = ?",
-            (new_pledged, new_req_status, request_id),
-        )
-    conn.commit()
+        new_req_status = "pledged" if int(req["quantity_received"]) == 0 else "partially_received"
+        if is_joint_collab:
+            conn.execute(
+                "UPDATE component_requests SET quantity_pledged = quantity_pledged + ?, status = ?, allow_joint_pledge = 1, target_contributors = ? WHERE id = ?",
+                (qty, new_req_status, 1 + len(co_contributors), request_id),
+            )
+        else:
+            conn.execute(
+                "UPDATE component_requests SET quantity_pledged = quantity_pledged + ?, status = ? WHERE id = ?",
+                (qty, new_req_status, request_id),
+            )
+        conn.commit()
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
     receipt = _build_pledge_receipt(conn, cur.lastrowid, user, unmask_for_submitter=True)
     display_ref = "Anonymous SIT Alumnus" if is_anonymous else f"{alumni_name} ({alumni_reg_no})" if alumni_reg_no else alumni_name
     msg = (
@@ -3670,7 +4548,8 @@ def create_voluntary_alumni_shipment(
     payload: dict[str, Any],
 ) -> dict[str, Any]:
     """Allow a Lead Alumnus (solo or with co-contributing alumni codes) to log and ship hardware of their choice directly to the HOD with compulsory bill."""
-    if not payload.get("in_kind_confirmed"):
+    _assert_non_monetary_payload(payload)
+    if not _parse_bool(payload.get("in_kind_confirmed"), default=False):
         raise APIError(
             400,
             "Please confirm that this contribution is a direct in-kind physical hardware shipment with no monetary transaction involved.",
@@ -3678,158 +4557,156 @@ def create_voluntary_alumni_shipment(
 
     _require_fields(payload, ["component_name", "category", "specifications", "quantity_pledged"])
 
-    # Compulsory component purchase bill / vendor invoice attachment
+    # Compulsory component purchase bill / vendor invoice attachment (outside write lock)
     bill_url, bill_name = _save_component_bill(payload)
-
-    alum = _resolve_alumni_identity(conn, user, payload, org_field="alumni_org")
-    co_contributors = _resolve_co_contributors(conn, payload, alum["email"])
-    is_joint_collab = bool(co_contributors)
-    pledge_type = "joint_share" if is_joint_collab else "full_unit"
 
     cat = str(payload["category"]).strip()
     if cat not in VALID_COMPONENT_CATEGORIES:
         raise APIError(400, f"Invalid category. Choose from: {', '.join(VALID_COMPONENT_CATEGORIES)}")
 
-    try:
-        qty = int(payload.get("quantity_pledged") or 1)
-    except (TypeError, ValueError):
-        raise APIError(400, "Quantity must be a whole number.")
-    if qty < 1 or qty > 200:
-        raise APIError(400, "Quantity must be between 1 and 200.")
+    qty = _parse_int(payload.get("quantity_pledged"), "quantity_pledged", min_val=1, max_val=200)
 
-    method = str(
-        payload.get("dispatch_method")
-        or ("Joint Alumni Collaboration (Single-Source Shipment)" if is_joint_collab else "Direct Courier Shipment")
-    ).strip()
-    if method not in VALID_DISPATCH_METHODS:
-        raise APIError(400, f"Invalid dispatch_method. Choose from: {', '.join(VALID_DISPATCH_METHODS)}")
-
-    # All voluntary hardware shipments are received exclusively by the Head of Department
-    # (Dr. Praveen Shenoy), who allocates the hardware to the appropriate laboratory upon physical receipt.
-    club_slug = "saosc"
-    hod_assign_lab = 1
-    default_proj = (
-        "Joint Alumni Collaboration — Single-Source Shipment (Received by HOD Only)"
-        if is_joint_collab
-        else "Voluntary Alumni Hardware Contribution (Received by HOD Only)"
-    )
-
-    condition = str(payload.get("item_condition", "Brand New")).strip()
+    ref_url = _normalize_external_url(payload.get("reference_url", ""))
+    condition = _clean_str(payload.get("item_condition"), "Brand New").strip()
     if condition not in ("Brand New", "Industry Surplus — Tested Working"):
         condition = "Brand New"
 
-    ref_url = str(payload.get("reference_url", "")).strip()
-    if ref_url and not ref_url.startswith(("https://", "http://")):
-        ref_url = f"https://{ref_url}"
+    is_anonymous = 1 if _parse_bool(payload.get("is_anonymous"), default=False) else 0
+    tracking = _clean_str(payload.get("courier_tracking")).strip()
+    eta = _clean_str(payload.get("expected_delivery_date")).strip()
+    notes = _clean_str(payload.get("notes")).strip()
+    unit = _clean_str(payload.get("unit"), "units").strip() or "units"
 
-    # Sequential reference code for voluntary alumni shipments: AVT-GIFT-001, AVT-GIFT-002, ...
-    seq = conn.execute("SELECT COUNT(*) AS cnt FROM component_requests WHERE is_alumni_initiated = 1").fetchone()["cnt"] + 1
-    while True:
-        req_code = f"AVT-GIFT-{seq:03d}"
-        if not conn.execute("SELECT 1 FROM component_requests WHERE request_code = ?", (req_code,)).fetchone():
-            break
-        seq += 1
+    _begin_immediate(conn)
+    try:
+        alum = _resolve_alumni_identity(conn, user, payload, org_field="alumni_org")
+        co_contributors = _resolve_co_contributors(conn, payload, alum["email"])
+        is_joint_collab = bool(co_contributors)
+        pledge_type = "joint_share" if is_joint_collab else "full_unit"
 
-    is_anonymous = 1 if payload.get("is_anonymous") else 0
-    tracking = str(payload.get("courier_tracking", "")).strip()
-    eta = str(payload.get("expected_delivery_date", "")).strip()
-    notes = str(payload.get("notes", "")).strip()
-    unit = str(payload.get("unit", "units")).strip() or "units"
-    project_name = str(payload.get("project_name", "")).strip() or default_proj
+        method = str(
+            payload.get("dispatch_method")
+            or ("Joint Alumni Collaboration (Single-Source Shipment)" if is_joint_collab else "Direct Courier Shipment")
+        ).strip()
+        if method not in VALID_DISPATCH_METHODS:
+            raise APIError(400, f"Invalid dispatch_method. Choose from: {', '.join(VALID_DISPATCH_METHODS)}")
 
-    contrib_status = "in_transit" if tracking else "pledged"
-    ship_stage = "in_transit" if tracking else "pledged"
-    if is_joint_collab:
-        ship_note = (
-            f"Single-source joint alumni shipment ({1 + len(co_contributors)} alumni) dispatched to HOD with bill attached; ref {tracking}."
-            if tracking
-            else f"Single-source joint alumni shipment ({1 + len(co_contributors)} alumni) logged with bill attached; preparing dispatch to Dr. Praveen Shenoy (HOD)."
+        # All voluntary hardware shipments are received exclusively by the Head of Department
+        # (Dr. Praveen Shenoy), who allocates the hardware to the appropriate laboratory upon physical receipt.
+        club_slug = "saosc"
+        hod_assign_lab = 1
+        default_proj = (
+            "Joint Alumni Collaboration — Single-Source Shipment (Received by HOD Only)"
+            if is_joint_collab
+            else "Voluntary Alumni Hardware Contribution (Received by HOD Only)"
         )
-    else:
-        ship_note = (
-            f"Voluntary shipment dispatched ({method}) to Head of Department with bill attached; ref {tracking}."
-            if tracking
-            else f"Voluntary alumni shipment logged ({method}) with bill attached; preparing dispatch to Dr. Praveen Shenoy (HOD)."
-        )
+        project_name = _clean_str(payload.get("project_name")).strip() or default_proj
 
-    ts_now = now_ts()
-    pledge_receipt_no = _next_pledge_receipt_no(conn)
-    req_cur = conn.execute(
-        """
-        INSERT INTO component_requests (
-            request_code, club_slug, project_name, component_name, category, manufacturer_model,
-            specifications, reference_url, quantity_needed, quantity_pledged, quantity_received,
-            unit, priority, needed_by, allow_joint_pledge, estimated_cost_inr, target_contributors,
-            is_alumni_initiated, item_condition, hod_assign_lab,
-            requested_by_user_id, requested_by_name, requested_by_usn,
-            approval_status, status, created_at
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'Standard', ?, ?, 0, ?, 1, ?, ?, ?, ?, ?, 'published', 'pledged', ?)
-        """,
-        (
-            req_code,
-            club_slug,
-            project_name,
-            str(payload["component_name"]).strip(),
-            cat,
-            str(payload.get("manufacturer_model", "")).strip(),
-            str(payload["specifications"]).strip(),
-            ref_url,
-            qty,
-            qty,
-            unit,
-            eta,
-            1 if is_joint_collab else 0,
-            1 + len(co_contributors),
-            condition,
-            hod_assign_lab,
-            alum["user_id"],
-            alum["name"],
-            alum.get("usn") or alum.get("alumni_reg_no") or "",
-            ts_now,
-        ),
-    )
-    req_id = req_cur.lastrowid
+        # Sequential reference code for voluntary alumni shipments: AVT-GIFT-001, AVT-GIFT-002, ...
+        seq = _next_seq_for_prefix(conn, "component_requests", "request_code", "AVT-GIFT-")
+        while True:
+            req_code = f"AVT-GIFT-{seq:03d}"
+            if not conn.execute("SELECT 1 FROM component_requests WHERE UPPER(request_code) = ?", (req_code,)).fetchone():
+                break
+            seq += 1
 
-    contrib_cur = conn.execute(
-        """
-        INSERT INTO component_contributions (
-            request_id, alumni_user_id, alumni_reg_no, alumni_name, alumni_email, alumni_batch, alumni_org,
-            alumni_linkedin, pledge_type, quantity_pledged, pledged_share_inr, is_anonymous,
-            dispatch_method, courier_tracking, expected_delivery_date, notes,
-            status, shipment_stage, shipment_updated_at, shipment_note, pledge_receipt_no,
-            bill_file_url, bill_filename, co_contributors_json, in_kind_confirmed, created_at
+        contrib_status = "in_transit" if tracking else "pledged"
+        ship_stage = "in_transit" if tracking else "pledged"
+        if is_joint_collab:
+            ship_note = (
+                f"Single-source joint alumni shipment ({1 + len(co_contributors)} alumni) dispatched to HOD with bill attached; ref {tracking}."
+                if tracking
+                else f"Single-source joint alumni shipment ({1 + len(co_contributors)} alumni) logged with bill attached; preparing dispatch to the Head of Department (HOD)."
+            )
+        else:
+            ship_note = (
+                f"Voluntary shipment dispatched ({method}) to Head of Department with bill attached; ref {tracking}."
+                if tracking
+                else f"Voluntary alumni shipment logged ({method}) with bill attached; preparing dispatch to the Head of Department (HOD)."
+            )
+
+        ts_now = now_ts()
+        pledge_receipt_no = _next_pledge_receipt_no(conn)
+        req_cur = conn.execute(
+            """
+            INSERT INTO component_requests (
+                request_code, club_slug, project_name, component_name, category, manufacturer_model,
+                specifications, reference_url, quantity_needed, quantity_pledged, quantity_received,
+                unit, priority, needed_by, allow_joint_pledge, estimated_cost_inr, target_contributors,
+                is_alumni_initiated, item_condition, hod_assign_lab,
+                requested_by_user_id, requested_by_name, requested_by_usn,
+                approval_status, status, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'Standard', ?, ?, 0, ?, 1, ?, ?, ?, ?, ?, 'published', 'pledged', ?)
+            """,
+            (
+                req_code,
+                club_slug,
+                project_name,
+                str(payload["component_name"]).strip(),
+                cat,
+                _clean_str(payload.get("manufacturer_model")).strip(),
+                str(payload["specifications"]).strip(),
+                ref_url,
+                qty,
+                qty,
+                unit,
+                eta,
+                1 if is_joint_collab else 0,
+                1 + len(co_contributors),
+                condition,
+                hod_assign_lab,
+                alum["user_id"],
+                alum["name"],
+                alum.get("usn") or alum.get("alumni_reg_no") or "",
+                ts_now,
+            ),
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
-        """,
-        (
-            req_id,
-            alum["user_id"],
-            alum["alumni_reg_no"],
-            alum["name"],
-            alum["email"],
-            alum["batch_year"],
-            alum["org"],
-            alum["linkedin_url"],
-            pledge_type,
-            qty,
-            is_anonymous,
-            method,
-            tracking,
-            eta,
-            notes,
-            contrib_status,
-            ship_stage,
-            ts_now,
-            ship_note,
-            pledge_receipt_no,
-            bill_url,
-            bill_name,
-            json.dumps(co_contributors),
-            ts_now,
-        ),
-    )
-    conn.commit()
+        req_id = req_cur.lastrowid
+
+        contrib_cur = conn.execute(
+            """
+            INSERT INTO component_contributions (
+                request_id, alumni_user_id, alumni_reg_no, alumni_name, alumni_email, alumni_batch, alumni_org,
+                alumni_linkedin, pledge_type, quantity_pledged, pledged_share_inr, is_anonymous,
+                dispatch_method, courier_tracking, expected_delivery_date, notes,
+                status, shipment_stage, shipment_updated_at, shipment_note, pledge_receipt_no,
+                bill_file_url, bill_filename, co_contributors_json, in_kind_confirmed, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+            """,
+            (
+                req_id,
+                alum["user_id"],
+                alum["alumni_reg_no"],
+                alum["name"],
+                alum["email"],
+                alum["batch_year"],
+                alum["org"],
+                alum["linkedin_url"],
+                pledge_type,
+                qty,
+                is_anonymous,
+                method,
+                tracking,
+                eta,
+                notes,
+                contrib_status,
+                ship_stage,
+                ts_now,
+                ship_note,
+                pledge_receipt_no,
+                bill_url,
+                bill_name,
+                json.dumps(co_contributors),
+                ts_now,
+            ),
+        )
+        conn.commit()
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
     receipt = _build_pledge_receipt(conn, contrib_cur.lastrowid, user, unmask_for_submitter=True)
     display_ref = (
         "Anonymous SIT Alumnus"
@@ -3871,57 +4748,66 @@ def update_component_shipment_stage(
     contribution_id: int,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
-    row = conn.execute(
-        """
-        SELECT cc.*, cr.request_code, cr.component_name
-        FROM component_contributions cc
-        JOIN component_requests cr ON cr.id = cc.request_id
-        WHERE cc.id = ?
-        """,
-        (contribution_id,),
-    ).fetchone()
-    if not row:
-        raise APIError(404, "Component contribution record not found.")
-    if row["status"] == "received":
-        raise APIError(400, "This shipment has already been authenticated as received and inducted into inventory.")
+    _assert_non_monetary_payload(payload)
+    _begin_immediate(conn)
+    try:
+        row = conn.execute(
+            """
+            SELECT cc.*, cr.request_code, cr.component_name
+            FROM component_contributions cc
+            JOIN component_requests cr ON cr.id = cc.request_id
+            WHERE cc.id = ?
+            """,
+            (contribution_id,),
+        ).fetchone()
+        if not row:
+            raise APIError(404, "Component contribution record not found.")
+        if row["status"] == "received":
+            raise APIError(400, "This shipment has already been authenticated as received and inducted into inventory.")
 
-    is_hod = auth.is_hod(user)
-    is_owner = bool(
-        user
-        and (
-            (row["alumni_user_id"] and row["alumni_user_id"] == user["id"])
-            or (user.get("email") and user["email"].lower() == row["alumni_email"].lower())
+        is_hod = auth.is_hod(user)
+        is_owner = bool(
+            user
+            and (
+                (row["alumni_user_id"] and row["alumni_user_id"] == user["id"])
+                or (user.get("email") and user["email"].lower() == row["alumni_email"].lower())
+            )
         )
-    )
-    if not (is_hod or is_owner):
-        raise APIError(403, "Only the contributing alumnus or the Head of Department may update shipment status.")
+        if not (is_hod or is_owner):
+            raise APIError(403, "Only the contributing alumnus or the Head of Department may update shipment status.")
 
-    stage = str(payload.get("shipment_stage", "")).strip().lower()
-    if stage == "inducted":
-        raise APIError(403, "Final inventory induction requires Head of Department password authentication.")
-    if stage not in ("pledged", "procured", "in_transit", "arrived_sit"):
-        raise APIError(400, "Invalid shipment_stage. Choose from: pledged, procured, in_transit, arrived_sit.")
+        stage = _clean_str(payload.get("shipment_stage")).strip().lower()
+        if stage == "inducted":
+            raise APIError(403, "Final inventory induction requires Head of Department password authentication.")
+        if stage not in ("pledged", "procured", "in_transit", "arrived_sit"):
+            raise APIError(400, "Invalid shipment_stage. Choose from: pledged, procured, in_transit, arrived_sit.")
 
-    tracking = str(payload.get("courier_tracking", row["courier_tracking"] or "")).strip()
-    note = str(payload.get("shipment_note", "")).strip() or {
-        "pledged": "Pledge confirmed by alumnus.",
-        "procured": "Order placed with vendor / equipment prepared for dispatch.",
-        "in_transit": "Shipment dispatched and in transit to SIT Valachil, Mangaluru.",
-        "arrived_sit": "Parcel arrived at SIT Aeronautical Engineering Department desk; awaiting HOD inspection.",
-    }[stage]
-    eta = str(payload.get("expected_delivery_date", row["expected_delivery_date"] or "")).strip()
-    legacy_status = "in_transit" if stage in ("in_transit", "arrived_sit") else "pledged"
+        tracking = _clean_str(payload.get("courier_tracking"), row["courier_tracking"] or "").strip()
+        note = _clean_str(payload.get("shipment_note")).strip() or {
+            "pledged": "Pledge confirmed by alumnus.",
+            "procured": "Order placed with vendor / equipment prepared for dispatch.",
+            "in_transit": "Shipment dispatched and in transit to SIT Valachil, Mangaluru.",
+            "arrived_sit": "Parcel arrived at SIT Aeronautical Engineering Department desk; awaiting HOD inspection.",
+        }[stage]
+        eta = _clean_str(payload.get("expected_delivery_date"), row["expected_delivery_date"] or "").strip()
+        legacy_status = "in_transit" if stage in ("in_transit", "arrived_sit") else "pledged"
 
-    conn.execute(
-        """
-        UPDATE component_contributions
-        SET shipment_stage = ?, status = ?, courier_tracking = ?, expected_delivery_date = ?,
-            shipment_note = ?, shipment_updated_at = ?
-        WHERE id = ?
-        """,
-        (stage, legacy_status, tracking, eta, note, now_ts(), contribution_id),
-    )
-    conn.commit()
+        cur = conn.execute(
+            """
+            UPDATE component_contributions
+            SET shipment_stage = ?, status = ?, courier_tracking = ?, expected_delivery_date = ?,
+                shipment_note = ?, shipment_updated_at = ?
+            WHERE id = ? AND status != 'received'
+            """,
+            (stage, legacy_status, tracking, eta, note, now_ts(), contribution_id),
+        )
+        if cur.rowcount == 0:
+            raise APIError(409, "Shipment has already been authenticated as received and cannot be updated.")
+        conn.commit()
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
     stage_labels = {
         "pledged": "Pledged",
         "procured": "Ordered / Dispatched",
@@ -3936,9 +4822,10 @@ def update_component_shipment_stage(
 
 def confirm_component_receipt(conn: sqlite3.Connection, user: dict[str, Any] | None, contribution_id: int, payload: dict[str, Any]) -> dict[str, Any]:
     if not auth.is_hod(user):
-        raise APIError(403, "Only the Head of Department (Dr. Praveen Shenoy) is authorized to authenticate physical receipt and induct alumni components into laboratory inventory.")
+        raise APIError(403, "Only the Head of Department (HOD) is authorized to authenticate physical receipt and induct alumni components into laboratory inventory.")
+    _assert_non_monetary_payload({k: v for k, v in payload.items() if str(k).strip().lower() != "hod_password"})
 
-    hod_password = str(payload.get("hod_password", ""))
+    hod_password = _clean_str(payload.get("hod_password"))
     if not hod_password:
         raise APIError(401, "Head of Department authentication password is required to issue receipt approval.")
 
@@ -3946,259 +4833,278 @@ def confirm_component_receipt(conn: sqlite3.Connection, user: dict[str, Any] | N
     if not hod_row or not verify_password(hod_password, hod_row["password_hash"]):
         raise APIError(401, "Head of Department authentication failed. Please enter your valid HOD password.")
 
-    row = conn.execute(
-        """
-        SELECT cc.*, cr.club_slug, cr.request_code, cr.quantity_needed, cr.quantity_received,
-               cr.component_name, cr.project_name, cr.category, cr.manufacturer_model,
-               cr.specifications, cr.reference_url, cr.unit, cr.allow_joint_pledge,
-               cr.is_alumni_initiated, cr.hod_assign_lab, cr.item_condition,
-               c.short_name AS club_short_name, c.location AS club_location
-        FROM component_contributions cc
-        JOIN component_requests cr ON cr.id = cc.request_id
-        JOIN clubs c ON c.slug = cr.club_slug
-        WHERE cc.id = ?
-        """,
-        (contribution_id,),
-    ).fetchone()
-    if not row:
-        raise APIError(404, "Component contribution record not found.")
-    if row["status"] == "received":
-        raise APIError(400, "This component shipment has already been authenticated as received.")
+    requested_club = _clean_str(payload.get("target_club_slug")).strip().lower()
+    if requested_club and requested_club not in VALID_CLUBS:
+        raise APIError(400, "Receiving laboratory must be saosc, lakshya, or parallax.")
 
-    # Allow Dr. Praveen Shenoy to confirm or reassign the receiving laboratory on physical receipt
-    slug = row["club_slug"]
-    club_short_name = row["club_short_name"]
-    club_location = row["club_location"]
-    requested_club = str(payload.get("target_club_slug", "")).strip().lower()
-    if requested_club:
-        if requested_club not in VALID_CLUBS:
-            raise APIError(400, "Receiving laboratory must be saosc, lakshya, or parallax.")
-        target_club_row = conn.execute("SELECT slug, short_name, location FROM clubs WHERE slug = ?", (requested_club,)).fetchone()
-        if target_club_row:
-            slug = target_club_row["slug"]
-            club_short_name = target_club_row["short_name"]
-            club_location = target_club_row["location"]
-            conn.execute(
-                "UPDATE component_requests SET club_slug = ?, hod_assign_lab = 0 WHERE id = ?",
-                (slug, row["request_id"]),
-            )
-    elif row["hod_assign_lab"]:
-        conn.execute("UPDATE component_requests SET hod_assign_lab = 0 WHERE id = ?", (row["request_id"],))
+    _begin_immediate(conn)
+    try:
+        row = conn.execute(
+            """
+            SELECT cc.*, cr.club_slug, cr.request_code, cr.quantity_needed, cr.quantity_received,
+                   cr.component_name, cr.project_name, cr.category, cr.manufacturer_model,
+                   cr.specifications, cr.reference_url, cr.unit, cr.allow_joint_pledge,
+                   cr.is_alumni_initiated, cr.hod_assign_lab, cr.item_condition,
+                   c.short_name AS club_short_name, c.location AS club_location
+            FROM component_contributions cc
+            JOIN component_requests cr ON cr.id = cc.request_id
+            JOIN clubs c ON c.slug = cr.club_slug
+            WHERE cc.id = ?
+            """,
+            (contribution_id,),
+        ).fetchone()
+        if not row:
+            raise APIError(404, "Component contribution record not found.")
+        if row["status"] == "received":
+            raise APIError(400, "This component shipment has already been authenticated as received.")
 
-    # For Joint Consortium equipment, authenticate all pending co-sponsors together into one inducted asset
-    is_joint = row["pledge_type"] == "joint_share" or bool(row["allow_joint_pledge"])
-    induct_all = bool(payload.get("induct_entire_consortium", is_joint))
-    if is_joint and induct_all:
-        target_contribs = conn.execute(
-            "SELECT * FROM component_contributions WHERE request_id = ? AND status != 'received' ORDER BY id ASC",
-            (row["request_id"],),
-        ).fetchall()
-    else:
-        target_contribs = [row]
+        # Allow Dr. Praveen Shenoy to confirm or reassign the receiving laboratory on physical receipt
+        slug = row["club_slug"]
+        club_short_name = row["club_short_name"]
+        club_location = row["club_location"]
+        if requested_club:
+            target_club_row = conn.execute("SELECT slug, short_name, location FROM clubs WHERE slug = ?", (requested_club,)).fetchone()
+            if target_club_row:
+                slug = target_club_row["slug"]
+                club_short_name = target_club_row["short_name"]
+                club_location = target_club_row["location"]
+                conn.execute(
+                    "UPDATE component_requests SET club_slug = ?, hod_assign_lab = 0 WHERE id = ?",
+                    (slug, row["request_id"]),
+                )
+        elif row["hod_assign_lab"]:
+            conn.execute("UPDATE component_requests SET hod_assign_lab = 0 WHERE id = ?", (row["request_id"],))
 
-    # Generate official HOD Receipt Authentication Code
-    yr = datetime.now().year
-    auth_seq = conn.execute(
-        "SELECT COUNT(DISTINCT hod_receipt_code) AS cnt FROM component_contributions WHERE COALESCE(hod_receipt_code, '') != ''"
-    ).fetchone()["cnt"] + 1
-    hod_auth_code = f"HOD-AUTH-{yr}-{auth_seq:03d}"
+        # Scope joint status to the contribution row itself; never sweep unshipped sibling pledges unless explicitly opted in
+        is_joint = row["pledge_type"] == "joint_share" or bool(_parse_co_contributors(row["co_contributors_json"]))
+        induct_all = _parse_bool(payload.get("induct_entire_consortium"), default=False)
+        if induct_all:
+            target_contribs = conn.execute(
+                "SELECT * FROM component_contributions WHERE request_id = ? AND status != 'received' ORDER BY id ASC",
+                (row["request_id"],),
+            ).fetchall()
+        else:
+            target_contribs = [row]
 
-    # Determine unique Inventory Asset Tag for the target club vault
-    club_prefix = {"saosc": "SAOSC", "lakshya": "LAK", "parallax": "PAR"}.get(slug, slug.upper())
-    requested_tag = str(payload.get("asset_tag", "")).strip().upper()
-    if requested_tag:
-        if conn.execute("SELECT 1 FROM inventory_items WHERE UPPER(asset_tag) = ?", (requested_tag,)).fetchone():
-            raise APIError(409, f"Asset tag '{requested_tag}' already exists in laboratory inventory.")
-        asset_tag = requested_tag
-    else:
-        seq = conn.execute(
-            "SELECT COUNT(*) AS cnt FROM inventory_items WHERE club_slug = ? AND COALESCE(donor_name, '') != ''",
-            (slug,),
-        ).fetchone()["cnt"] + 1
+        # Generate official HOD Receipt Authentication Code
+        yr = datetime.now().year
+        auth_prefix = f"HOD-AUTH-{yr}-"
+        auth_seq = _next_seq_for_prefix(conn, "component_contributions", "hod_receipt_code", auth_prefix)
         while True:
-            cand = f"{club_prefix}-ALM-{seq:03d}"
-            if not conn.execute("SELECT 1 FROM inventory_items WHERE UPPER(asset_tag) = ?", (cand,)).fetchone():
-                asset_tag = cand
+            hod_auth_code = f"{auth_prefix}{auth_seq:03d}"
+            if not conn.execute("SELECT 1 FROM component_contributions WHERE UPPER(hod_receipt_code) = ?", (hod_auth_code.upper(),)).fetchone():
                 break
-            seq += 1
+            auth_seq += 1
 
-    bin_location = str(payload.get("bin_location", "")).strip() or f"{club_location} — Alumni Contributed Stock"
-    qty = int(row["quantity_needed"]) if is_joint else int(row["quantity_pledged"])
-    default_img = (
-        "/static/images/gallery-sensors-kit.jpg"
-        if slug == "saosc"
-        else ("/static/images/club-lakshya.jpg" if slug == "lakshya" else "/static/images/club-parallax.jpg")
-    )
-    rec_date = today_str()
-    ts_now = now_ts()
+        # Determine unique Inventory Asset Tag for the target club vault
+        club_prefix = {"saosc": "SAOSC", "lakshya": "LAK", "parallax": "PAR"}.get(slug, slug.upper())
+        requested_tag = _clean_str(payload.get("asset_tag")).strip().upper()
+        if requested_tag:
+            if conn.execute("SELECT 1 FROM inventory_items WHERE UPPER(asset_tag) = ?", (requested_tag,)).fetchone():
+                raise APIError(409, f"Asset tag '{requested_tag}' already exists in laboratory inventory.")
+            asset_tag = requested_tag
+        else:
+            tag_prefix = f"{club_prefix}-ALM-"
+            seq = _next_seq_for_prefix(conn, "inventory_items", "asset_tag", tag_prefix)
+            while True:
+                cand = f"{tag_prefix}{seq:03d}"
+                if not conn.execute("SELECT 1 FROM inventory_items WHERE UPPER(asset_tag) = ?", (cand.upper(),)).fetchone():
+                    asset_tag = cand
+                    break
+                seq += 1
 
-    # Build privacy-respecting donor attribution for the inducted laboratory inventory record
-    # Combines Lead Alumnus + any Co-Contributing Alumni stored in co_contributors_json
-    all_people: list[dict[str, Any]] = []
-    for tc in target_contribs:
-        all_people.append(
-            {
-                "name": tc["alumni_name"],
-                "reg_no": tc["alumni_reg_no"] or "",
-                "email": tc["alumni_email"],
-                "batch": tc["alumni_batch"],
-                "org": tc["alumni_org"],
-                "linkedin": tc["alumni_linkedin"] or "",
-                "is_anonymous": bool(tc["is_anonymous"]),
-            }
+        bin_location = _clean_str(payload.get("bin_location")).strip() or f"{club_location} — Alumni Contributed Stock"
+        pledged_sum = sum(int(tc["quantity_pledged"] or 0) for tc in target_contribs)
+        qty = pledged_sum if pledged_sum > 0 else int(row["quantity_needed"])
+        default_img = (
+            "/static/images/gallery-sensors-kit.jpg"
+            if slug == "saosc"
+            else ("/static/images/club-lakshya.jpg" if slug == "lakshya" else "/static/images/club-parallax.jpg")
         )
-        for co in _parse_co_contributors(tc["co_contributors_json"]):
+        rec_date = today_str()
+        ts_now = now_ts()
+
+        # Build privacy-respecting donor attribution for the inducted laboratory inventory record
+        # Combines Lead Alumnus + any Co-Contributing Alumni stored in co_contributors_json
+        all_people: list[dict[str, Any]] = []
+        for tc in target_contribs:
             all_people.append(
                 {
-                    "name": co.get("name") or "SIT Alumnus",
-                    "reg_no": co.get("alumni_reg_no") or "",
-                    "email": co.get("email") or "",
-                    "batch": co.get("batch_year"),
-                    "org": co.get("org") or "SIT Aeronautical Engineering Alumnus",
-                    "linkedin": co.get("linkedin_url") or "",
-                    "is_anonymous": bool(co.get("is_anonymous")),
+                    "name": tc["alumni_name"],
+                    "reg_no": tc["alumni_reg_no"] or "",
+                    "email": tc["alumni_email"],
+                    "batch": tc["alumni_batch"],
+                    "org": tc["alumni_org"],
+                    "linkedin": tc["alumni_linkedin"] or "",
+                    "is_anonymous": bool(tc["is_anonymous"]),
                 }
             )
+            for co in _parse_co_contributors(tc["co_contributors_json"]):
+                all_people.append(
+                    {
+                        "name": co.get("name") or "SIT Alumnus",
+                        "reg_no": co.get("alumni_reg_no") or "",
+                        "email": co.get("email") or "",
+                        "batch": co.get("batch_year"),
+                        "org": co.get("org") or "SIT Aeronautical Engineering Alumnus",
+                        "linkedin": co.get("linkedin_url") or "",
+                        "is_anonymous": bool(co.get("is_anonymous")),
+                    }
+                )
 
-    all_anon = all(p["is_anonymous"] for p in all_people)
-    if len(all_people) > 1:
-        public_names = [
-            (f"Anonymous Alumnus (Batch {p['batch']})" if p["batch"] else "Anonymous Alumnus")
-            if p["is_anonymous"]
-            else p["name"]
-            for p in all_people
-        ]
-        inv_donor_name = f"Joint Alumni Collaboration: {', '.join(public_names)}"
-        inv_donor_reg = " · ".join(p["reg_no"] for p in all_people if p["reg_no"] and not p["is_anonymous"])
-        inv_donor_email = next((p["email"] for p in all_people if not p["is_anonymous"]), "")
-        inv_donor_batch = next((p["batch"] for p in all_people if p["batch"]), None)
-        inv_donor_org = " · ".join(dict.fromkeys(p["org"] for p in all_people if p["org"] and not p["is_anonymous"])) or "SIT Aeronautical Alumni Collaboration"
-        inv_donor_li = next((p["linkedin"] for p in all_people if p["linkedin"] and not p["is_anonymous"]), "")
-    else:
-        p0 = all_people[0]
-        inv_donor_name = p0["name"]
-        inv_donor_reg = p0["reg_no"]
-        inv_donor_email = p0["email"]
-        inv_donor_batch = p0["batch"]
-        inv_donor_org = p0["org"]
-        inv_donor_li = p0["linkedin"]
+        all_anon = all(p["is_anonymous"] for p in all_people)
+        if len(all_people) > 1:
+            public_names = [
+                (f"Anonymous Alumnus (Batch {p['batch']})" if p["batch"] else "Anonymous Alumnus")
+                if p["is_anonymous"]
+                else p["name"]
+                for p in all_people
+            ]
+            inv_donor_name = f"Joint Alumni Collaboration: {', '.join(public_names)}"
+            inv_donor_reg = " · ".join(p["reg_no"] for p in all_people if p["reg_no"] and not p["is_anonymous"])
+            inv_donor_email = next((p["email"] for p in all_people if not p["is_anonymous"]), "")
+            inv_donor_batch = next((p["batch"] for p in all_people if p["batch"]), None)
+            inv_donor_org = " · ".join(dict.fromkeys(p["org"] for p in all_people if p["org"] and not p["is_anonymous"])) or "SIT Aeronautical Alumni Collaboration"
+            inv_donor_li = next((p["linkedin"] for p in all_people if p["linkedin"] and not p["is_anonymous"]), "")
+        else:
+            p0 = all_people[0]
+            inv_donor_name = p0["name"]
+            inv_donor_reg = p0["reg_no"]
+            inv_donor_email = p0["email"]
+            inv_donor_batch = p0["batch"]
+            inv_donor_org = p0["org"]
+            inv_donor_li = p0["linkedin"]
 
-    # Directly induct the received component into the recipient club's serialized inventory vault
-    inv_cur = conn.execute(
-        """
-        INSERT INTO inventory_items (
-            club_slug, asset_tag, name, category, manufacturer, model_number, item_type,
-            total_qty, available_qty, unit, bin_location, condition_status, specs,
-            image_url, datasheet_url, allow_non_member_borrow, requires_faculty_signoff,
-            donor_name, donor_email, donor_reg_no, donor_batch, donor_org, donor_linkedin,
-            donor_contribution_id, hod_receipt_code, donor_anonymous, updated_at
-        )
-        VALUES (?, ?, ?, ?, ?, ?, 'returnable', ?, ?, ?, ?, 'Good', ?, ?, ?, 1, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        (
-            slug,
-            asset_tag,
-            row["component_name"],
-            row["category"],
-            (row["manufacturer_model"].split("/")[0].strip() if row["manufacturer_model"] else "Alumni Contributed"),
-            row["manufacturer_model"] or "",
-            qty,
-            qty,
-            row["unit"],
-            bin_location,
-            row["specifications"],
-            default_img,
-            row["reference_url"] or "",
-            inv_donor_name,
-            inv_donor_email,
-            inv_donor_reg,
-            inv_donor_batch,
-            inv_donor_org,
-            inv_donor_li,
-            contribution_id,
-            hod_auth_code,
-            1 if all_anon else 0,
-            ts_now,
-        ),
-    )
-    inducted_item_id = inv_cur.lastrowid
-
-    # Register individual serialized unit records mapped to the donor and HOD authentication code
-    raw_serials = str(payload.get("serial_numbers", "")).strip()
-    parsed_serials = [s.strip() for s in re.split(r"[\n,;]+", raw_serials) if s.strip()] if raw_serials else []
-    tag_clean = asset_tag.replace("-", "")
-    donor_serial_label = "Anonymous SIT Alumnus" if all_anon else (f"{inv_donor_name} ({inv_donor_reg})" if inv_donor_reg else inv_donor_name)
-    for idx in range(1, qty + 1):
-        sn = parsed_serials[idx - 1] if (idx - 1) < len(parsed_serials) else f"SN-{tag_clean}-{idx:03d}"
-        if conn.execute("SELECT 1 FROM inventory_serial_units WHERE serial_number = ?", (sn,)).fetchone():
-            sn = f"SN-{tag_clean}-{inducted_item_id}-{idx:03d}"
-        conn.execute(
+        # Directly induct the received component into the recipient club's serialized inventory vault
+        inv_cur = conn.execute(
             """
-            INSERT INTO inventory_serial_units (item_id, serial_number, unit_status, assigned_to_usn, purchase_date, calibration_date, unit_notes)
-            VALUES (?, ?, 'Available', '', ?, ?, ?)
+            INSERT INTO inventory_items (
+                club_slug, asset_tag, name, category, manufacturer, model_number, item_type,
+                total_qty, available_qty, unit, bin_location, condition_status, specs,
+                image_url, datasheet_url, allow_non_member_borrow, requires_faculty_signoff,
+                donor_name, donor_email, donor_reg_no, donor_batch, donor_org, donor_linkedin,
+                donor_contribution_id, hod_receipt_code, donor_anonymous, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, 'returnable', ?, ?, ?, ?, 'Good', ?, ?, ?, 1, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
-                inducted_item_id,
-                sn,
-                rec_date,
-                rec_date,
-                f"Contributed by {donor_serial_label} · Authenticated by Dr. Praveen Shenoy ({hod_auth_code})",
-            ),
-        )
-
-    # Issue official Badge of Honour & personalized HOD note to every authenticated donor
-    badge_title = str(payload.get("badge_title", "")).strip()
-    if badge_title not in VALID_BADGE_TITLES:
-        badge_title = "Joint Collaboration Patron" if (len(all_people) > 1 or is_joint) else "Equipment Benefactor"
-
-    custom_personal_note = str(payload.get("hod_personal_note", "")).strip()
-    ack = str(payload.get("recognition_message", "")).strip() or (
-        f"Authenticated as received by Dr. Praveen Shenoy ({hod_auth_code}) and inducted directly into {club_short_name} Inventory as {asset_tag}."
-    )
-    badge_seq_base = conn.execute(
-        "SELECT COUNT(*) AS cnt FROM component_contributions WHERE COALESCE(badge_code, '') != ''"
-    ).fetchone()["cnt"]
-
-    issued_badges: list[dict[str, str]] = []
-    for offset, tc in enumerate(target_contribs, start=1):
-        b_code = f"AVT-HON-{yr}-{badge_seq_base + offset:03d}"
-        recipient_greeting = "Dear Alumnus," if tc["is_anonymous"] else f"{tc['alumni_name']},"
-        p_note = custom_personal_note or (
-            f"{recipient_greeting} thank you for equipping {club_short_name} with {row['component_name']}. Your contribution directly strengthens hands-on aeronautical engineering education at Srinivas Institute of Technology."
-        )
-        conn.execute(
-            """
-            UPDATE component_contributions
-            SET status = 'received', shipment_stage = 'inducted', shipment_updated_at = ?,
-                shipment_note = ?, received_at = ?, verified_by = ?, recognition_message = ?,
-                badge_title = ?, badge_code = ?, hod_personal_note = ?,
-                inducted_item_id = ?, inducted_asset_tag = ?, hod_receipt_code = ?
-            WHERE id = ?
-            """,
-            (
-                ts_now,
-                f"Authenticated by Dr. Praveen Shenoy ({hod_auth_code}) and inducted as {asset_tag}.",
-                rec_date,
-                user["id"],
-                ack,
-                badge_title,
-                b_code,
-                p_note,
-                inducted_item_id,
+                slug,
                 asset_tag,
+                row["component_name"],
+                row["category"],
+                (row["manufacturer_model"].split("/")[0].strip() if row["manufacturer_model"] else "Alumni Contributed"),
+                row["manufacturer_model"] or "",
+                qty,
+                qty,
+                row["unit"],
+                bin_location,
+                row["specifications"],
+                default_img,
+                row["reference_url"] or "",
+                inv_donor_name,
+                inv_donor_email,
+                inv_donor_reg,
+                inv_donor_batch,
+                inv_donor_org,
+                inv_donor_li,
+                contribution_id,
                 hod_auth_code,
-                tc["id"],
+                1 if all_anon else 0,
+                ts_now,
             ),
         )
-        issued_badges.append({"contribution_id": str(tc["id"]), "badge_code": b_code, "badge_title": badge_title})
+        inducted_item_id = inv_cur.lastrowid
 
-    new_received = int(row["quantity_needed"]) if is_joint else (int(row["quantity_received"]) + qty)
-    new_req_status = "received" if new_received >= int(row["quantity_needed"]) else "partially_received"
-    conn.execute(
-        "UPDATE component_requests SET quantity_received = ?, status = ? WHERE id = ?",
-        (new_received, new_req_status, row["request_id"]),
-    )
-    conn.commit()
+        # Register individual serialized unit records mapped to the donor and HOD authentication code
+        raw_serials = _clean_str(payload.get("serial_numbers")).strip()
+        parsed_serials = [s.strip().upper() for s in re.split(r"[\n,;]+", raw_serials) if s.strip()] if raw_serials else []
+        tag_clean = asset_tag.replace("-", "").upper()
+        donor_serial_label = "Anonymous SIT Alumnus" if all_anon else (f"{inv_donor_name} ({inv_donor_reg})" if inv_donor_reg else inv_donor_name)
+        batch_seen_serials: set[str] = set()
+        for idx in range(1, qty + 1):
+            sn = (parsed_serials[idx - 1] if (idx - 1) < len(parsed_serials) else f"SN-{tag_clean}-{idx:03d}").upper()
+            if sn in batch_seen_serials or conn.execute("SELECT 1 FROM inventory_serial_units WHERE UPPER(serial_number) = ?", (sn,)).fetchone():
+                sn = f"SN-{tag_clean}-{inducted_item_id}-{idx:03d}".upper()
+                extra_counter = 1
+                while sn in batch_seen_serials or conn.execute("SELECT 1 FROM inventory_serial_units WHERE UPPER(serial_number) = ?", (sn,)).fetchone():
+                    sn = f"SN-{tag_clean}-{inducted_item_id}-{idx:03d}-{extra_counter}".upper()
+                    extra_counter += 1
+            batch_seen_serials.add(sn)
+            conn.execute(
+                """
+                INSERT INTO inventory_serial_units (item_id, serial_number, unit_status, assigned_to_usn, purchase_date, calibration_date, unit_notes)
+                VALUES (?, ?, 'Available', '', ?, ?, ?)
+                """,
+                (
+                    inducted_item_id,
+                    sn,
+                    rec_date,
+                    rec_date,
+                    f"Contributed by {donor_serial_label} · Authenticated by Dr. Praveen Shenoy ({hod_auth_code})",
+                ),
+            )
+
+        # Issue official Badge of Honour & personalized HOD note to every authenticated donor
+        badge_title = _clean_str(payload.get("badge_title")).strip()
+        if badge_title not in VALID_BADGE_TITLES:
+            badge_title = "Joint Collaboration Patron" if (len(all_people) > 1 or is_joint) else "Equipment Benefactor"
+
+        custom_personal_note = _clean_str(payload.get("hod_personal_note")).strip()
+        ack = _clean_str(payload.get("recognition_message")).strip() or (
+            f"Authenticated as received by Dr. Praveen Shenoy ({hod_auth_code}) and inducted directly into {club_short_name} Inventory as {asset_tag}."
+        )
+        badge_prefix = f"AVT-HON-{yr}-"
+        badge_seq = _next_seq_for_prefix(conn, "component_contributions", "badge_code", badge_prefix)
+
+        issued_badges: list[dict[str, str]] = []
+        for tc in target_contribs:
+            while True:
+                b_code = f"{badge_prefix}{badge_seq:03d}"
+                if not conn.execute("SELECT 1 FROM component_contributions WHERE UPPER(badge_code) = ?", (b_code.upper(),)).fetchone():
+                    break
+                badge_seq += 1
+            badge_seq += 1
+            recipient_greeting = "Dear Alumnus," if tc["is_anonymous"] else f"{tc['alumni_name']},"
+            p_note = custom_personal_note or (
+                f"{recipient_greeting} thank you for equipping {club_short_name} with {row['component_name']}. Your contribution directly strengthens hands-on aeronautical engineering education at Srinivas Institute of Technology."
+            )
+            conn.execute(
+                """
+                UPDATE component_contributions
+                SET status = 'received', shipment_stage = 'inducted', shipment_updated_at = ?,
+                    shipment_note = ?, received_at = ?, verified_by = ?, recognition_message = ?,
+                    badge_title = ?, badge_code = ?, hod_personal_note = ?,
+                    inducted_item_id = ?, inducted_asset_tag = ?, hod_receipt_code = ?
+                WHERE id = ?
+                """,
+                (
+                    ts_now,
+                    f"Authenticated by the Head of Department ({hod_auth_code}) and inducted as {asset_tag}.",
+                    rec_date,
+                    user["id"],
+                    ack,
+                    badge_title,
+                    b_code,
+                    p_note,
+                    inducted_item_id,
+                    asset_tag,
+                    hod_auth_code,
+                    tc["id"],
+                ),
+            )
+            issued_badges.append({"contribution_id": str(tc["id"]), "badge_code": b_code, "badge_title": badge_title})
+
+        new_received = int(row["quantity_received"]) + qty
+        new_req_status = "received" if new_received >= int(row["quantity_needed"]) else "partially_received"
+        conn.execute(
+            "UPDATE component_requests SET quantity_received = ?, status = ? WHERE id = ?",
+            (new_received, new_req_status, row["request_id"]),
+        )
+        conn.commit()
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
     return {
         "asset_tag": asset_tag,
         "inducted_item_id": inducted_item_id,
@@ -4212,20 +5118,11 @@ def confirm_component_receipt(conn: sqlite3.Connection, user: dict[str, Any] | N
     }
 
 
-def _normalize_external_url(raw: Any) -> str:
-    val = str(raw or "").strip()
-    if not val:
-        return ""
-    if not val.startswith(("https://", "http://")):
-        return f"https://{val}"
-    return val
-
-
 def _save_applicant_resume(payload: dict[str, Any]) -> tuple[str, str]:
     """Save an uploaded student Resume / CV (PDF, DOC, DOCX, PNG, JPG, max 4.5 MB) to static/uploads/resumes."""
-    b64_raw = str(payload.get("resume_content_base64", "")).strip()
-    orig_name = str(payload.get("resume_filename", "")).strip()
-    existing_url = str(payload.get("resume_file_url", "")).strip()
+    b64_raw = _clean_str(payload.get("resume_content_base64")).strip()
+    orig_name = _clean_str(payload.get("resume_filename")).strip()
+    existing_url = _clean_str(payload.get("resume_file_url")).strip()
 
     if b64_raw:
         if "," in b64_raw and b64_raw.startswith("data:"):
@@ -4250,31 +5147,35 @@ def _save_applicant_resume(payload: dict[str, Any]) -> tuple[str, str]:
         (resumes_dir / out_name).write_bytes(data)
         return f"/static/uploads/resumes/{out_name}", orig_name
 
-    if existing_url and existing_url.startswith("/static/"):
-        return existing_url, orig_name or Path(existing_url).name
+    if existing_url:
+        if existing_url.startswith("/static/"):
+            safe_url = _validate_static_path(existing_url)
+            return safe_url, orig_name or Path(safe_url).name
+        raise APIError(400, "Resume file URL must be an uploaded /static/ file.")
 
     return "", ""
 
 
 def create_alumni_job(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    _assert_non_monetary_payload(payload)
     _require_fields(payload, ["title", "role_type", "location_mode", "skills_required", "deadline", "description"])
     role_type = str(payload["role_type"]).strip()
     if role_type not in ("Full-Time", "Internship", "Project Fellowship", "Direct Alumni Referral"):
         raise APIError(400, "Invalid role_type.")
-    target_club = str(payload.get("target_club", "all")).strip().lower()
+    target_club = _clean_str(payload.get("target_club"), "all").strip().lower()
     if target_club not in (*VALID_CLUBS, "all"):
         target_club = "all"
 
     alum = _resolve_alumni_identity(conn, user, payload, org_field="company")
-    company = str(payload.get("company") or alum["org"]).strip()
-    app_target = str(payload.get("application_target") or alum["email"]).strip()
-    duration = str(payload.get("duration", "")).strip()
-    min_semester = str(payload.get("min_semester", "")).strip()
-    prerequisites = str(payload.get("prerequisites", "")).strip()
-    require_resume = 1 if payload.get("require_resume") else 0
-    require_linkedin = 1 if payload.get("require_linkedin") else 0
-    require_idt = 1 if payload.get("require_idt") else 0
-    club_membership_required = 1 if payload.get("club_membership_required") else 0
+    company = _clean_str(payload.get("company")).strip() or alum["org"]
+    app_target = _clean_str(payload.get("application_target")).strip() or alum["email"]
+    duration = _clean_str(payload.get("duration")).strip()
+    min_semester = _clean_str(payload.get("min_semester")).strip()
+    prerequisites = _clean_str(payload.get("prerequisites")).strip()
+    require_resume = 1 if _parse_bool(payload.get("require_resume"), default=False) else 0
+    require_linkedin = 1 if _parse_bool(payload.get("require_linkedin"), default=False) else 0
+    require_idt = 1 if _parse_bool(payload.get("require_idt"), default=False) else 0
+    club_membership_required = 1 if _parse_bool(payload.get("club_membership_required"), default=False) else 0
 
     cur = conn.execute(
         """
@@ -4296,7 +5197,7 @@ def create_alumni_job(conn: sqlite3.Connection, user: dict[str, Any] | None, pay
             role_type,
             str(payload["location_mode"]).strip(),
             target_club,
-            str(payload.get("experience_level", "Final Year / Freshers")).strip() or "Final Year / Freshers",
+            _clean_str(payload.get("experience_level"), "Final Year / Freshers").strip() or "Final Year / Freshers",
             duration,
             min_semester,
             prerequisites,
@@ -4329,12 +5230,15 @@ def apply_alumni_job(conn: sqlite3.Connection, user: dict[str, Any] | None, job_
     job = conn.execute("SELECT * FROM alumni_job_openings WHERE id = ? AND status = 'open'", (job_id,)).fetchone()
     if not job:
         raise APIError(404, "Open career listing not found.")
-    student_name, usn, email = _resolve_participant_identity(conn, user, payload)
+    student_name, usn, email = _resolve_participant_identity(conn, user, payload, allow_unowned_usn=True)
 
-    student_user = conn.execute(
-        "SELECT * FROM users WHERE UPPER(COALESCE(usn, '')) = ? OR LOWER(email) = ? LIMIT 1",
-        (usn.upper(), email.lower()),
-    ).fetchone()
+    if user is not None and not auth.is_faculty_or_hod(user):
+        student_user = conn.execute("SELECT * FROM users WHERE id = ? AND is_active = 1", (user["id"],)).fetchone()
+    else:
+        student_user = conn.execute(
+            "SELECT * FROM users WHERE is_active = 1 AND LOWER(email) = ? LIMIT 1",
+            (email.lower(),),
+        ).fetchone()
 
     # Check active club membership if the posting alumnus strictly restricted the role to active club members
     if job["club_membership_required"]:
@@ -4359,8 +5263,10 @@ def apply_alumni_job(conn: sqlite3.Connection, user: dict[str, Any] | None, job_
                 raise APIError(403, "Prerequisite not met: this opening is restricted to active SAOSC, Srinivas Lakshya, or Aero Parallax club members.")
 
     # Prerequisites confirmation check
-    if (job["prerequisites"] or "").strip() and payload.get("prerequisites_confirmed") is False:
+    prereq_ok_bool = _parse_bool(payload.get("prerequisites_confirmed"), default=True)
+    if (job["prerequisites"] or "").strip() and not prereq_ok_bool:
         raise APIError(400, "Please confirm that you meet the prerequisites specified by the alumnus.")
+    _assert_non_monetary_payload(payload)
 
     # Resume PDF upload or Resume URL
     resume_file_url, resume_filename = _save_applicant_resume(payload)
@@ -4380,30 +5286,55 @@ def apply_alumni_job(conn: sqlite3.Connection, user: dict[str, Any] | None, job_
         portfolio_url = student_user["github_url"]
 
     # Connected SITMNG IDT / SIDE projects (from Avartan IDT Showcase IDs and/or external SITMNG IDT URL/code)
-    raw_idt_ids = payload.get("idt_project_ids") or []
+    raw_idt_ids = payload.get("idt_project_ids")
+    if raw_idt_ids is None:
+        raw_idt_ids = []
+    if not isinstance(raw_idt_ids, list):
+        raise APIError(400, "idt_project_ids must be a list of published IDT project IDs.")
     valid_idt_ids: list[int] = []
-    if isinstance(raw_idt_ids, list):
-        for x in raw_idt_ids:
-            try:
-                pid = int(x)
-            except (TypeError, ValueError):
-                continue
-            if conn.execute("SELECT 1 FROM idt_projects WHERE id = ?", (pid,)).fetchone():
-                if pid not in valid_idt_ids:
-                    valid_idt_ids.append(pid)
+    own_usn_upper = (
+        (student_user["usn"] or "").strip().upper()
+        if (user is not None and not auth.is_faculty_or_hod(user) and student_user)
+        else usn.upper()
+    )
+    suid = student_user["id"] if student_user else None
+    for x in raw_idt_ids:
+        pid = _parse_int(x, "idt_project_ids", min_val=1, max_val=SQLITE_INT_MAX)
+        proj = conn.execute(
+            "SELECT id, approval_status, student_user_id, student_usn FROM idt_projects WHERE id = ?",
+            (pid,),
+        ).fetchone()
+        if not proj:
+            raise APIError(400, f"IDT project #{pid} does not exist.")
+        if proj["approval_status"] != "published":
+            raise APIError(400, "Only HOD-published IDT Showcase projects can be attached to job applications.")
+        owns_proj = (
+            (suid is not None and proj["student_user_id"] == suid)
+            or (own_usn_upper != "" and (proj["student_usn"] or "").strip().upper() == own_usn_upper)
+        )
+        if not owns_proj:
+            raise APIError(400, "You can only attach your own published IDT Showcase projects.")
+        if pid not in valid_idt_ids:
+            valid_idt_ids.append(pid)
 
-    idt_external_raw = str(payload.get("idt_external_url", "")).strip()
+    idt_external_raw = _clean_str(payload.get("idt_external_url")).strip()
     idt_external_url = (
         _normalize_external_url(idt_external_raw)
-        if ("." in idt_external_raw or "/" in idt_external_raw)
+        if (":" in idt_external_raw or "." in idt_external_raw or "/" in idt_external_raw or any(ord(c) < 32 or ord(c) == 127 for c in idt_external_raw))
         else idt_external_raw
     )
     if job["require_idt"] and not (valid_idt_ids or idt_external_url):
         raise APIError(400, "Please connect at least one SITMNG IDT / SIDE project or enter your IDT link / Discovery Code.")
 
-    prereq_ok = 0 if payload.get("prerequisites_confirmed") is False else 1
+    prereq_ok = 1 if prereq_ok_bool else 0
 
+    _begin_immediate(conn)
     try:
+        if conn.execute(
+            "SELECT 1 FROM job_interests WHERE job_id = ? AND LOWER(email) = ?",
+            (job_id, email.lower()),
+        ).fetchone():
+            raise APIError(409, f"{email} has already submitted an application for this opening.")
         conn.execute(
             """
             INSERT INTO job_interests (
@@ -4418,7 +5349,7 @@ def apply_alumni_job(conn: sqlite3.Connection, user: dict[str, Any] | None, job_
                 student_name,
                 usn,
                 email,
-                str(payload.get("note", "")).strip(),
+                _clean_str(payload.get("note")).strip(),
                 resume_file_url,
                 resume_filename,
                 resume_url,
@@ -4435,7 +5366,13 @@ def apply_alumni_job(conn: sqlite3.Connection, user: dict[str, Any] | None, job_
             conn.execute("UPDATE users SET linkedin_url = ? WHERE id = ?", (linkedin_url, student_user["id"]))
         conn.commit()
     except sqlite3.IntegrityError:
+        if conn.in_transaction:
+            conn.rollback()
         raise APIError(409, f"{usn} has already submitted an application for this opening.")
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
 
     return {
         "student_name": student_name,
@@ -4457,7 +5394,8 @@ def update_alumni_job_status(conn: sqlite3.Connection, user: dict[str, Any] | No
         raise APIError(404, "Job opening not found.")
     if not (auth.is_faculty_or_hod(user) or (user and user.get("email", "").lower() == job["alumni_email"].lower())):
         raise APIError(403, "Only the HOD or the posting alumnus can update job status.")
-    new_status = str(payload.get("status", "")).strip().lower()
+    _assert_non_monetary_payload(payload)
+    new_status = _clean_str(payload.get("status")).strip().lower()
     if new_status not in ("open", "closed"):
         raise APIError(400, "Status must be open or closed.")
     conn.execute("UPDATE alumni_job_openings SET status = ? WHERE id = ?", (new_status, job_id))
@@ -4466,6 +5404,7 @@ def update_alumni_job_status(conn: sqlite3.Connection, user: dict[str, Any] | No
 
 
 def submit_rd_collaboration(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
+    _assert_non_monetary_payload(payload)
     _require_fields(payload, ["collab_type", "title", "technical_scope", "expected_outcome"])
     ctype = str(payload["collab_type"]).strip()
     valid_types = (
@@ -4478,12 +5417,12 @@ def submit_rd_collaboration(conn: sqlite3.Connection, user: dict[str, Any] | Non
     if ctype not in valid_types:
         raise APIError(400, f"Invalid collab_type. Choose from: {', '.join(valid_types)}")
 
-    target_lab = str(payload.get("target_lab", "all")).strip().lower()
+    target_lab = _clean_str(payload.get("target_lab"), "all").strip().lower()
     if target_lab not in (*VALID_CLUBS, "all"):
         target_lab = "all"
 
     alum = _resolve_alumni_identity(conn, user, payload, org_field="organization")
-    organization = str(payload.get("organization") or alum["org"]).strip()
+    organization = _clean_str(payload.get("organization")).strip() or alum["org"]
 
     cur = conn.execute(
         """
@@ -4505,7 +5444,7 @@ def submit_rd_collaboration(conn: sqlite3.Connection, user: dict[str, Any] | Non
             str(payload["title"]).strip(),
             str(payload["technical_scope"]).strip(),
             str(payload["expected_outcome"]).strip(),
-            str(payload.get("preferred_slot", "")).strip(),
+            _clean_str(payload.get("preferred_slot")).strip(),
             now_ts(),
         ),
     )
@@ -4514,30 +5453,51 @@ def submit_rd_collaboration(conn: sqlite3.Connection, user: dict[str, Any] | Non
         "id": cur.lastrowid,
         "alumni_name": alum["name"],
         "alumni_reg_no": alum["alumni_reg_no"],
-        "message": f"R&D collaboration proposal by {alum['name']} sent directly to Dr. Praveen Shenoy (Head of Department).",
+        "message": f"R&D collaboration proposal by {alum['name']} sent directly to the Head of Department (HOD).",
     }
 
 
 def review_rd_collaboration(conn: sqlite3.Connection, user: dict[str, Any] | None, rd_id: int, payload: dict[str, Any]) -> dict[str, Any]:
     if not auth.is_faculty_or_hod(user):
-        raise APIError(403, "Only Dr. Praveen Shenoy (HOD & Faculty In-Charge) can review R&D collaboration proposals.")
-    status = str(payload.get("status", "")).strip().lower()
+        raise APIError(403, "Only the Head of Department (HOD & Faculty In-Charge) can review R&D collaboration proposals.")
+    _assert_non_monetary_payload(payload)
+    status = _clean_str(payload.get("status")).strip().lower()
     if status not in ("discussion_scheduled", "active_collab", "completed", "declined"):
         raise APIError(400, "Invalid R&D status.")
-    row = conn.execute("SELECT id FROM alumni_rd_collaborations WHERE id = ?", (rd_id,)).fetchone()
-    if not row:
-        raise APIError(404, "R&D collaboration proposal not found.")
-    conn.execute(
-        "UPDATE alumni_rd_collaborations SET status = ?, faculty_response = ?, reviewed_by = ? WHERE id = ?",
-        (status, str(payload.get("faculty_response", "")).strip(), user["id"], rd_id),
-    )
-    conn.commit()
+    allowed_from = {
+        "discussion_scheduled": ("pending_review",),
+        "active_collab": ("pending_review", "discussion_scheduled"),
+        "completed": ("pending_review", "discussion_scheduled", "active_collab"),
+        "declined": ("pending_review", "discussion_scheduled"),
+    }
+    faculty_response = _clean_str(payload.get("faculty_response")).strip()
+
+    _begin_immediate(conn)
+    try:
+        row = conn.execute("SELECT id, status FROM alumni_rd_collaborations WHERE id = ?", (rd_id,)).fetchone()
+        if not row:
+            raise APIError(404, "R&D collaboration proposal not found.")
+        current_status = row["status"]
+        if current_status not in allowed_from[status]:
+            raise APIError(409, f"R&D collaboration is already '{current_status}' and cannot transition to '{status}'.")
+        cur = conn.execute(
+            "UPDATE alumni_rd_collaborations SET status = ?, faculty_response = ?, reviewed_by = ? WHERE id = ? AND status = ?",
+            (status, faculty_response, user["id"], rd_id, current_status),
+        )
+        if cur.rowcount == 0:
+            raise APIError(409, "R&D collaboration status changed concurrently.")
+        conn.commit()
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
     return {"message": f"R&D collaboration updated to {status.replace('_', ' ')}."}
 
 
 def confer_alumni_honor(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
     if not auth.is_hod(user):
-        raise APIError(403, "Only the HOD (Dr. Praveen Shenoy) can confer official Avartan Honours & Citations.")
+        raise APIError(403, "Only the Head of Department (HOD) can confer official Avartan Honours & Citations.")
+    _assert_non_monetary_payload(payload)
     _require_fields(payload, ["alumni_email", "alumni_name", "distinction_title", "citation_note"])
     email = str(payload["alumni_email"]).strip().lower()
     conn.execute(
@@ -4696,48 +5656,50 @@ def get_idt_showcase(
 def create_idt_project(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
     if not user or user.get("global_role") not in ("student", "faculty", "hod"):
         raise APIError(403, "Only authenticated SIT Aeronautical students, faculty, or the Head of Department may submit IDT Showcase entries.")
+    _assert_non_monetary_payload(payload)
 
     _require_fields(payload, ["title", "problem_statement", "field_site", "side_stage"])
     stage = str(payload["side_stage"]).strip()
     if stage not in VALID_SIDE_STAGES:
         raise APIError(400, f"Invalid side_stage. Choose from: {', '.join(VALID_SIDE_STAGES)}")
 
-    linked_club = str(payload.get("linked_club", "department")).strip().lower()
+    linked_club = _clean_str(payload.get("linked_club"), "department").strip().lower()
     if linked_club not in (*VALID_CLUBS, "department"):
         linked_club = "department"
 
-    try:
-        stakeholders = int(payload.get("stakeholders_interviewed") or 5)
-    except (TypeError, ValueError):
-        raise APIError(400, "Stakeholders interviewed must be a whole number.")
+    stakeholders = _parse_int(
+        payload.get("stakeholders_interviewed"),
+        "stakeholders_interviewed",
+        min_val=1,
+        max_val=500,
+        default=5,
+        allow_none=True,
+    )
     stakeholders = max(1, min(stakeholders, 50))
 
-    provided_code = str(payload.get("discovery_code", "")).strip().upper()
-    if provided_code:
-        if conn.execute("SELECT 1 FROM idt_projects WHERE UPPER(discovery_code) = ?", (provided_code,)).fetchone():
-            raise APIError(409, f"Discovery code '{provided_code}' is already registered in the Avartan IDT Showcase.")
-        discovery_code = provided_code
+    provided_code = _clean_str(payload.get("discovery_code")).strip().upper()
+    if not auth.is_faculty_or_hod(user):
+        own_name = (user.get("full_name") or "").strip()
+        own_usn = (user.get("usn") or "").strip().upper()
+        sup_name = _clean_str(payload.get("student_name")).strip()
+        sup_usn = _clean_str(payload.get("student_usn")).strip().upper()
+        if sup_usn and sup_usn != own_usn:
+            raise APIError(403, "Authenticated students can only submit IDT Showcase entries under their own Enrollment Number (USN).")
+        if sup_name and sup_name.lower() != own_name.lower():
+            raise APIError(403, "Authenticated students can only submit IDT Showcase entries under their own registered name.")
+        student_name = own_name
+        student_usn = own_usn
     else:
-        yr = datetime.now().year
-        seq = conn.execute("SELECT COALESCE(MAX(id), 0) AS mid FROM idt_projects").fetchone()["mid"] + 1
-        while True:
-            cand = f"SIDE-{yr}-SIT-AE-{seq:03d}"
-            if not conn.execute("SELECT 1 FROM idt_projects WHERE UPPER(discovery_code) = ?", (cand,)).fetchone():
-                discovery_code = cand
-                break
-            seq += 1
-
-    student_name = str(payload.get("student_name") or user["full_name"]).strip()
-    student_usn = str(payload.get("student_usn") or (user.get("usn") or "")).strip().upper()
-    side_enrollment_id = str(payload.get("side_enrollment_id", "")).strip().upper()
-    semester_label = str(payload.get("semester_label", "Sem 1 · AE")).strip() or "Sem 1 · AE"
-    team_members = str(payload.get("team_members", "")).strip() or student_name
-    sdg_tags = str(payload.get("sdg_tags", "SDG 9 · Industry & Innovation")).strip()
-    prototype_summary = str(payload.get("prototype_summary", "")).strip()
-    side_badges = str(payload.get("side_badges", "Field Explorer, Voice Listener, Verified Proof")).strip()
-    evidence_url = str(payload.get("evidence_url", SITMNG_IDT_PORTAL_URL)).strip() or SITMNG_IDT_PORTAL_URL
-    if not evidence_url.startswith(("https://", "http://")):
-        evidence_url = f"https://{evidence_url}"
+        student_name = _clean_str(payload.get("student_name")).strip() or user["full_name"]
+        student_usn = (_clean_str(payload.get("student_usn")).strip() or (user.get("usn") or "")).strip().upper()
+    side_enrollment_id = _clean_str(payload.get("side_enrollment_id")).strip().upper()
+    semester_label = _clean_str(payload.get("semester_label"), "Sem 1 · AE").strip() or "Sem 1 · AE"
+    team_members = _clean_str(payload.get("team_members")).strip() or student_name
+    sdg_tags = _clean_str(payload.get("sdg_tags"), "SDG 9 · Industry & Innovation").strip()
+    prototype_summary = _clean_str(payload.get("prototype_summary")).strip()
+    side_badges = _clean_str(payload.get("side_badges"), "Field Explorer, Voice Listener, Verified Proof").strip()
+    raw_ev_url = _clean_str(payload.get("evidence_url")).strip()
+    evidence_url = _normalize_external_url(raw_ev_url) if raw_ev_url else SITMNG_IDT_PORTAL_URL
 
     default_img = (
         "/static/images/club-saosc.jpg"
@@ -4748,46 +5710,67 @@ def create_idt_project(conn: sqlite3.Connection, user: dict[str, Any] | None, pa
             else ("/static/images/club-parallax.jpg" if linked_club == "parallax" else "/static/images/gallery-workshop-flight.jpg")
         )
     )
-    image_url = str(payload.get("image_url", "")).strip() or default_img
+    image_url = _normalize_external_url(payload.get("image_url", ""), allow_static=True) or default_img
 
     approval_status = "published" if auth.is_faculty_or_hod(user) else "pending_hod"
     verified_by = user["id"] if approval_status == "published" else None
 
-    cur = conn.execute(
-        """
-        INSERT INTO idt_projects (
-            discovery_code, side_enrollment_id, student_user_id, student_name, student_usn,
-            semester_label, team_members, title, problem_statement, field_site,
-            stakeholders_interviewed, sdg_tags, side_stage, linked_club, prototype_summary,
-            side_badges, evidence_url, image_url, approval_status, verified_by, created_at
+    _begin_immediate(conn)
+    try:
+        if provided_code:
+            if conn.execute("SELECT 1 FROM idt_projects WHERE UPPER(discovery_code) = ?", (provided_code,)).fetchone():
+                raise APIError(409, f"Discovery code '{provided_code}' is already registered in the Avartan IDT Showcase.")
+            discovery_code = provided_code
+        else:
+            yr = datetime.now().year
+            side_prefix = f"SIDE-{yr}-SIT-AE-"
+            seq = _next_seq_for_prefix(conn, "idt_projects", "discovery_code", side_prefix)
+            while True:
+                cand = f"{side_prefix}{seq:03d}"
+                if not conn.execute("SELECT 1 FROM idt_projects WHERE UPPER(discovery_code) = ?", (cand,)).fetchone():
+                    discovery_code = cand
+                    break
+                seq += 1
+
+        cur = conn.execute(
+            """
+            INSERT INTO idt_projects (
+                discovery_code, side_enrollment_id, student_user_id, student_name, student_usn,
+                semester_label, team_members, title, problem_statement, field_site,
+                stakeholders_interviewed, sdg_tags, side_stage, linked_club, prototype_summary,
+                side_badges, evidence_url, image_url, approval_status, verified_by, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                discovery_code,
+                side_enrollment_id,
+                user["id"],
+                student_name,
+                student_usn,
+                semester_label,
+                team_members,
+                str(payload["title"]).strip(),
+                str(payload["problem_statement"]).strip(),
+                str(payload["field_site"]).strip(),
+                stakeholders,
+                sdg_tags,
+                stage,
+                linked_club,
+                prototype_summary,
+                side_badges,
+                evidence_url,
+                image_url,
+                approval_status,
+                verified_by,
+                now_ts(),
+            ),
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        (
-            discovery_code,
-            side_enrollment_id,
-            user["id"],
-            student_name,
-            student_usn,
-            semester_label,
-            team_members,
-            str(payload["title"]).strip(),
-            str(payload["problem_statement"]).strip(),
-            str(payload["field_site"]).strip(),
-            stakeholders,
-            sdg_tags,
-            stage,
-            linked_club,
-            prototype_summary,
-            side_badges,
-            evidence_url,
-            image_url,
-            approval_status,
-            verified_by,
-            now_ts(),
-        ),
-    )
-    conn.commit()
+        conn.commit()
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
     msg = (
         f"IDT Showcase entry {discovery_code} published for Alumni and Recruiter visibility."
         if approval_status == "published"
@@ -4799,17 +5782,32 @@ def create_idt_project(conn: sqlite3.Connection, user: dict[str, Any] | None, pa
 def review_idt_project(conn: sqlite3.Connection, user: dict[str, Any] | None, project_id: int, payload: dict[str, Any]) -> dict[str, Any]:
     if not auth.is_faculty_or_hod(user):
         raise APIError(403, "Only the Head of Department or Faculty Coordinator may verify and publish IDT Showcase entries.")
-    decision = str(payload.get("approval_status", "")).strip().lower()
+    _assert_non_monetary_payload(payload)
+    decision = _clean_str(payload.get("approval_status")).strip().lower()
     if decision not in ("published", "declined"):
         raise APIError(400, "Decision must be published or declined.")
-    row = conn.execute("SELECT id, discovery_code FROM idt_projects WHERE id = ?", (project_id,)).fetchone()
-    if not row:
-        raise APIError(404, "IDT project entry not found.")
-    conn.execute(
-        "UPDATE idt_projects SET approval_status = ?, verified_by = ? WHERE id = ?",
-        (decision, user["id"], project_id),
-    )
-    conn.commit()
+
+    _begin_immediate(conn)
+    try:
+        row = conn.execute(
+            "SELECT id, discovery_code, approval_status FROM idt_projects WHERE id = ?",
+            (project_id,),
+        ).fetchone()
+        if not row:
+            raise APIError(404, "IDT project entry not found.")
+        if row["approval_status"] != "pending_hod":
+            raise APIError(409, f"IDT record {row['discovery_code']} has already been reviewed ({row['approval_status']}).")
+        cur = conn.execute(
+            "UPDATE idt_projects SET approval_status = ?, verified_by = ? WHERE id = ? AND approval_status = 'pending_hod'",
+            (decision, user["id"], project_id),
+        )
+        if cur.rowcount == 0:
+            raise APIError(409, f"IDT record {row['discovery_code']} has already been reviewed.")
+        conn.commit()
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
     label = "verified and published on Avartan IDT Showcase" if decision == "published" else "declined"
     return {"message": f"IDT record {row['discovery_code']} has been {label}."}
 
@@ -4818,14 +5816,22 @@ def submit_idt_alumni_feedback(conn: sqlite3.Connection, user: dict[str, Any] | 
     proj = conn.execute("SELECT id, discovery_code, title FROM idt_projects WHERE id = ? AND approval_status = 'published'", (project_id,)).fetchone()
     if not proj:
         raise APIError(404, "Published IDT project not found.")
+    _assert_non_monetary_payload(payload)
+
+    if user and (user.get("global_role") or "").strip().lower() == "student":
+        raise APIError(403, "Active student accounts cannot submit alumni IDT mentorship feedback.")
 
     _require_fields(payload, ["comment"])
-    fb_type = str(payload.get("feedback_type", "Design Validation")).strip()
+    fb_type = _clean_str(payload.get("feedback_type"), "Design Validation").strip()
     if fb_type not in VALID_IDT_FEEDBACK_TYPES:
         fb_type = "Design Validation"
 
+    is_fac_hod = auth.is_faculty_or_hod(user)
+    user_email = (user.get("email") or "").strip().lower() if user else ""
+
     matched_user = None
-    ident = str(payload.get("alumni_identifier", "")).strip().lower()
+    ident = _clean_str(payload.get("alumni_identifier")).strip().lower()
+    email_arg = _clean_str(payload.get("alumni_email")).strip().lower()
     if ident:
         matched_user = conn.execute(
             """
@@ -4838,35 +5844,50 @@ def submit_idt_alumni_feedback(conn: sqlite3.Connection, user: dict[str, Any] | 
         ).fetchone()
         if not matched_user:
             raise APIError(404, f"No registered alumnus found for '{payload.get('alumni_identifier')}'. Register once to obtain your Avartan Alumni ID.")
-    elif user and not payload.get("alumni_email"):
+        if matched_user["global_role"] == "student":
+            raise APIError(403, "Active student accounts cannot submit alumni IDT mentorship feedback.")
+        if user and not is_fac_hod:
+            if matched_user["id"] != user["id"] and (matched_user["email"] or "").strip().lower() != user_email:
+                raise APIError(403, "Signed-in account does not match the provided alumni_identifier.")
+    elif user and not email_arg:
         matched_user = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
-    elif payload.get("alumni_email"):
+    elif email_arg:
+        if user and not is_fac_hod and email_arg != user_email:
+            raise APIError(403, "Signed-in account does not match the provided alumni_email.")
         matched_user = conn.execute(
             "SELECT * FROM users WHERE LOWER(email) = ? AND is_active = 1",
-            (str(payload["alumni_email"]).strip().lower(),),
+            (email_arg,),
         ).fetchone()
+        if matched_user and matched_user["global_role"] == "student":
+            raise APIError(403, "Active student accounts cannot be used for alumni IDT feedback.")
 
+    supplied_linkedin = _normalize_external_url(payload.get("alumni_linkedin", ""))
     if matched_user:
         alumni_uid = matched_user["id"]
         alumni_reg_no = matched_user["alumni_reg_no"] or ""
         alumni_name = matched_user["full_name"]
         alumni_email = matched_user["email"].lower()
         batch_int = matched_user["batch_year"]
-        alumni_org = matched_user["company_or_title"] or str(payload.get("alumni_org", "")).strip() or "SIT Aeronautical Engineering Alumnus"
-        linkedin = matched_user["linkedin_url"] or str(payload.get("alumni_linkedin", "")).strip()
+        alumni_org = matched_user["company_or_title"] or _clean_str(payload.get("alumni_org")).strip() or "SIT Aeronautical Engineering Alumnus"
+        linkedin = matched_user["linkedin_url"] or supplied_linkedin
     else:
         _require_fields(payload, ["alumni_name", "alumni_email", "alumni_org"])
-        alumni_uid = user["id"] if user else None
+        alumni_uid = user["id"] if (user and user.get("global_role") in ("alumni", "hod", "faculty")) else None
         alumni_reg_no = ""
-        alumni_name = str(payload["alumni_name"]).strip()
-        alumni_email = str(payload["alumni_email"]).strip().lower()
-        batch = payload.get("alumni_batch")
-        batch_int = int(batch) if batch not in (None, "") else None
-        alumni_org = str(payload["alumni_org"]).strip()
-        linkedin = str(payload.get("alumni_linkedin", "")).strip()
+        alumni_name = _clean_str(payload["alumni_name"]).strip()
+        alumni_email = _clean_str(payload["alumni_email"]).strip().lower()
+        batch_int = _parse_int(
+            payload.get("alumni_batch"),
+            "alumni_batch",
+            min_val=1950,
+            max_val=2100,
+            default=None,
+            allow_none=True,
+        )
+        alumni_org = _clean_str(payload["alumni_org"]).strip()
+        linkedin = supplied_linkedin
 
-    if linkedin and not linkedin.startswith(("https://", "http://")):
-        linkedin = f"https://{linkedin}"
+    linkedin = _normalize_external_url(linkedin)
 
     cur = conn.execute(
         """
@@ -5091,14 +6112,28 @@ def get_borrow_catalog(
 
 
 def create_borrow_request(conn: sqlite3.Connection, user: dict[str, Any] | None, payload: dict[str, Any]) -> dict[str, Any]:
-    if not payload.get("item_id") and not payload.get("asset_tag"):
+    _assert_non_monetary_payload(payload)
+    raw_item_id = payload.get("item_id")
+    has_item_id = raw_item_id is not None and raw_item_id != ""
+    if not has_item_id and not _clean_str(payload.get("asset_tag")).strip():
         raise APIError(400, "Select a sensor, actuator, or laboratory asset to apply for.")
     _require_fields(payload, ["needed_from", "expected_return_date", "project_purpose"])
 
-    if payload.get("item_id"):
+    needed_from_str = str(payload["needed_from"]).strip()
+    expected_return_str = str(payload["expected_return_date"]).strip()
+    try:
+        needed_dt = datetime.strptime(needed_from_str, "%Y-%m-%d").date()
+        return_dt = datetime.strptime(expected_return_str, "%Y-%m-%d").date()
+    except ValueError:
+        raise APIError(400, "needed_from and expected_return_date must be valid dates in YYYY-MM-DD format.")
+    if return_dt < needed_dt:
+        raise APIError(400, "expected_return_date cannot be earlier than needed_from.")
+
+    if has_item_id:
+        item_id = _parse_int(raw_item_id, "item_id", min_val=1, max_val=SQLITE_INT_MAX)
         item = conn.execute(
             "SELECT i.*, c.short_name AS club_short_name FROM inventory_items i JOIN clubs c ON c.slug = i.club_slug WHERE i.id = ?",
-            (int(payload["item_id"]),),
+            (item_id,),
         ).fetchone()
     else:
         item = conn.execute(
@@ -5112,10 +6147,16 @@ def create_borrow_request(conn: sqlite3.Connection, user: dict[str, Any] | None,
     req_name, req_usn, req_email = _resolve_participant_identity(conn, user, payload)
 
     # Check club eligibility for restricted hardware
-    req_user_row = conn.execute(
-        "SELECT id, global_role FROM users WHERE is_active = 1 AND (UPPER(COALESCE(usn, '')) = ? OR LOWER(email) = ?) LIMIT 1",
-        (req_usn.upper(), req_email.lower()),
-    ).fetchone()
+    if user is not None and not auth.is_faculty_or_hod(user):
+        req_user_row = conn.execute(
+            "SELECT id, global_role FROM users WHERE is_active = 1 AND id = ? LIMIT 1",
+            (user["id"],),
+        ).fetchone()
+    else:
+        req_user_row = conn.execute(
+            "SELECT id, global_role FROM users WHERE is_active = 1 AND (UPPER(COALESCE(usn, '')) = ? OR LOWER(email) = ?) LIMIT 1",
+            (req_usn.upper(), req_email.lower()),
+        ).fetchone()
     req_uid = req_user_row["id"] if req_user_row else (user["id"] if user else None)
     is_fac = bool((req_user_row and req_user_row["global_role"] in ("hod", "faculty")) or auth.is_faculty_or_hod(user))
     is_club_mem = bool(
@@ -5131,56 +6172,66 @@ def create_borrow_request(conn: sqlite3.Connection, user: dict[str, Any] | None,
             f"Asset {item['asset_tag']} ({item['name']}) is reserved for selected {item['club_short_name']} members. Apply for {item['club_short_name']} membership first or contact the Head of Department.",
         )
 
-    try:
-        qty = int(payload.get("quantity_requested") or 1)
-    except (TypeError, ValueError):
-        raise APIError(400, "Requested quantity must be a whole number.")
+    qty = _parse_int(payload.get("quantity_requested"), "quantity_requested", min_val=1, max_val=10000, default=1, allow_none=True)
     if qty < 1 or qty > int(item["available_qty"]):
         raise APIError(400, f"Requested quantity must be between 1 and {item['available_qty']} available {item['unit']}.")
 
-    dup = conn.execute(
-        "SELECT requisition_code FROM equipment_borrow_requests WHERE item_id = ? AND UPPER(requester_usn) = ? AND status = 'pending'",
-        (item["id"], req_usn.upper()),
-    ).fetchone()
-    if dup:
-        raise APIError(409, f"You already have a pending requisition ({dup['requisition_code']}) for {item['asset_tag']}.")
+    _begin_immediate(conn)
+    try:
+        fresh_item = conn.execute("SELECT available_qty, unit FROM inventory_items WHERE id = ?", (item["id"],)).fetchone()
+        if not fresh_item:
+            raise APIError(404, "Selected laboratory hardware item not found.")
+        if qty > int(fresh_item["available_qty"]):
+            raise APIError(400, f"Requested quantity must be between 1 and {fresh_item['available_qty']} available {fresh_item['unit']}.")
 
-    prefix = {"saosc": "SAOSC", "lakshya": "LAK", "parallax": "PAR"}.get(slug, slug.upper())
-    seq = conn.execute("SELECT COUNT(*) AS cnt FROM equipment_borrow_requests WHERE club_slug = ?", (slug,)).fetchone()["cnt"] + 1
-    while True:
-        code = f"REQ-{prefix}-{seq:03d}"
-        if not conn.execute("SELECT 1 FROM equipment_borrow_requests WHERE requisition_code = ?", (code,)).fetchone():
-            break
-        seq += 1
+        dup = conn.execute(
+            "SELECT requisition_code FROM equipment_borrow_requests WHERE item_id = ? AND UPPER(requester_usn) = ? AND status = 'pending'",
+            (item["id"], req_usn.upper()),
+        ).fetchone()
+        if dup:
+            raise APIError(409, f"You already have a pending requisition ({dup['requisition_code']}) for {item['asset_tag']}.")
 
-    ts_now = now_ts()
-    cur = conn.execute(
-        """
-        INSERT INTO equipment_borrow_requests (
-            requisition_code, item_id, club_slug, requester_user_id, requester_name, requester_usn,
-            requester_email, quantity_requested, preferred_serial, needed_from, expected_return_date,
-            project_purpose, status, created_at, updated_at
+        prefix = {"saosc": "SAOSC", "lakshya": "LAK", "parallax": "PAR"}.get(slug, slug.upper())
+        req_prefix = f"REQ-{prefix}-"
+        seq = _next_seq_for_prefix(conn, "equipment_borrow_requests", "requisition_code", req_prefix)
+        while True:
+            code = f"{req_prefix}{seq:03d}"
+            if not conn.execute("SELECT 1 FROM equipment_borrow_requests WHERE UPPER(requisition_code) = ?", (code.upper(),)).fetchone():
+                break
+            seq += 1
+
+        ts_now = now_ts()
+        cur = conn.execute(
+            """
+            INSERT INTO equipment_borrow_requests (
+                requisition_code, item_id, club_slug, requester_user_id, requester_name, requester_usn,
+                requester_email, quantity_requested, preferred_serial, needed_from, expected_return_date,
+                project_purpose, status, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+            """,
+            (
+                code,
+                item["id"],
+                slug,
+                req_uid,
+                req_name,
+                req_usn.upper(),
+                req_email.lower(),
+                qty,
+                _clean_str(payload.get("preferred_serial")).strip().upper(),
+                str(payload["needed_from"]).strip(),
+                str(payload["expected_return_date"]).strip(),
+                str(payload["project_purpose"]).strip(),
+                ts_now,
+                ts_now,
+            ),
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
-        """,
-        (
-            code,
-            item["id"],
-            slug,
-            req_uid,
-            req_name,
-            req_usn.upper(),
-            req_email.lower(),
-            qty,
-            str(payload.get("preferred_serial", "")).strip().upper(),
-            str(payload["needed_from"]).strip(),
-            str(payload["expected_return_date"]).strip(),
-            str(payload["project_purpose"]).strip(),
-            ts_now,
-            ts_now,
-        ),
-    )
-    conn.commit()
+        conn.commit()
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
     return {
         "id": cur.lastrowid,
         "requisition_code": code,
@@ -5196,66 +6247,78 @@ def review_borrow_request(
     request_id: int,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
-    br = conn.execute(
-        """
-        SELECT br.*, i.asset_tag, i.name AS item_name, i.requires_faculty_signoff,
-               c.short_name AS club_short_name
-        FROM equipment_borrow_requests br
-        JOIN inventory_items i ON i.id = br.item_id
-        JOIN clubs c ON c.slug = br.club_slug
-        WHERE br.id = ?
-        """,
-        (request_id,),
-    ).fetchone()
-    if not br:
-        raise APIError(404, "Equipment borrow requisition not found.")
-    if br["status"] != "pending":
-        raise APIError(400, f"Requisition {br['requisition_code']} has already been processed ({br['status']}).")
+    _assert_non_monetary_payload(payload)
+    _begin_immediate(conn)
+    try:
+        br = conn.execute(
+            """
+            SELECT br.*, i.asset_tag, i.name AS item_name, i.requires_faculty_signoff,
+                   c.short_name AS club_short_name
+            FROM equipment_borrow_requests br
+            JOIN inventory_items i ON i.id = br.item_id
+            JOIN clubs c ON c.slug = br.club_slug
+            WHERE br.id = ?
+            """,
+            (request_id,),
+        ).fetchone()
+        if not br:
+            raise APIError(404, "Equipment borrow requisition not found.")
+        if br["status"] != "pending":
+            raise APIError(400, f"Requisition {br['requisition_code']} has already been processed ({br['status']}).")
 
-    slug = br["club_slug"]
-    if not auth.can_manage_inventory(user, slug):
-        raise APIError(403, f"Only {br['club_short_name']} Lab Custodians, Club Leads, Faculty, or the Head of Department may process borrow applications.")
+        slug = br["club_slug"]
+        if not auth.can_manage_inventory(user, slug):
+            raise APIError(403, f"Only {br['club_short_name']} Lab Custodians, Club Leads, Faculty, or the Head of Department may process borrow applications.")
 
-    decision = str(payload.get("decision", "")).strip().lower()
-    note = str(payload.get("review_note", "")).strip()
+        decision = _clean_str(payload.get("decision")).strip().lower()
+        note = _clean_str(payload.get("review_note")).strip()
 
-    if decision == "reject":
-        conn.execute(
-            "UPDATE equipment_borrow_requests SET status = 'rejected', reviewed_by = ?, review_note = ?, updated_at = ? WHERE id = ?",
-            (user["id"], note or "Declined by laboratory custodian.", now_ts(), request_id),
+        if decision == "reject":
+            cur_rej = conn.execute(
+                "UPDATE equipment_borrow_requests SET status = 'rejected', reviewed_by = ?, review_note = ?, updated_at = ? "
+                "WHERE id = ? AND status = 'pending'",
+                (user["id"], note or "Declined by laboratory custodian.", now_ts(), request_id),
+            )
+            if cur_rej.rowcount == 0:
+                raise APIError(400, f"Requisition {br['requisition_code']} has already been processed.")
+            conn.commit()
+            return {"message": f"Borrow application {br['requisition_code']} declined."}
+
+        if decision != "approve_and_issue":
+            raise APIError(400, "Decision must be approve_and_issue or reject.")
+
+        # Atomically issue the hardware inside the same BEGIN IMMEDIATE transaction
+        issue_res = _issue_inventory_item_tx(
+            conn,
+            user,
+            {
+                "item_id": br["item_id"],
+                "quantity": br["quantity_requested"],
+                "serial_number": _clean_str(payload.get("serial_number")).strip() or (br["preferred_serial"] or "").strip(),
+                "borrower_name": br["requester_name"],
+                "borrower_usn": br["requester_usn"],
+                "borrower_email": br["requester_email"],
+                "purpose": f"[{br['requisition_code']}] {br['project_purpose']}",
+                "due_date": _clean_str(payload.get("due_date")).strip() or br["expected_return_date"],
+                "condition_out": "Good",
+            },
         )
+        tx_id = issue_res["transaction"]["id"]
+        cur_app = conn.execute(
+            """
+            UPDATE equipment_borrow_requests
+            SET status = 'approved_issued', reviewed_by = ?, review_note = ?, issued_transaction_id = ?, updated_at = ?
+            WHERE id = ? AND status = 'pending'
+            """,
+            (user["id"], note or f"Approved and issued via {br['club_short_name']} digital logbook.", tx_id, now_ts(), request_id),
+        )
+        if cur_app.rowcount == 0:
+            raise APIError(400, f"Requisition {br['requisition_code']} has already been processed.")
         conn.commit()
-        return {"message": f"Borrow application {br['requisition_code']} declined."}
-
-    if decision != "approve_and_issue":
-        raise APIError(400, "Decision must be approve_and_issue or reject.")
-
-    # Atomically issue the hardware through the official serialized logbook (enforcing stock & faculty sign-off!)
-    issue_res = issue_inventory_item(
-        conn,
-        user,
-        {
-            "item_id": br["item_id"],
-            "quantity": br["quantity_requested"],
-            "serial_number": str(payload.get("serial_number") or br["preferred_serial"] or "").strip(),
-            "borrower_name": br["requester_name"],
-            "borrower_usn": br["requester_usn"],
-            "borrower_email": br["requester_email"],
-            "purpose": f"[{br['requisition_code']}] {br['project_purpose']}",
-            "due_date": str(payload.get("due_date") or br["expected_return_date"]).strip(),
-            "condition_out": "Good",
-        },
-    )
-    tx_id = issue_res["transaction"]["id"]
-    conn.execute(
-        """
-        UPDATE equipment_borrow_requests
-        SET status = 'approved_issued', reviewed_by = ?, review_note = ?, issued_transaction_id = ?, updated_at = ?
-        WHERE id = ?
-        """,
-        (user["id"], note or f"Approved and issued via {br['club_short_name']} digital logbook.", tx_id, now_ts(), request_id),
-    )
-    conn.commit()
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
     return {
         "transaction": issue_res["transaction"],
         "requisition_code": br["requisition_code"],
@@ -5323,12 +6386,28 @@ def _list_alumni_directory(conn: sqlite3.Connection, honour_roll: list[dict[str,
         hr = honour_by_email.get(em, {})
 
         former_raw = [c.strip().lower() for c in (d.get("alumni_former_clubs") or "").split(",") if c.strip()]
+        grad_clubs = [
+            m["club_slug"].strip().lower()
+            for m in conn.execute(
+                "SELECT club_slug FROM club_memberships WHERE user_id = ? AND status = 'graduated' ORDER BY id ASC",
+                (d["id"],),
+            ).fetchall()
+            if m["club_slug"] and m["club_slug"].strip().lower() in VALID_CLUBS
+        ]
+        for gc in grad_clubs:
+            if gc not in former_raw:
+                former_raw.append(gc)
         former_clubs = [
             {"slug": c, "label": CLUB_LABEL_MAP.get(c, c.upper())}
             for c in former_raw
         ]
         qa_cnt = conn.execute(
-            "SELECT COUNT(*) AS cnt FROM alumni_qa_answers WHERE LOWER(alumni_email) = ?",
+            """
+            SELECT COUNT(*) AS cnt
+            FROM alumni_qa_answers a
+            JOIN alumni_qa_questions q ON q.id = a.question_id
+            WHERE LOWER(a.alumni_email) = ? AND q.moderation_status = 'published'
+            """,
             (em,),
         ).fetchone()["cnt"]
         ment_cnt = conn.execute(
@@ -5348,16 +6427,23 @@ def _list_alumni_directory(conn: sqlite3.Connection, honour_roll: list[dict[str,
         d["workshops_count"] = int(hr.get("workshops_count") or 0)
         d["jobs_count"] = int(hr.get("jobs_count") or 0)
         d["rd_count"] = int(hr.get("rd_count") or 0)
-        d["qa_answers_count"] = int(qa_cnt)
-        d["mentorships_answered_count"] = int(ment_cnt)
+        d["challenges_count"] = int(hr.get("challenges_count") or 0)
+        d["playbooks_count"] = int(hr.get("playbooks_count") or 0)
+        d["qa_answers_count"] = int(hr["qa_answers_count"]) if hr else int(qa_cnt)
+        d["mentorships_answered_count"] = int(hr["mentorships_answered_count"]) if hr else int(ment_cnt)
         d["impact_score"] = (
-            d["components_count"] * 3
-            + d["workshops_count"] * 2
-            + d["jobs_count"] * 2
-            + d["rd_count"] * 3
-            + d["qa_answers_count"] * 2
-            + d["mentorships_answered_count"] * 2
-            + (2 if d["alumni_journey"] else 0)
+            int(hr["impact_score"])
+            if hr and "impact_score" in hr
+            else _compute_alumni_impact_score(
+                components_count=d["components_count"],
+                workshops_count=d["workshops_count"],
+                jobs_count=d["jobs_count"],
+                rd_count=d["rd_count"],
+                challenges_count=d["challenges_count"],
+                playbooks_count=d["playbooks_count"],
+                qa_answers_count=d["qa_answers_count"],
+                mentorships_answered_count=d["mentorships_answered_count"],
+            )
         )
         out.append(d)
 
@@ -5494,6 +6580,7 @@ def update_alumni_directory_profile(
     payload: dict[str, Any],
 ) -> dict[str, Any]:
     """Allow an alumnus (via Alumni Code/USN or session) or HOD to enrich their Alumni Directory story."""
+    _assert_non_monetary_payload(payload)
     alum = _resolve_alumni_identity(conn, user, payload, org_field="company_or_title")
     if not alum.get("user_id"):
         raise APIError(404, "Registered SIT Alumnus profile not found. Please register once to obtain your Avartan Alumni Code.")
@@ -5502,28 +6589,29 @@ def update_alumni_directory_profile(
     if not target_row:
         raise APIError(404, "Alumni user account not found.")
 
-    company = str(payload.get("company_or_title", target_row["company_or_title"] or "")).strip()
-    city = str(payload.get("alumni_city", target_row["alumni_city"] or "")).strip()
-    domain = str(payload.get("alumni_domain", target_row["alumni_domain"] or "")).strip()
-    higher_studies = str(payload.get("higher_studies", target_row["higher_studies"] or "")).strip()
-    journey = str(payload.get("alumni_journey", target_row["alumni_journey"] or "")).strip()
-    advice = str(payload.get("alumni_advice", target_row["alumni_advice"] or "")).strip()
-    topics = str(payload.get("mentorship_topics", target_row["mentorship_topics"] or "")).strip()
-    linkedin = _normalize_external_url(payload.get("linkedin_url")) if "linkedin_url" in payload else (target_row["linkedin_url"] or "")
-    github = _normalize_external_url(payload.get("github_url")) if "github_url" in payload else (target_row["github_url"] or "")
+    company = _clean_str(payload.get("company_or_title"), target_row["company_or_title"] or "").strip()
+    city = _clean_str(payload.get("alumni_city"), target_row["alumni_city"] or "").strip()
+    domain = _clean_str(payload.get("alumni_domain"), target_row["alumni_domain"] or "").strip()
+    higher_studies = _clean_str(payload.get("higher_studies"), target_row["higher_studies"] or "").strip()
+    journey = _clean_str(payload.get("alumni_journey"), target_row["alumni_journey"] or "").strip()
+    advice = _clean_str(payload.get("alumni_advice"), target_row["alumni_advice"] or "").strip()
+    topics = _clean_str(payload.get("mentorship_topics"), target_row["mentorship_topics"] or "").strip()
+    linkedin = _normalize_external_url(payload.get("linkedin_url")) if payload.get("linkedin_url") is not None else (target_row["linkedin_url"] or "")
+    github = _normalize_external_url(payload.get("github_url")) if payload.get("github_url") is not None else (target_row["github_url"] or "")
 
     raw_clubs = payload.get("alumni_former_clubs")
     if isinstance(raw_clubs, list):
-        former_clubs = ",".join(c.strip().lower() for c in raw_clubs if c.strip().lower() in VALID_CLUBS)
+        former_clubs = ",".join(str(c).strip().lower() for c in raw_clubs if isinstance(c, str) and c.strip().lower() in VALID_CLUBS)
     elif raw_clubs is not None:
         former_clubs = ",".join(c.strip().lower() for c in str(raw_clubs).split(",") if c.strip().lower() in VALID_CLUBS)
     else:
         former_clubs = target_row["alumni_former_clubs"] or ""
 
+    existing_open = bool(target_row["open_to_mentorship"] if target_row["open_to_mentorship"] is not None else 1)
     open_flag = (
-        1 if payload.get("open_to_mentorship") else 0
+        1 if _parse_bool(payload.get("open_to_mentorship"), default=existing_open) else 0
         if "open_to_mentorship" in payload
-        else int(target_row["open_to_mentorship"] if target_row["open_to_mentorship"] is not None else 1)
+        else (1 if existing_open else 0)
     )
 
     conn.execute(
@@ -5555,11 +6643,9 @@ def create_mentorship_request(
     user: dict[str, Any] | None,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
+    _assert_non_monetary_payload(payload)
     _require_fields(payload, ["alumni_user_id", "topic_category", "question_summary"])
-    try:
-        alumni_uid = int(payload["alumni_user_id"])
-    except (TypeError, ValueError):
-        raise APIError(400, "Invalid alumni_user_id.")
+    alumni_uid = _parse_int(payload.get("alumni_user_id"), "alumni_user_id", min_val=1, max_val=SQLITE_INT_MAX)
 
     mentor = conn.execute(
         "SELECT id, full_name, email, alumni_reg_no, open_to_mentorship FROM users WHERE id = ? AND global_role = 'alumni' AND is_active = 1",
@@ -5574,7 +6660,7 @@ def create_mentorship_request(
     if topic not in VALID_MENTORSHIP_TOPICS:
         raise APIError(400, f"Invalid topic_category. Choose from: {', '.join(VALID_MENTORSHIP_TOPICS)}")
 
-    pref_mode = str(payload.get("preferred_mode", "Async Message / Email")).strip()
+    pref_mode = _clean_str(payload.get("preferred_mode"), "Async Message / Email").strip()
     if pref_mode not in VALID_MENTORSHIP_MODES:
         pref_mode = "Async Message / Email"
 
@@ -5583,11 +6669,14 @@ def create_mentorship_request(
         raise APIError(400, "Please describe your question or guidance need clearly (at least 12 characters).")
 
     student_name, usn, email = _resolve_participant_identity(conn, user, payload)
-    student_user = conn.execute(
-        "SELECT id FROM users WHERE UPPER(COALESCE(usn, '')) = ? OR LOWER(email) = ? LIMIT 1",
-        (usn.upper(), email.lower()),
-    ).fetchone()
-    student_uid = student_user["id"] if student_user else (user["id"] if user else None)
+    if user is not None and not auth.is_faculty_or_hod(user):
+        student_uid = user["id"]
+    else:
+        student_user = conn.execute(
+            "SELECT id FROM users WHERE UPPER(COALESCE(usn, '')) = ? OR LOWER(email) = ? LIMIT 1",
+            (usn.upper(), email.lower()),
+        ).fetchone()
+        student_uid = student_user["id"] if student_user else (user["id"] if user else None)
 
     student_club = ""
     if student_uid:
@@ -5635,7 +6724,7 @@ def create_mentorship_request(
         "student_name": student_name,
         "student_usn": usn.upper(),
         "status": "pending",
-        "message": f"Mentorship request sent to {mentor['full_name']} ({topic}). Both the alumnus and Dr. Praveen Shenoy can review and respond.",
+        "message": f"Mentorship request sent to {mentor['full_name']} ({topic}). Both the alumnus and the Head of Department (HOD) can review and respond.",
     }
 
 
@@ -5654,13 +6743,14 @@ def respond_mentorship_request(
         user and (user["id"] == row["alumni_user_id"] or (user.get("email") or "").lower() == (row["alumni_email"] or "").lower())
     )
     if not (is_hod or is_target_mentor):
-        raise APIError(403, "Only the addressed alumnus or Dr. Praveen Shenoy (HOD) may respond to this mentorship request.")
+        raise APIError(403, "Only the addressed alumnus or the Head of Department (HOD) may respond to this mentorship request.")
+    _assert_non_monetary_payload(payload)
 
-    new_status = str(payload.get("status", "answered")).strip().lower()
+    new_status = _clean_str(payload.get("status"), "answered").strip().lower()
     if new_status not in ("accepted", "answered", "declined"):
         raise APIError(400, "Status must be accepted, answered, or declined.")
 
-    reply_text = str(payload.get("alumni_reply", "")).strip()
+    reply_text = _clean_str(payload.get("alumni_reply")).strip()
     if new_status == "answered" and not reply_text:
         raise APIError(400, "Please enter your written guidance or mentorship reply.")
 
@@ -5681,6 +6771,7 @@ def create_qa_question(
     user: dict[str, Any] | None,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
+    _assert_non_monetary_payload(payload)
     _require_fields(payload, ["category", "title", "body"])
     cat = str(payload["category"]).strip()
     if cat not in VALID_QA_CATEGORIES:
@@ -5692,51 +6783,61 @@ def create_qa_question(
         raise APIError(400, "Please provide a clear question title and description for SIT alumni.")
 
     student_name, usn, email = _resolve_participant_identity(conn, user, payload)
-    student_user = conn.execute(
-        "SELECT id FROM users WHERE UPPER(COALESCE(usn, '')) = ? OR LOWER(email) = ? LIMIT 1",
-        (usn.upper(), email.lower()),
-    ).fetchone()
-    student_uid = student_user["id"] if student_user else (user["id"] if user else None)
+    if user is not None and not auth.is_faculty_or_hod(user):
+        student_uid = user["id"]
+    else:
+        student_user = conn.execute(
+            "SELECT id FROM users WHERE UPPER(COALESCE(usn, '')) = ? OR LOWER(email) = ? LIMIT 1",
+            (usn.upper(), email.lower()),
+        ).fetchone()
+        student_uid = student_user["id"] if student_user else (user["id"] if user else None)
 
     is_hod_fac = auth.is_faculty_or_hod(user)
     mod_status = "published" if is_hod_fac else "pending_hod"
     mod_by = user["id"] if is_hod_fac and user else None
 
-    yr = datetime.now().year
-    seq = conn.execute("SELECT COUNT(*) AS cnt FROM alumni_qa_questions").fetchone()["cnt"] + 1
-    while True:
-        qcode = f"QA-{yr}-{seq:03d}"
-        if not conn.execute("SELECT 1 FROM alumni_qa_questions WHERE question_code = ?", (qcode,)).fetchone():
-            break
-        seq += 1
+    _begin_immediate(conn)
+    try:
+        yr = datetime.now().year
+        qa_prefix = f"QA-{yr}-"
+        seq = _next_seq_for_prefix(conn, "alumni_qa_questions", "question_code", qa_prefix)
+        while True:
+            qcode = f"{qa_prefix}{seq:03d}"
+            if not conn.execute("SELECT 1 FROM alumni_qa_questions WHERE UPPER(question_code) = ?", (qcode.upper(),)).fetchone():
+                break
+            seq += 1
 
-    cur = conn.execute(
-        """
-        INSERT INTO alumni_qa_questions (
-            question_code, student_user_id, student_name, student_usn, student_email,
-            category, title, body, moderation_status, moderated_by, hod_note, created_at
+        cur = conn.execute(
+            """
+            INSERT INTO alumni_qa_questions (
+                question_code, student_user_id, student_name, student_usn, student_email,
+                category, title, body, moderation_status, moderated_by, hod_note, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)
+            """,
+            (
+                qcode,
+                student_uid,
+                student_name,
+                usn.upper(),
+                email.lower(),
+                cat,
+                title,
+                body,
+                mod_status,
+                mod_by,
+                now_ts(),
+            ),
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)
-        """,
-        (
-            qcode,
-            student_uid,
-            student_name,
-            usn.upper(),
-            email.lower(),
-            cat,
-            title,
-            body,
-            mod_status,
-            mod_by,
-            now_ts(),
-        ),
-    )
-    conn.commit()
+        conn.commit()
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
     msg = (
         f"Question {qcode} published directly to the Alumni Advice & Q&A Board."
         if mod_status == "published"
-        else f"Question {qcode} submitted for Dr. Praveen Shenoy's (HOD) moderation before publishing to SIT Alumni."
+        else f"Question {qcode} submitted for Head of Department (HOD) moderation before publishing to SIT Alumni."
     )
     return {
         "id": cur.lastrowid,
@@ -5754,19 +6855,31 @@ def moderate_qa_question(
     payload: dict[str, Any],
 ) -> dict[str, Any]:
     if not auth.is_hod(user):
-        raise APIError(403, "Only Dr. Praveen Shenoy (Head of Department) can moderate Alumni Q&A questions.")
-    row = conn.execute("SELECT * FROM alumni_qa_questions WHERE id = ?", (q_id,)).fetchone()
-    if not row:
-        raise APIError(404, "Q&A question not found.")
-    decision = str(payload.get("moderation_status", "")).strip().lower()
+        raise APIError(403, "Only the Head of Department (HOD) can moderate Alumni Q&A questions.")
+    _assert_non_monetary_payload(payload)
+    decision = _clean_str(payload.get("moderation_status")).strip().lower()
     if decision not in ("published", "declined"):
         raise APIError(400, "moderation_status must be published or declined.")
-    note = str(payload.get("hod_note", "")).strip()
-    conn.execute(
-        "UPDATE alumni_qa_questions SET moderation_status = ?, moderated_by = ?, hod_note = ? WHERE id = ?",
-        (decision, user["id"], note, q_id),
-    )
-    conn.commit()
+    note = _clean_str(payload.get("hod_note")).strip()
+
+    _begin_immediate(conn)
+    try:
+        row = conn.execute("SELECT * FROM alumni_qa_questions WHERE id = ?", (q_id,)).fetchone()
+        if not row:
+            raise APIError(404, "Q&A question not found.")
+        if row["moderation_status"] != "pending_hod":
+            raise APIError(409, f"Question {row['question_code']} has already been moderated ({row['moderation_status']}).")
+        cur = conn.execute(
+            "UPDATE alumni_qa_questions SET moderation_status = ?, moderated_by = ?, hod_note = ? WHERE id = ? AND moderation_status = 'pending_hod'",
+            (decision, user["id"], note, q_id),
+        )
+        if cur.rowcount == 0:
+            raise APIError(409, f"Question {row['question_code']} has already been moderated.")
+        conn.commit()
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
     return {
         "id": q_id,
         "moderation_status": decision,
@@ -5780,6 +6893,7 @@ def create_qa_answer(
     q_id: int,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
+    _assert_non_monetary_payload(payload)
     _require_fields(payload, ["answer_body"])
     q = conn.execute("SELECT * FROM alumni_qa_questions WHERE id = ?", (q_id,)).fetchone()
     if not q:
@@ -5834,15 +6948,576 @@ def toggle_feature_qa_answer(
     payload: dict[str, Any],
 ) -> dict[str, Any]:
     if not auth.is_hod(user):
-        raise APIError(403, "Only Dr. Praveen Shenoy (Head of Department) can feature alumni Q&A answers.")
-    row = conn.execute("SELECT * FROM alumni_qa_answers WHERE id = ?", (ans_id,)).fetchone()
-    if not row:
-        raise APIError(404, "Q&A answer not found.")
-    new_val = 1 if payload.get("is_featured_by_hod", not bool(row["is_featured_by_hod"])) else 0
-    conn.execute("UPDATE alumni_qa_answers SET is_featured_by_hod = ? WHERE id = ?", (new_val, ans_id))
-    conn.commit()
+        raise APIError(403, "Only the Head of Department (HOD) can feature alumni Q&A answers.")
+    _assert_non_monetary_payload(payload)
+    _begin_immediate(conn)
+    try:
+        row = conn.execute("SELECT * FROM alumni_qa_answers WHERE id = ?", (ans_id,)).fetchone()
+        if not row:
+            raise APIError(404, "Q&A answer not found.")
+        new_val = 1 if _parse_bool(payload.get("is_featured_by_hod"), default=not bool(row["is_featured_by_hod"])) else 0
+        conn.execute("UPDATE alumni_qa_answers SET is_featured_by_hod = ? WHERE id = ?", (new_val, ans_id))
+        conn.commit()
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
     return {
         "id": ans_id,
         "is_featured_by_hod": bool(new_val),
         "message": "Marked as HOD Featured Alumni Advice." if new_val else "Removed HOD Featured mark.",
+    }
+
+
+# ---------------------------------------------------------------------------
+# R3: Non-Monetary Alumni Design Challenges & Aerospace Playbooks
+# ---------------------------------------------------------------------------
+
+def _next_challenge_code(conn: sqlite3.Connection) -> str:
+    yr = datetime.now().year
+    prefix = f"AVT-CHL-{yr}-"
+    seq = _next_seq_for_prefix(conn, "alumni_design_challenges", "challenge_code", prefix)
+    while True:
+        cand = f"{prefix}{seq:03d}"
+        if not conn.execute("SELECT 1 FROM alumni_design_challenges WHERE UPPER(challenge_code) = ?", (cand.upper(),)).fetchone():
+            return cand
+        seq += 1
+
+
+def _next_playbook_code(conn: sqlite3.Connection) -> str:
+    yr = datetime.now().year
+    prefix = f"AVT-PLB-{yr}-"
+    seq = _next_seq_for_prefix(conn, "alumni_playbooks", "playbook_code", prefix)
+    while True:
+        cand = f"{prefix}{seq:03d}"
+        if not conn.execute("SELECT 1 FROM alumni_playbooks WHERE UPPER(playbook_code) = ?", (cand.upper(),)).fetchone():
+            return cand
+        seq += 1
+
+
+def _serialize_challenge(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row,
+    user: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    cd = dict(row)
+    subs = [
+        dict(s)
+        for s in conn.execute(
+            """
+            SELECT * FROM challenge_submissions
+            WHERE challenge_id = ?
+            ORDER BY CASE endorsement_status
+                WHEN 'endorsed_standout' THEN 1
+                WHEN 'reviewed' THEN 2
+                ELSE 3 END, created_at DESC
+            """,
+            (cd["id"],),
+        ).fetchall()
+    ]
+    cd["submissions"] = subs
+    cd["submissions_count"] = len(subs)
+    cd["standout_count"] = sum(1 for s in subs if s["endorsement_status"] == "endorsed_standout")
+    cd["club_short_name"] = (
+        "All Aeronautical Labs"
+        if cd["club_slug"] == "all"
+        else CLUB_LABEL_MAP.get(cd["club_slug"], cd["club_slug"].upper())
+    )
+    user_email = (user.get("email") or "").lower() if user else ""
+    cd["can_review"] = bool(
+        auth.is_hod(user)
+        or (user and ((cd.get("alumni_user_id") and cd["alumni_user_id"] == user["id"]) or user_email == (cd.get("alumni_email") or "").lower()))
+    )
+    return cd
+
+
+def _serialize_playbook(row: sqlite3.Row) -> dict[str, Any]:
+    pd = dict(row)
+    pd["club_short_name"] = (
+        "All Aeronautical Labs"
+        if pd["club_slug"] == "all"
+        else CLUB_LABEL_MAP.get(pd["club_slug"], pd["club_slug"].upper())
+    )
+    pd["takeaways_list"] = [
+        x.strip().lstrip("•-*").strip()
+        for x in (pd.get("key_takeaways") or "").replace("|", "\n").splitlines()
+        if x.strip()
+    ]
+    try:
+        pd["helpful_usns"] = json.loads(pd.get("helpful_usns_json") or "[]")
+    except (TypeError, ValueError):
+        pd["helpful_usns"] = []
+    return pd
+
+
+def list_design_challenges(
+    conn: sqlite3.Connection,
+    user: dict[str, Any] | None,
+    club: str | None = None,
+    track: str | None = None,
+    status: str | None = None,
+) -> dict[str, Any]:
+    clauses: list[str] = []
+    params: list[Any] = []
+    if club and club.strip().lower() not in ("", "all"):
+        clauses.append("LOWER(club_slug) = ?")
+        params.append(club.strip().lower())
+    if track and track.strip().lower() not in ("", "all"):
+        clauses.append("LOWER(skill_track) LIKE ?")
+        params.append(f"%{track.strip().lower()}%")
+    if status and status.strip().lower() not in ("", "all"):
+        clauses.append("LOWER(status) = ?")
+        params.append(status.strip().lower())
+
+    where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    rows = conn.execute(
+        f"""
+        SELECT * FROM alumni_design_challenges
+        {where_sql}
+        ORDER BY CASE status WHEN 'open' THEN 1 ELSE 2 END, created_at DESC, id DESC
+        """,
+        params,
+    ).fetchall()
+    out = [_serialize_challenge(conn, r, user) for r in rows]
+    return {"challenges": out, "total": len(out)}
+
+
+def create_design_challenge(
+    conn: sqlite3.Connection,
+    user: dict[str, Any] | None,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    _assert_non_monetary_payload(payload)
+    _require_fields(
+        payload,
+        ["club_slug", "skill_track", "title", "problem_brief", "evaluation_criteria", "deliverable_format", "deadline"],
+    )
+    club_slug = str(payload["club_slug"]).strip().lower()
+    if club_slug not in (*VALID_CLUBS, "all"):
+        raise APIError(400, "Invalid club_slug. Choose from saosc, lakshya, parallax, or all.")
+
+    _begin_immediate(conn)
+    try:
+        alum = _resolve_alumni_identity(conn, user, payload, org_field="alumni_org")
+        code = _next_challenge_code(conn)
+        ts_now = now_ts()
+        cur = conn.execute(
+            """
+            INSERT INTO alumni_design_challenges (
+                challenge_code, alumni_user_id, alumni_reg_no, alumni_name, alumni_email,
+                alumni_batch, alumni_org, club_slug, skill_track, title, problem_brief,
+                evaluation_criteria, deliverable_format, deadline, status, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)
+            """,
+            (
+                code,
+                alum["user_id"],
+                alum["alumni_reg_no"],
+                alum["name"],
+                alum["email"],
+                alum["batch_year"],
+                alum["org"],
+                club_slug,
+                str(payload["skill_track"]).strip(),
+                str(payload["title"]).strip(),
+                str(payload["problem_brief"]).strip(),
+                str(payload["evaluation_criteria"]).strip(),
+                str(payload["deliverable_format"]).strip(),
+                str(payload["deadline"]).strip(),
+                ts_now,
+            ),
+        )
+        conn.commit()
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
+    row = conn.execute("SELECT * FROM alumni_design_challenges WHERE id = ?", (cur.lastrowid,)).fetchone()
+    return {
+        "challenge": _serialize_challenge(conn, row, user),
+        "message": f"Design challenge {code} published by {alum['name']}.",
+    }
+
+
+def submit_challenge_solution(
+    conn: sqlite3.Connection,
+    user: dict[str, Any] | None,
+    challenge_id: int,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    _assert_non_monetary_payload(payload)
+    _require_fields(payload, ["solution_summary"])
+    summary = str(payload["solution_summary"]).strip()
+    if len(summary) < 10:
+        raise APIError(400, "Please summarize your engineering approach (at least 10 characters).")
+    artifact_url = _normalize_external_url(payload.get("artifact_url", ""))
+
+    _begin_immediate(conn)
+    try:
+        ch = conn.execute("SELECT * FROM alumni_design_challenges WHERE id = ?", (challenge_id,)).fetchone()
+        if not ch:
+            raise APIError(404, "Design challenge not found.")
+        if ch["status"] != "open":
+            raise APIError(400, "This design challenge is closed for new submissions.")
+
+        student_name, usn, email = _resolve_participant_identity(conn, user, payload)
+        usn_up = usn.strip().upper()
+
+        dup = conn.execute(
+            "SELECT id FROM challenge_submissions WHERE challenge_id = ? AND UPPER(student_usn) = ?",
+            (challenge_id, usn_up),
+        ).fetchone()
+        if dup:
+            raise APIError(409, f"{usn_up} has already submitted a solution for {ch['challenge_code']}.")
+
+        if user is not None and not auth.is_faculty_or_hod(user):
+            student_uid = user["id"]
+        else:
+            student_user = conn.execute(
+                "SELECT id FROM users WHERE UPPER(COALESCE(usn, '')) = ? OR LOWER(email) = ? LIMIT 1",
+                (usn_up, email.lower()),
+            ).fetchone()
+            student_uid = student_user["id"] if student_user else (user["id"] if user else None)
+
+        try:
+            cur = conn.execute(
+                """
+                INSERT INTO challenge_submissions (
+                    challenge_id, student_user_id, student_name, student_usn, student_email,
+                    solution_summary, artifact_url, endorsement_status, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'submitted', ?)
+                """,
+                (
+                    challenge_id,
+                    student_uid,
+                    student_name,
+                    usn_up,
+                    email.lower(),
+                    summary,
+                    artifact_url,
+                    now_ts(),
+                ),
+            )
+            conn.commit()
+        except sqlite3.IntegrityError:
+            if conn.in_transaction:
+                conn.rollback()
+            raise APIError(409, f"{usn_up} has already submitted a solution for {ch['challenge_code']}.")
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
+
+    sub_row = conn.execute("SELECT * FROM challenge_submissions WHERE id = ?", (cur.lastrowid,)).fetchone()
+    return {
+        "submission": dict(sub_row),
+        "message": f"Solution submitted to {ch['challenge_code']} for {student_name} ({usn_up}).",
+    }
+
+
+def review_challenge_submission(
+    conn: sqlite3.Connection,
+    user: dict[str, Any] | None,
+    submission_id: int,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    _assert_non_monetary_payload(payload)
+    _require_fields(payload, ["endorsement_status", "alumni_feedback"])
+
+    status = str(payload["endorsement_status"]).strip().lower()
+    if status not in VALID_ENDORSEMENT_STATUSES:
+        raise APIError(400, f"Invalid endorsement_status. Choose from: {', '.join(VALID_ENDORSEMENT_STATUSES)}")
+    feedback = str(payload["alumni_feedback"]).strip()
+
+    _begin_immediate(conn)
+    try:
+        sub = conn.execute("SELECT * FROM challenge_submissions WHERE id = ?", (submission_id,)).fetchone()
+        if not sub:
+            raise APIError(404, "Challenge submission not found.")
+        ch = conn.execute("SELECT * FROM alumni_design_challenges WHERE id = ?", (sub["challenge_id"],)).fetchone()
+        if not ch:
+            raise APIError(404, "Parent design challenge not found.")
+
+        is_hod = auth.is_hod(user)
+        reviewer_uid: int | None = None
+        reviewer_name = ""
+        reviewer_org = ""
+
+        if is_hod and not payload.get("alumni_identifier"):
+            reviewer_uid = user["id"] if user else None
+            reviewer_name = user["full_name"] if user else "Head of Department"
+            reviewer_org = "Head of Department, SIT Mangaluru"
+        elif payload.get("alumni_identifier") or payload.get("alumni_email"):
+            alum = _resolve_alumni_identity(conn, user, payload, org_field="alumni_org")
+            if user and not is_hod and (user.get("email") or "").lower() != alum["email"].lower():
+                raise APIError(403, "Signed-in account does not match the provided alumni_identifier.")
+            matches_author = (
+                (alum["user_id"] and alum["user_id"] == ch["alumni_user_id"])
+                or alum["email"].lower() == (ch["alumni_email"] or "").lower()
+            )
+            if not matches_author and not is_hod:
+                raise APIError(403, "Only the challenge author alumnus or the Head of Department (HOD) may review submissions.")
+            reviewer_uid = alum["user_id"]
+            reviewer_name = alum["name"]
+            reviewer_org = alum["org"]
+        elif user:
+            if user.get("global_role") == "student":
+                raise APIError(403, "Only the challenge author alumnus or the Head of Department (HOD) may review submissions.")
+            matches_author = (
+                (ch["alumni_user_id"] and user["id"] == ch["alumni_user_id"])
+                or (user.get("email") or "").lower() == (ch["alumni_email"] or "").lower()
+            )
+            if not matches_author:
+                raise APIError(403, "Only the challenge author alumnus or the Head of Department (HOD) may review submissions.")
+            reviewer_uid = user["id"]
+            reviewer_name = user["full_name"]
+            reviewer_org = user.get("company_or_title") or "SIT Aeronautical Alumnus"
+        else:
+            raise APIError(403, "Only the challenge author alumnus or the Head of Department (HOD) may review submissions.")
+
+        portfolio_id = sub["portfolio_contribution_id"]
+        delete_portfolio_id: int | None = None
+        if status == "reviewed" and portfolio_id is not None:
+            delete_portfolio_id = portfolio_id
+            portfolio_id = None
+        elif status == "endorsed_standout" and portfolio_id is None:
+            student_uid = sub["student_user_id"]
+            if not student_uid:
+                u_row = conn.execute(
+                    "SELECT id FROM users WHERE UPPER(COALESCE(usn, '')) = ? OR LOWER(email) = ? LIMIT 1",
+                    (sub["student_usn"].strip().upper(), sub["student_email"].strip().lower()),
+                ).fetchone()
+                student_uid = u_row["id"] if u_row else None
+
+            if student_uid:
+                target_club = ch["club_slug"] if ch["club_slug"] in VALID_CLUBS else ""
+                if not target_club:
+                    cm_row = conn.execute(
+                        "SELECT club_slug FROM club_memberships WHERE user_id = ? AND status = 'active' ORDER BY id ASC LIMIT 1",
+                        (student_uid,),
+                    ).fetchone()
+                    target_club = cm_row["club_slug"] if cm_row and cm_row["club_slug"] in VALID_CLUBS else "saosc"
+
+                verifier = (
+                    "Dr. Praveen Shenoy, Professor & Head of Department"
+                    if is_hod and not payload.get("alumni_identifier")
+                    else f"{reviewer_name} ({reviewer_org}) · Avartan Alumni Endorsement"
+                )
+                mc_cur = conn.execute(
+                    """
+                    INSERT INTO member_contributions (
+                        user_id, club_slug, category, title, role_played, impact_metric,
+                        description, date_label, verified_by, created_at
+                    )
+                    VALUES (?, ?, 'Research & Testing', ?, ?, 'Standout Solution · Alumni Endorsed', ?, ?, ?, ?)
+                    """,
+                    (
+                        student_uid,
+                        target_club,
+                        f"{ch['title']} — Standout Challenge Solution ({ch['challenge_code']})",
+                        f"Design Challenge Contributor · {ch['skill_track']}",
+                        f"Submitted verified solution for {ch['challenge_code']}: {sub['solution_summary'][:240]}",
+                        datetime.now().strftime("%b %Y"),
+                        verifier,
+                        now_ts(),
+                    ),
+                )
+                portfolio_id = mc_cur.lastrowid
+
+        conn.execute(
+            """
+            UPDATE challenge_submissions
+            SET endorsement_status = ?, alumni_feedback = ?, reviewed_by_user_id = ?,
+                reviewed_by_name = ?, reviewed_at = ?,
+                portfolio_contribution_id = ?
+            WHERE id = ?
+            """,
+            (status, feedback, reviewer_uid, reviewer_name, now_ts(), portfolio_id, submission_id),
+        )
+        if delete_portfolio_id is not None:
+            conn.execute("DELETE FROM member_contributions WHERE id = ?", (delete_portfolio_id,))
+        conn.commit()
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
+
+    updated = conn.execute("SELECT * FROM challenge_submissions WHERE id = ?", (submission_id,)).fetchone()
+    return {
+        "submission": dict(updated),
+        "portfolio_recorded": bool(updated["portfolio_contribution_id"]),
+        "message": (
+            f"Submission endorsed as standout for {sub['student_name']} ({sub['student_usn']}) and logged to verified portfolio."
+            if status == "endorsed_standout"
+            else f"Feedback recorded for {sub['student_name']} ({sub['student_usn']})."
+        ),
+    }
+
+
+def list_alumni_playbooks(
+    conn: sqlite3.Connection,
+    user: dict[str, Any] | None,
+    club: str | None = None,
+    category: str | None = None,
+    query: str | None = None,
+) -> dict[str, Any]:
+    clauses: list[str] = []
+    params: list[Any] = []
+    if club and club.strip().lower() not in ("", "all"):
+        clauses.append("LOWER(club_slug) = ?")
+        params.append(club.strip().lower())
+    if category and category.strip().lower() not in ("", "all"):
+        clauses.append("LOWER(category) = ?")
+        params.append(category.strip().lower())
+    if query and query.strip():
+        ql = f"%{query.strip().lower()}%"
+        clauses.append(
+            "(LOWER(playbook_code) LIKE ? OR LOWER(title) LIKE ? OR LOWER(summary) LIKE ? OR LOWER(key_takeaways) LIKE ? OR LOWER(alumni_name) LIKE ? OR LOWER(category) LIKE ?)"
+        )
+        params.extend([ql, ql, ql, ql, ql, ql])
+
+    where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    rows = conn.execute(
+        f"""
+        SELECT * FROM alumni_playbooks
+        {where_sql}
+        ORDER BY helpful_count DESC, created_at DESC, id DESC
+        """,
+        params,
+    ).fetchall()
+    out = [_serialize_playbook(r) for r in rows]
+    return {"playbooks": out, "total": len(out)}
+
+
+def create_alumni_playbook(
+    conn: sqlite3.Connection,
+    user: dict[str, Any] | None,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    _assert_non_monetary_payload(payload)
+    _require_fields(payload, ["club_slug", "category", "title", "summary", "key_takeaways"])
+
+    club_slug = str(payload["club_slug"]).strip().lower()
+    if club_slug not in (*VALID_CLUBS, "all"):
+        raise APIError(400, "Invalid club_slug. Choose from saosc, lakshya, parallax, or all.")
+
+    category = str(payload["category"]).strip()
+    if category not in VALID_PLAYBOOK_CATEGORIES:
+        raise APIError(400, f"Invalid category. Choose from: {', '.join(VALID_PLAYBOOK_CATEGORIES)}")
+
+    resource_url = _normalize_external_url(payload.get("resource_url", ""))
+
+    _begin_immediate(conn)
+    try:
+        alum = _resolve_alumni_identity(conn, user, payload, org_field="alumni_org")
+        code = _next_playbook_code(conn)
+        cur = conn.execute(
+            """
+            INSERT INTO alumni_playbooks (
+                playbook_code, alumni_user_id, alumni_reg_no, alumni_name, alumni_email,
+                alumni_batch, alumni_org, club_slug, category, title, summary,
+                resource_url, key_takeaways, helpful_count, helpful_usns_json, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '[]', ?)
+            """,
+            (
+                code,
+                alum["user_id"],
+                alum["alumni_reg_no"],
+                alum["name"],
+                alum["email"],
+                alum["batch_year"],
+                alum["org"],
+                club_slug,
+                category,
+                str(payload["title"]).strip(),
+                str(payload["summary"]).strip(),
+                resource_url,
+                str(payload["key_takeaways"]).strip(),
+                now_ts(),
+            ),
+        )
+        conn.commit()
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
+    row = conn.execute("SELECT * FROM alumni_playbooks WHERE id = ?", (cur.lastrowid,)).fetchone()
+    return {
+        "playbook": _serialize_playbook(row),
+        "message": f"Aerospace playbook {code} published by {alum['name']}.",
+    }
+
+
+def mark_playbook_helpful(
+    conn: sqlite3.Connection,
+    user: dict[str, Any] | None,
+    playbook_id: int,
+    payload: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    payload = payload or {}
+    _assert_non_monetary_payload(payload)
+    if user:
+        own_idents = {
+            str(x).strip().upper()
+            for x in (user.get("usn"), user.get("alumni_reg_no"), user.get("email"))
+            if x and str(x).strip()
+        }
+        for key in ("participant_identifier", "usn"):
+            sup = _clean_str(payload.get(key)).strip().upper()
+            if sup and sup not in own_idents:
+                raise APIError(403, "Signed-in account does not match the provided participant identifier.")
+        voter = str(user.get("usn") or user.get("alumni_reg_no") or user.get("email") or "").strip().upper()
+    else:
+        voter = _clean_str(payload.get("participant_identifier") or payload.get("usn")).strip().upper()
+    if not voter:
+        raise APIError(401, "Sign in or provide your SIT USN / Alumni Code to mark a playbook as helpful.")
+
+    already_marked = False
+    _begin_immediate(conn)
+    try:
+        row = conn.execute("SELECT * FROM alumni_playbooks WHERE id = ?", (playbook_id,)).fetchone()
+        if not row:
+            raise APIError(404, "Aerospace playbook not found.")
+
+        try:
+            raw_usns = json.loads(row["helpful_usns_json"] or "[]")
+            if not isinstance(raw_usns, list):
+                raw_usns = []
+        except (TypeError, ValueError):
+            raw_usns = []
+
+        usns: list[str] = []
+        seen_voters: set[str] = set()
+        for item in raw_usns:
+            norm_u = str(item).strip().upper()
+            if norm_u and norm_u not in seen_voters:
+                seen_voters.add(norm_u)
+                usns.append(norm_u)
+
+        if voter in seen_voters:
+            already_marked = True
+            conn.commit()
+        else:
+            usns.append(voter)
+            conn.execute(
+                "UPDATE alumni_playbooks SET helpful_count = helpful_count + 1, helpful_usns_json = ? WHERE id = ?",
+                (json.dumps(usns), playbook_id),
+            )
+            conn.commit()
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
+    updated = conn.execute("SELECT * FROM alumni_playbooks WHERE id = ?", (playbook_id,)).fetchone()
+    return {
+        "playbook": _serialize_playbook(updated),
+        "already_marked": already_marked,
+        "message": (
+            f"You already marked {updated['playbook_code']} as helpful."
+            if already_marked
+            else f"Marked {updated['playbook_code']} as helpful."
+        ),
     }

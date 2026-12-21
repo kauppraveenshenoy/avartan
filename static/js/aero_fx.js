@@ -30,6 +30,7 @@
         saosc: { primary: [45, 212, 191], gold: [125, 211, 252] },
         lakshya: { primary: [251, 146, 60], gold: [253, 224, 71] },
         parallax: { primary: [167, 139, 250], gold: [34, 211, 238] },
+        alumni: { primary: [217, 119, 6], gold: [253, 230, 138] },
       };
       this.palette = palettes[clubCtx] || palettes.hub;
 
@@ -56,7 +57,10 @@
         { x0: 0.12, y0: 1.06, cx: 0.58, cy: 0.24, x1: 1.08, y1: 0.18, speed: 0.065, offset: 0.62 },
       ];
 
-      this._onResize = () => this._resize();
+      this._onResize = () => {
+        this._resize();
+        if (REDUCED_MOTION) this._render();
+      };
       this._onPointerMove = (e) => {
         const rect = this.heroEl.getBoundingClientRect();
         if (!rect.width || !rect.height) return;
@@ -106,7 +110,7 @@
       const glowX = this.smoothX * w;
       const glowY = this.smoothY * h;
       const rad = ctx.createRadialGradient(glowX, glowY, 0, glowX, glowY, 260);
-      rad.addColorStop(0, `rgba(${pr}, ${pg}, ${pb}, 0.14)`);
+      rad.addColorStop(0, `rgba(${pr}, ${pg}, ${pb}, 0.10)`);
       rad.addColorStop(1, "rgba(0, 0, 0, 0)");
       ctx.fillStyle = rad;
       ctx.fillRect(0, 0, w, h);
@@ -115,7 +119,7 @@
       for (const tr of this.trajectories) {
         ctx.save();
         ctx.setLineDash([5, 8]);
-        ctx.strokeStyle = `rgba(${pr}, ${pg}, ${pb}, 0.22)`;
+        ctx.strokeStyle = `rgba(${pr}, ${pg}, ${pb}, 0.16)`;
         ctx.lineWidth = 1.1;
         ctx.beginPath();
         const [sx, sy] = this._quadPt(tr, 0, px, py);
@@ -160,7 +164,7 @@
         }
         const x = st.x * w + px * st.depth;
         const y = st.y * h + py * st.depth;
-        const twinkle = 0.42 + 0.42 * Math.sin(this.time * 1.4 + st.phase);
+        const twinkle = 0.28 + 0.32 * Math.sin(this.time * 1.4 + st.phase);
         const col = st.warm ? `${gr}, ${gg}, ${gb}` : `${pr}, ${pg}, ${pb}`;
         ctx.fillStyle = `rgba(${col}, ${twinkle.toFixed(3)})`;
         ctx.beginPath();
@@ -253,7 +257,10 @@
         rad: 6 + Math.random() * 14,
       }));
 
-      this._onResize = () => this._resize();
+      this._onResize = () => {
+        this._resize();
+        if (REDUCED_MOTION) this._drawFrame();
+      };
       window.addEventListener("resize", this._onResize);
       this._bindCanvasDrag();
       this._resize();
@@ -269,6 +276,7 @@
       if (showVectors !== undefined) this.showVectors = Boolean(showVectors);
       if (paused !== undefined) this.paused = Boolean(paused);
       this._emitTelemetry();
+      if (REDUCED_MOTION) this._drawFrame();
     }
 
     computeAeroStats() {
@@ -342,6 +350,7 @@
         if (next !== this.aoaDeg) {
           this.aoaDeg = next;
           this._emitTelemetry();
+          if (REDUCED_MOTION) this._drawFrame();
         }
       });
       const stop = () => {
@@ -411,15 +420,11 @@
       return { upper, lower, all: [...upper, ...lower.slice().reverse()] };
     }
 
-    _loop() {
+    _drawFrame() {
       const ctx = this.ctx;
       const w = this.w;
       const h = this.h;
       const stats = this.computeAeroStats();
-      const speedNorm = this.airspeed / 42;
-      if (!this.paused && !REDUCED_MOTION) {
-        this.time += 0.016 * speedNorm;
-      }
 
       // Tunnel dark blueprint background
       const bg = ctx.createLinearGradient(0, 0, w, h);
@@ -616,7 +621,15 @@
       ctx.font = "11px 'Inter', sans-serif";
       const hint = "Drag vertically on canvas to pitch airfoil";
       ctx.fillText(hint, w - ctx.measureText(hint).width - 16, h - 14);
+    }
 
+    _loop() {
+      const speedNorm = this.airspeed / 42;
+      if (!this.paused && !REDUCED_MOTION) {
+        this.time += 0.016 * speedNorm;
+      }
+      this._drawFrame();
+      if (REDUCED_MOTION) return;
       this.rafId = requestAnimationFrame(() => this._loop());
     }
 

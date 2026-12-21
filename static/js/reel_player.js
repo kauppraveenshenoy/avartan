@@ -17,7 +17,7 @@
           img: "/static/images/hero-avartan.jpg",
           kicker: "SRINIVAS INSTITUTE OF TECHNOLOGY · MANGALURU",
           title: "AVARTAN — AERONAUTICAL ENGINEERING",
-          subtitle: "Guided by Dr. Praveen Shenoy, Professor & Head of Department",
+          subtitle: "Department of Aeronautical Engineering · Three Specialized Student Labs",
           statLabel: "ACTIVE LAB ECOSYSTEM",
           statVal: "3 Specialized Centers",
           move: "dolly-in",

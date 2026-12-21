@@ -1,31 +1,42 @@
-/* Design Tokens - Auto-generated */
-/* Do not edit directly - modify tokens.json instead */
+/* Design Tokens - Institutional Aerospace Swiss */
+/* Synchronized with tokens.json and static/css/styles.css */
 
 /* === PRIMITIVES === */
 :root {
-
+  --color-navy-950: #0B1D3A;
+  --color-navy-800: #1E3A5F;
+  --color-gold-700: #B45309;
+  --color-gold-600: #D97706;
 }
 
 /* === SEMANTIC === */
 :root {
   --color-primary: #1E3A5F;
   --color-on-primary: #FFFFFF;
-  --color-secondary: #2563EB;
+  --color-secondary: #0B1D3A;
   --color-on-secondary: #FFFFFF;
-  --color-accent: #A16207;
+  --color-accent: #B45309;
+  --color-accent-bright: #D97706;
   --color-on-accent: #FFFFFF;
   --color-background: #F8FAFC;
   --color-foreground: #0F172A;
   --color-card: #FFFFFF;
   --color-card-foreground: #0F172A;
-  --color-muted: #E9EEF5;
+  --color-muted: #F1F5F9;
   --color-muted-foreground: #475569;
-  --color-border: #CBD5E1;
+  --color-subtle-foreground: #526071;
+  --color-border: #E2E8F0;
+  --color-border-strong: #CBD5E1;
+  --color-success: #047857;
   --color-destructive: #DC2626;
   --color-on-destructive: #FFFFFF;
   --color-ring: #1E3A5F;
-  --font-heading: "EB Garamond", serif;
-  --font-body: "Crimson Text", serif;
+
+  --font-heading: "Space Grotesk", "Noto Sans Devanagari", sans-serif;
+  --font-body: "Inter", "Noto Sans Devanagari", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+  --font-devanagari: "Noto Sans Devanagari", "Inter", sans-serif;
+
   --space-xs: 4px;
   --space-sm: 8px;
   --space-md: 24px;
@@ -35,7 +46,28 @@
   --space-3xl: 96px;
 }
 
-/* === COMPONENTS === */
-:root {
+/* === SUBDOMAIN ACCENTS === */
+html[data-club="hub"] {
+  --color-accent: #1E3A5F;
+  --color-accent-dark: #0B1D3A;
+}
 
+html[data-club="saosc"] {
+  --color-accent: #0F766E;
+  --color-accent-dark: #115E59;
+}
+
+html[data-club="lakshya"] {
+  --color-accent: #C2410C;
+  --color-accent-dark: #9A3412;
+}
+
+html[data-club="parallax"] {
+  --color-accent: #4338CA;
+  --color-accent-dark: #3730A3;
+}
+
+html[data-club="alumni"] {
+  --color-accent: #92400E;
+  --color-accent-dark: #78350F;
 }

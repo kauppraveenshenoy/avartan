@@ -6,17 +6,23 @@
  *  - Network-First with cache fallback for HTML & static assets (always fresh after Render deploys)
  *  - Strictly Network-Only for /api/* so live authentication, logbook & HOD governance data is never stale
  */
-const CACHE_NAME = "avartan-chrome-app-v1";
+const CACHE_NAME = "avartan-chrome-app-v2";
 const APP_SHELL = [
   "/",
   "/manifest.webmanifest",
   "/static/css/styles.css",
-  "/static/js/pwa.js",
   "/static/js/qrcode.js",
   "/static/js/aero_fx.js",
+  "/static/js/vendor/three.min.js",
+  "/static/js/viewer3d_pbr.js",
+  "/static/js/viewer3d.js",
+  "/static/js/reel_player.js",
   "/static/js/api.js",
   "/static/js/components.js",
+  "/static/js/pwa.js",
   "/static/js/app.js",
+  "/static/icons/icon.svg",
+  "/static/icons/apple-touch-icon.png",
   "/static/icons/icon-192.png",
   "/static/icons/icon-512.png",
   "/static/icons/favicon-32.png",
@@ -37,9 +43,9 @@ const OFFLINE_HTML = `<!DOCTYPE html>
       box-shadow:0 24px 60px rgba(0,0,0,0.45); }
     h1 { margin:12px 0 8px; font-size:1.35rem; color:#ffffff; }
     p { margin:0 0 20px; font-size:0.9rem; line-height:1.55; color:#cbd5e1; }
-    button { background:#0284c7; color:#ffffff; border:0; border-radius:10px;
+    button { background:#0369a1; color:#ffffff; border:0; border-radius:10px;
       padding:10px 20px; font-weight:600; font-size:0.9rem; cursor:pointer; }
-    button:hover { background:#0369a1; }
+    button:hover { background:#075985; }
     .tag { font-family:monospace; font-size:0.72rem; letter-spacing:0.1em; color:#7dd3fc; text-transform:uppercase; }
   </style>
 </head>
@@ -107,24 +113,31 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          if (res && res.status === 200) {
+          if (res && res.status === 200 && !res.redirected) {
             const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put("/", copy)).catch(() => {});
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
           }
           return res;
         })
         .catch(() =>
-          caches.match(req).then((cached) =>
-            cached ||
-            caches.match("/").then(
-              (rootCached) =>
-                rootCached ||
+          caches.match(req).then((cached) => {
+            if (cached) return cached;
+            const clubSegMatch = !url.searchParams.has("club")
+              ? url.pathname.match(/^\/(saosc|lakshya|parallax|alumni)\/?$/i)
+              : null;
+            const clubKey = clubSegMatch ? `/${clubSegMatch[1].toLowerCase()}` : null;
+            const fallbackPromise = clubKey
+              ? caches.match(clubKey).then((clubCached) => clubCached || caches.match("/"))
+              : caches.match("/");
+            return fallbackPromise.then(
+              (shellCached) =>
+                shellCached ||
                 new Response(OFFLINE_HTML, {
                   status: 503,
                   headers: { "Content-Type": "text/html; charset=utf-8" },
                 })
-            )
-          )
+            );
+          })
         )
     );
     return;
@@ -140,6 +153,6 @@ self.addEventListener("fetch", (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(req))
+      .catch(() => caches.match(req).then((c) => c || Response.error()))
   );
 });

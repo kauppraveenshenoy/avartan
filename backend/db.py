@@ -40,10 +40,11 @@ def get_connection(db_path: str | Path | None = None) -> sqlite3.Connection:
     """Return a configured SQLite connection with foreign keys and Row factory."""
     path = Path(db_path) if db_path else DEFAULT_DB_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path), check_same_thread=False)
+    conn = sqlite3.connect(str(path), timeout=30.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout = 30000;")
+    conn.execute("PRAGMA synchronous = NORMAL;")
     conn.execute("PRAGMA foreign_keys = ON;")
-    conn.execute("PRAGMA journal_mode = WAL;")
     return conn
 
 
@@ -653,6 +654,75 @@ CREATE TABLE IF NOT EXISTS equipment_borrow_requests (
     updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS alumni_design_challenges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    challenge_code TEXT UNIQUE NOT NULL,
+    alumni_user_id INTEGER REFERENCES users(id),
+    alumni_reg_no TEXT DEFAULT '',
+    alumni_name TEXT NOT NULL,
+    alumni_email TEXT NOT NULL,
+    alumni_batch INTEGER,
+    alumni_org TEXT NOT NULL,
+    club_slug TEXT NOT NULL DEFAULT 'all' CHECK(club_slug IN ('saosc', 'lakshya', 'parallax', 'all')),
+    skill_track TEXT NOT NULL,
+    title TEXT NOT NULL,
+    problem_brief TEXT NOT NULL,
+    evaluation_criteria TEXT NOT NULL,
+    deliverable_format TEXT NOT NULL,
+    deadline TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'closed')),
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS challenge_submissions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    challenge_id INTEGER NOT NULL REFERENCES alumni_design_challenges(id) ON DELETE CASCADE,
+    student_user_id INTEGER REFERENCES users(id),
+    student_name TEXT NOT NULL,
+    student_usn TEXT NOT NULL,
+    student_email TEXT NOT NULL,
+    solution_summary TEXT NOT NULL,
+    artifact_url TEXT NOT NULL DEFAULT '',
+    endorsement_status TEXT NOT NULL DEFAULT 'submitted' CHECK(endorsement_status IN ('submitted', 'reviewed', 'endorsed_standout')),
+    alumni_feedback TEXT DEFAULT '',
+    reviewed_by_user_id INTEGER REFERENCES users(id),
+    reviewed_by_name TEXT DEFAULT '',
+    reviewed_at TEXT DEFAULT '',
+    portfolio_contribution_id INTEGER REFERENCES member_contributions(id),
+    created_at TEXT NOT NULL,
+    UNIQUE(challenge_id, student_usn)
+);
+
+CREATE TABLE IF NOT EXISTS alumni_playbooks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    playbook_code TEXT UNIQUE NOT NULL,
+    alumni_user_id INTEGER REFERENCES users(id),
+    alumni_reg_no TEXT DEFAULT '',
+    alumni_name TEXT NOT NULL,
+    alumni_email TEXT NOT NULL,
+    alumni_batch INTEGER,
+    alumni_org TEXT NOT NULL,
+    club_slug TEXT NOT NULL DEFAULT 'all' CHECK(club_slug IN ('saosc', 'lakshya', 'parallax', 'all')),
+    category TEXT NOT NULL CHECK(category IN (
+        'Flight Test & Avionics',
+        'Propulsion & Static Fire',
+        'CAD, FEA & CFD',
+        'XR & Simulation',
+        'Careers & GATE/MS'
+    )),
+    title TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    resource_url TEXT DEFAULT '',
+    key_takeaways TEXT NOT NULL DEFAULT '',
+    helpful_count INTEGER NOT NULL DEFAULT 0,
+    helpful_usns_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_challenge_submissions_challenge ON challenge_submissions(challenge_id);
+CREATE INDEX IF NOT EXISTS idx_design_challenges_club_status ON alumni_design_challenges(club_slug, status);
+CREATE INDEX IF NOT EXISTS idx_alumni_playbooks_club_cat ON alumni_playbooks(club_slug, category);
+
 CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -734,9 +804,15 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
         existing_cnt = conn.execute(
             "SELECT COUNT(*) AS cnt FROM users WHERE COALESCE(alumni_reg_no, '') != ''"
         ).fetchone()["cnt"]
-        for offset, r in enumerate(rows, start=1):
+        seq_alm = existing_cnt
+        for r in rows:
             yr = r["batch_year"] or datetime.now().year
-            reg_no = f"AVT-ALM-{yr}-{existing_cnt + offset:03d}"
+            seq_alm += 1
+            while True:
+                reg_no = f"AVT-ALM-{yr}-{seq_alm:03d}"
+                if not conn.execute("SELECT 1 FROM users WHERE alumni_reg_no = ?", (reg_no,)).fetchone():
+                    break
+                seq_alm += 1
             conn.execute("UPDATE users SET alumni_reg_no = ? WHERE id = ?", (reg_no, r["id"]))
 
     # Backfill unique Shipment / Pledge Receipt Numbers (AVT-SHP-YYYY-XXXX) for existing contributions
@@ -758,12 +834,101 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
                 seq += 1
             conn.execute("UPDATE component_contributions SET pledge_receipt_no = ? WHERE id = ?", (cand, r["id"]))
 
+    # Enforce uniqueness on non-empty generated alumni registration & shipment receipt codes
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_alumni_reg_no_unique "
+        "ON users(alumni_reg_no) WHERE COALESCE(alumni_reg_no, '') != ''"
+    )
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_comp_contrib_receipt_no_unique "
+        "ON component_contributions(pledge_receipt_no) WHERE COALESCE(pledge_receipt_no, '') != ''"
+    )
+
+    # R2 HoD name de-emphasis: idempotent cleanup of repetitive prose/stepper notes in existing DBs
+    # Preserves formal signatures (users[id=1], member_contributions.verified_by, alumni_honors.awarded_by,
+    # inventory_serial_units.unit_notes, component_contributions.courier_tracking & recognition_message).
+    conn.execute(
+        """
+        UPDATE users
+        SET alumni_journey = REPLACE(
+            alumni_journey,
+            'With faculty mentorship from Dr. Praveen Shenoy',
+            'With faculty mentorship from the Head of Department'
+        )
+        WHERE alumni_journey LIKE '%Dr. Praveen Shenoy%'
+        """
+    )
+    conn.execute(
+        """
+        UPDATE alumni_rd_collaborations
+        SET faculty_response = REPLACE(faculty_response, 'Dr. Praveen Shenoy', 'the Head of Department (HOD)')
+        WHERE faculty_response LIKE '%Dr. Praveen Shenoy%'
+        """
+    )
+    conn.execute(
+        """
+        UPDATE alumni_rd_collaborations
+        SET technical_scope = REPLACE(
+            REPLACE(technical_scope, 'under Dr. Praveen Shenoy''s guidance', 'under the Head of Department''s guidance'),
+            'Dr. Praveen Shenoy', 'the Head of Department'
+        )
+        WHERE technical_scope LIKE '%Dr. Praveen Shenoy%'
+        """
+    )
+    conn.execute(
+        """
+        UPDATE alumni_qa_questions
+        SET body = REPLACE(
+            REPLACE(body, 'under Dr. Praveen Shenoy', 'under the Head of Department'),
+            'Dr. Praveen Shenoy', 'the Head of Department'
+        )
+        WHERE body LIKE '%Dr. Praveen Shenoy%'
+        """
+    )
+    conn.execute(
+        """
+        UPDATE alumni_qa_answers
+        SET answer_body = REPLACE(
+            REPLACE(answer_body, 'signed off by Dr. Praveen Shenoy', 'signed off by the Head of Department (HOD)'),
+            'Dr. Praveen Shenoy', 'the Head of Department (HOD)'
+        )
+        WHERE answer_body LIKE '%Dr. Praveen Shenoy%'
+        """
+    )
+    conn.execute(
+        """
+        UPDATE component_contributions
+        SET notes = REPLACE(
+            REPLACE(notes, 'addressed to Dr. Praveen Shenoy (HOD)', 'addressed to the Head of Department (HOD)'),
+            'Dr. Praveen Shenoy may assign', 'The Head of Department (HOD) may assign'
+        )
+        WHERE notes LIKE '%Dr. Praveen Shenoy%'
+        """
+    )
+    conn.execute(
+        """
+        UPDATE component_contributions
+        SET shipment_note = REPLACE(
+            REPLACE(
+                REPLACE(
+                    REPLACE(shipment_note, 'en route to Dr. Praveen Shenoy, HOD Office, SIT Valachil', 'en route to the HOD Office, SIT Valachil'),
+                    'to Dr. Praveen Shenoy (HOD)', 'to the Head of Department (HOD)'
+                ),
+                'Authenticated by Dr. Praveen Shenoy and', 'Authenticated by the Head of Department (HOD) and'
+            ),
+            'Authenticated by Dr. Praveen Shenoy (', 'Authenticated by the Head of Department ('
+        )
+        WHERE shipment_note LIKE '%Dr. Praveen Shenoy%'
+        """
+    )
+
 
 def init_db(db_path: str | Path | None = None, seed: bool = True) -> Path:
     """Initialize schema and seed initial Avartan data if database is empty."""
     path = Path(db_path) if db_path else DEFAULT_DB_PATH
     conn = get_connection(path)
     try:
+        conn.execute("PRAGMA journal_mode = WAL;")
         conn.executescript(SCHEMA_SQL)
         _ensure_migrations(conn)
         conn.commit()
@@ -788,6 +953,11 @@ def init_db(db_path: str | Path | None = None, seed: bool = True) -> Path:
                 existing_qa = conn.execute("SELECT COUNT(*) AS cnt FROM alumni_qa_questions").fetchone()["cnt"]
                 if existing_qa == 0:
                     seed_alumni_directory(conn)
+                    conn.commit()
+                existing_chl = conn.execute("SELECT COUNT(*) AS cnt FROM alumni_design_challenges").fetchone()["cnt"]
+                existing_plb = conn.execute("SELECT COUNT(*) AS cnt FROM alumni_playbooks").fetchone()["cnt"]
+                if existing_chl == 0 or existing_plb == 0:
+                    seed_r3_pathways(conn)
                     conn.commit()
     finally:
         conn.close()
@@ -1458,13 +1628,13 @@ def seed_data(conn: sqlite3.Connection) -> None:
             "Proposing a real-world final-year capstone problem statement with bi-weekly technical mentorship from AeroDynamics India GNC engineers utilizing SAOSC's Pitot airspeed & Pixhawk fleet.",
             "Open-source ArduPlane EKF3 benchmark dataset & 2 student capstone theses guided by alumni.",
             "Weekday evenings 6:00 PM IST (Online)",
-            "discussion_scheduled", "Meeting scheduled with Dr. Praveen Shenoy to align with 7th-semester project batches.", uid["hod.aero@sitmng.ac.in"], ts(-5)
+            "discussion_scheduled", "Meeting scheduled with the Head of Department (HOD) to align with 7th-semester project batches.", uid["hod.aero@sitmng.ac.in"], ts(-5)
         ),
         (
             uid["varun.alumni@xrflight.io"], "Varun Acharya", "varun.alumni@xrflight.io", 2022,
             "SkySim Labs", "MoU / Curriculum Advisory", "parallax",
             "Academic Collaboration on Open-Access VR Aircraft Maintenance Modules for VTU Aero Labs",
-            "Sharing open-source XR scene templates and co-authoring virtual aircraft teardown lab manuals with Aero Parallax students under Dr. Praveen Shenoy's guidance.",
+            "Sharing open-source XR scene templates and co-authoring virtual aircraft teardown lab manuals with Aero Parallax students under the Head of Department's guidance.",
             "Published department WebXR lab pack accessible across SIT Aeronautical semesters.",
             "Flexible — next week",
             "pending_review", "", None, ts(-1)
@@ -1501,6 +1671,7 @@ def seed_data(conn: sqlite3.Connection) -> None:
     seed_idt_projects(conn)
     seed_borrow_requests(conn)
     seed_alumni_directory(conn)
+    seed_r3_pathways(conn)
 
     # Link Karthik Nayak's seeded IDT project (SIDE-2026-SIT-AE-005) to his seeded job application
     karthik_idt = conn.execute(
@@ -1671,8 +1842,8 @@ def seed_component_requests(conn: sqlite3.Connection) -> None:
             "Lead GNC Engineer, AeroDynamics India", "https://linkedin.com/in/sanjana-pai-gnc",
             "full_unit", 1, 0, 0,
             "Vendor Direct Delivery", "BlueDart AWB #409281742 — Addressed to Dr. Praveen Shenoy (HOD)", dstr(4),
-            "Dispatched 1 matched 433 MHz telemetry pair with vendor invoice attached and addressed to Dr. Praveen Shenoy (HOD).",
-            "in_transit", "in_transit", ts(-1), "Parcel cleared Bengaluru Hub; en route to Dr. Praveen Shenoy, HOD Office, SIT Valachil.",
+            "Dispatched 1 matched 433 MHz telemetry pair with vendor invoice attached and addressed to the Head of Department (HOD).",
+            "in_transit", "in_transit", ts(-1), "Parcel cleared Bengaluru Hub; en route to the HOD Office, SIT Valachil.",
             "", None, "", "", "", "", None, "", "", sample_bill, "Vendor-Bill-AVT-COMP-004.pdf", "[]", 1, ts(-2)
         ),
         (
@@ -1681,7 +1852,7 @@ def seed_component_requests(conn: sqlite3.Connection) -> None:
             "full_unit", 1, 0, 0,
             "Direct Courier Shipment", "DTDC Express #D88421094 — Delivered to HOD Office (SIT Valachil)", dstr(-14),
             "Calibrated 100 kg S-type load cell with mounting rod ends contributed for Lakshya-SR2 static-fire tests.",
-            "received", "inducted", ts(-13), "Authenticated by Dr. Praveen Shenoy and inducted into Lab 202.",
+            "received", "inducted", ts(-13), "Authenticated by the Head of Department (HOD) and inducted into Lab 202.",
             dstr(-13), uid.get("hod.aero@sitmng.ac.in"),
             "Received in excellent condition at the Department of Aeronautical Engineering and inducted into Lab 202.",
             "Laboratory Pioneer", "AVT-HON-2026-001",
@@ -1694,7 +1865,7 @@ def seed_component_requests(conn: sqlite3.Connection) -> None:
             "full_unit", 2, 0, 0,
             "Vendor Direct Delivery", "Amazon Business Direct Delivery — Addressed to Dr. Praveen Shenoy (HOD)", dstr(-10),
             "Contributed 2 active optical link cables via HOD Office for Aero Parallax VR turbine benches.",
-            "received", "inducted", ts(-9), "Authenticated by Dr. Praveen Shenoy and inducted into Aero Parallax Lab 305.",
+            "received", "inducted", ts(-9), "Authenticated by the Head of Department (HOD) and inducted into Aero Parallax Lab 305.",
             dstr(-9), uid.get("hod.aero@sitmng.ac.in"),
             "Verified and inducted into Aero Parallax Studio (Lab 305) by the Head of Department.",
             "Equipment Benefactor", "AVT-HON-2026-002",
@@ -1708,7 +1879,7 @@ def seed_component_requests(conn: sqlite3.Connection) -> None:
             "joint_share", 1, 0, 0,
             "Joint Alumni Collaboration (Single-Source Shipment)", "Tektronix Authorized Dispatch #TEK-SIT-2026-07 (Single-Source Shipment to HOD)", dstr(14),
             "Single-source joint alumni shipment coordinated by Deepak M. K. alongside co-contributing SIT alumnus. Purchase invoice attached.",
-            "pledged", "procured", ts(-2), "Single-source vendor order placed with component bill attached; preparing dispatch to Dr. Praveen Shenoy (HOD).",
+            "pledged", "procured", ts(-2), "Single-source vendor order placed with component bill attached; preparing dispatch to the Head of Department (HOD).",
             "", None, "", "", "", "", None, "", "", sample_bill, "Vendor-Bill-AVT-COMP-007.pdf", co_varun_anon, 1, ts(-4)
         ),
         # AVT-COMP-008: Fulfilled & HOD-Inducted Single-Source Joint Alumni Collaboration (Lead: Deepak M. K. + Co-Contributor: Sanjana Pai)
@@ -1718,7 +1889,7 @@ def seed_component_requests(conn: sqlite3.Connection) -> None:
             "joint_share", 1, 0, 0,
             "Joint Alumni Collaboration (Single-Source Shipment)", "NI India Direct Dispatch #NI-BLR-88412 (Single-Source Shipment to HOD)", dstr(-8),
             "Single-source joint alumni hardware shipment coordinated by Deepak M. K. and Sanjana Pai with official vendor bill attached.",
-            "received", "inducted", ts(-7), "Delivered from single vendor source to Dr. Praveen Shenoy (HOD) and inducted into Lab 202.",
+            "received", "inducted", ts(-7), "Delivered from single vendor source to the Head of Department (HOD) and inducted into Lab 202.",
             dstr(-7), uid.get("hod.aero@sitmng.ac.in"),
             "Joint Alumni Collaboration hardware authenticated and inducted into Lab 202 as LAK-ALM-002.",
             "Joint Collaboration Patron", "AVT-HON-2026-003",
@@ -1730,8 +1901,8 @@ def seed_component_requests(conn: sqlite3.Connection) -> None:
             "Founder & Systems Engineer, Lakshya Space", "https://linkedin.com/in/deepak-mk-lakshyaspace",
             "full_unit", 1, 0, 0,
             "Direct Courier Shipment", "DTDC Air Express #D91408821 — Addressed to Dr. Praveen Shenoy (HOD)", dstr(3),
-            "Spare calibrated benchtop logic analyzer from our Bengaluru avionics testbay with original purchase invoice attached. Dr. Praveen Shenoy may assign it to the best-fit laboratory.",
-            "in_transit", "in_transit", ts(-1), "Dispatched from Bengaluru R&D facility; en route to Dr. Praveen Shenoy, HOD Office, SIT Valachil.",
+            "Spare calibrated benchtop logic analyzer from our Bengaluru avionics testbay with original purchase invoice attached. The Head of Department (HOD) may assign it to the best-fit laboratory.",
+            "in_transit", "in_transit", ts(-1), "Dispatched from Bengaluru R&D facility; en route to the HOD Office, SIT Valachil.",
             "", None, "", "", "", "", None, "", "", sample_bill, "Vendor-Bill-AVT-GIFT-001.pdf", "[]", 1, ts(-2)
         ),
     ]
@@ -2074,7 +2245,7 @@ def seed_alumni_directory(conn: sqlite3.Connection) -> None:
             "SIT Aeronautical Engineering (2023) → M.Sc. Aerospace Engineering & HiWi Flight Dynamics Researcher at TU Munich.",
             "https://linkedin.com/in/meera-hegde-tum", "", "https://github.com/meera-flight-sim",
             "Munich, Germany", "saosc,parallax", "Avionics & Higher Studies",
-            "Combining SAOSC autonomous UAV flight tests with Aero Parallax interactive cockpit simulations gave me a strong cross-disciplinary profile straight out of SIT. With faculty mentorship from Dr. Praveen Shenoy and two student conference papers, I secured admission to TU Munich's Aerospace M.Sc. program and a research assistantship in eVTOL flight control.",
+            "Combining SAOSC autonomous UAV flight tests with Aero Parallax interactive cockpit simulations gave me a strong cross-disciplinary profile straight out of SIT. With faculty mentorship from the Head of Department and two student conference papers, I secured admission to TU Munich's Aerospace M.Sc. program and a research assistantship in eVTOL flight control.",
             "Start writing short technical reports and IEEE/AeSI papers by 6th semester—strong undergraduate lab evidence from SIT opens doors at top global aerospace universities.",
             "MS in Germany & Europe (TUM/TU Delft), SOP & Research Portfolio Review, MATLAB/Simulink Control Design, Student Papers",
             "M.Sc. Aerospace Engineering, Technical University of Munich (TUM)", 1, ts(-25),
@@ -2215,7 +2386,7 @@ def seed_alumni_directory(conn: sqlite3.Connection) -> None:
             "QA-2026-003", ananya["id"] if ananya else None, "Ananya Shetty", "4SN23AE007", "ananya.lakshya@sitmng.ac.in",
             "Rockets & CubeSats (Lakshya)",
             "How can our Srinivas Lakshya CubeSat & sounding-rocket teams document static tests like industry engineers?",
-            "We run OpenRocket simulations, 3D-printed airframe builds, and Lab 202 load-cell tests under Dr. Praveen Shenoy. What test-readiness format should we follow so space startups take our student portfolio seriously?",
+            "We run OpenRocket simulations, 3D-printed airframe builds, and Lab 202 load-cell tests under the Head of Department. What test-readiness format should we follow so space startups take our student portfolio seriously?",
             "published", hod_id, "Approved by HOD — recommended reading for Srinivas Lakshya Lab 202 teams.", ts(-5),
         ),
         (
@@ -2291,7 +2462,7 @@ def seed_alumni_directory(conn: sqlite3.Connection) -> None:
             (
                 qid["QA-2026-003"], deepak["id"], deepak["alumni_reg_no"] or "AVT-ALM-2019-001",
                 deepak["full_name"], deepak["email"], deepak["batch_year"], deepak["company_or_title"],
-                "Follow a crisp 1-page Test Readiness Review (TRR) before every Lab 202 firing: Objective, Expected vs. Measured Thrust Curve, Mass Budget, Sensor Calibration Date (using your Avartan serial tags!), and Safety Checklist signed off by Dr. Praveen Shenoy. Industry teams love seeing real calibration discipline.",
+                "Follow a crisp 1-page Test Readiness Review (TRR) before every Lab 202 firing: Objective, Expected vs. Measured Thrust Curve, Mass Budget, Sensor Calibration Date (using your Avartan serial tags!), and Safety Checklist signed off by the Head of Department (HOD). Industry teams love seeing real calibration discipline.",
                 1, ts(-4),
             )
         )
@@ -2315,3 +2486,268 @@ def seed_alumni_directory(conn: sqlite3.Connection) -> None:
             """,
             qa_answers,
         )
+
+
+def seed_r3_pathways(conn: sqlite3.Connection) -> None:
+    """Seed R3 non-monetary alumni pathways: Design Challenges & Aerospace Playbooks."""
+    now = datetime.now()
+    yr = now.year
+
+    def ts(days_offset: int = 0) -> str:
+        return (now + timedelta(days=days_offset)).strftime("%Y-%m-%d %H:%M:%S")
+
+    def dstr(days_offset: int = 0) -> str:
+        return (now + timedelta(days=days_offset)).strftime("%Y-%m-%d")
+
+    uid = {
+        r["email"]: dict(r)
+        for r in conn.execute(
+            "SELECT id, email, full_name, usn, alumni_reg_no, batch_year, company_or_title FROM users"
+        ).fetchall()
+    }
+
+    sanjana = uid.get("sanjana.alumni@uavtech.in")
+    nikhil = uid.get("nikhil.alumni@skyroot-prop.in")
+    varun = uid.get("varun.alumni@xrflight.io")
+    deepak = uid.get("deepak.alumni@aerospace.in")
+    aishwarya = uid.get("aishwarya.alumni@nal-aero.in")
+    meera = uid.get("meera.alumni@tum-flight.de")
+
+    karthik = uid.get("karthik.saosc@sitmng.ac.in")
+    ananya = uid.get("ananya.lakshya@sitmng.ac.in")
+
+    existing_chl = conn.execute("SELECT COUNT(*) AS cnt FROM alumni_design_challenges").fetchone()["cnt"]
+    if existing_chl == 0:
+        challenges = [
+            (
+                f"AVT-CHL-{yr}-001",
+                sanjana["id"] if sanjana else None,
+                (sanjana["alumni_reg_no"] if sanjana else "") or "AVT-ALM-2021-002",
+                sanjana["full_name"] if sanjana else "Sanjana Pai",
+                "sanjana.alumni@uavtech.in",
+                sanjana["batch_year"] if sanjana else 2021,
+                (sanjana["company_or_title"] if sanjana else "") or "Lead GNC Engineer, AeroDynamics India",
+                "saosc",
+                "GNC & Flight Log Analysis",
+                "Autonomous Crosswind Flare & EKF3 Vibration Filtering for Garuda-X5",
+                "Analyze a coastal crosswind ArduPlane flight sortie and design an EKF3 harmonic notch filter plus landing flare schedule that limits touchdown sink rate below 0.6 m/s under 15-knot gusts.",
+                "Root-mean-square pitch/roll error < 1.5 deg; clear before/after IMU FFT PSD plot; reproducible parameter diff.",
+                "GitHub Gist / PDF Flight-Log Report + ArduPilot .param file",
+                dstr(28),
+                "open",
+                ts(-6),
+            ),
+            (
+                f"AVT-CHL-{yr}-002",
+                nikhil["id"] if nikhil else None,
+                (nikhil["alumni_reg_no"] if nikhil else "") or "AVT-ALM-2020-005",
+                nikhil["full_name"] if nikhil else "Nikhil Kulkarni",
+                "nikhil.alumni@skyroot-prop.in",
+                nikhil["batch_year"] if nikhil else 2020,
+                (nikhil["company_or_title"] if nikhil else "") or "Propulsion Systems Engineer, Skyroot Aerospace",
+                "lakshya",
+                "Propulsion & Static-Fire DAQ",
+                "100 kHz Load-Cell & Chamber Pressure Reduction Script for KNSB Motors",
+                "Build a Python/MATLAB post-processing pipeline that filters 100 Hz structural ringing from Lab 202 static-fire CSV logs, computes total impulse, specific impulse, and nozzle C* efficiency with uncertainty bounds.",
+                "Zero phase-lag filtering; conservation of impulse check within 1.5%; automated PNG thrust-curve output.",
+                "Python Notebook / Repo URL + Validated Thrust-Time Plot",
+                dstr(35),
+                "open",
+                ts(-4),
+            ),
+            (
+                f"AVT-CHL-{yr}-003",
+                varun["id"] if varun else None,
+                (varun["alumni_reg_no"] if varun else "") or "AVT-ALM-2022-003",
+                varun["full_name"] if varun else "Varun Acharya",
+                "varun.alumni@xrflight.io",
+                varun["batch_year"] if varun else 2022,
+                (varun["company_or_title"] if varun else "") or "XR Simulation Architect, SkySim Labs",
+                "parallax",
+                "WebXR & CAD Optimization",
+                "Sub-150k Triangle Turbofan Cutaway Optimization for Standalone Quest 3",
+                "Decimate and bake PBR normal/roughness maps for a high-poly SolidWorks axial compressor stage so it holds 90 FPS in WebXR on standalone headsets without losing blade-tip clearance readability.",
+                "Triangle count <= 150k; draw calls <= 25; clean exploded-view pivot hierarchy.",
+                "GLB Asset Link + Performance Benchmark Screenshot",
+                dstr(42),
+                "open",
+                ts(-2),
+            ),
+        ]
+        conn.executemany(
+            """
+            INSERT INTO alumni_design_challenges (
+                challenge_code, alumni_user_id, alumni_reg_no, alumni_name, alumni_email,
+                alumni_batch, alumni_org, club_slug, skill_track, title, problem_brief,
+                evaluation_criteria, deliverable_format, deadline, status, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            challenges,
+        )
+
+        ch_map = {
+            r["challenge_code"]: r["id"]
+            for r in conn.execute("SELECT id, challenge_code FROM alumni_design_challenges").fetchall()
+        }
+
+        # Seed 2 submissions: 1 endorsed_standout (linked to a verified Research & Testing portfolio item) and 1 submitted
+        ch1_id = ch_map.get(f"AVT-CHL-{yr}-001")
+        ch2_id = ch_map.get(f"AVT-CHL-{yr}-002")
+
+        if ch1_id and karthik:
+            verifier_label = "Sanjana Pai (Lead GNC Engineer, AeroDynamics India) · Avartan Alumni Endorsement"
+            mc_cur = conn.execute(
+                """
+                INSERT INTO member_contributions (
+                    user_id, club_slug, category, title, role_played, impact_metric,
+                    description, date_label, verified_by, created_at
+                )
+                VALUES (?, 'saosc', 'Research & Testing', ?, ?, 'Standout Solution · Alumni Endorsed', ?, ?, ?, ?)
+                """,
+                (
+                    karthik["id"],
+                    f"Autonomous Crosswind Flare & EKF3 Vibration Filtering — Standout Challenge Solution (AVT-CHL-{yr}-001)",
+                    "Design Challenge Contributor · GNC & Flight Log Analysis",
+                    f"Submitted verified solution for AVT-CHL-{yr}-001: Tuned ArduPlane EKF3 harmonic notch on Pixhawk 6C IMU logs and lowered simulated flare sink rate to 0.48 m/s.",
+                    now.strftime("%b %Y"),
+                    verifier_label,
+                    ts(-3),
+                ),
+            )
+            portfolio_id = mc_cur.lastrowid
+            conn.execute(
+                """
+                INSERT INTO challenge_submissions (
+                    challenge_id, student_user_id, student_name, student_usn, student_email,
+                    solution_summary, artifact_url, endorsement_status, alumni_feedback,
+                    reviewed_by_user_id, reviewed_by_name, reviewed_at, portfolio_contribution_id, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'endorsed_standout', ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    ch1_id,
+                    karthik["id"],
+                    karthik["full_name"],
+                    karthik["usn"],
+                    karthik["email"],
+                    "Configured dual-band harmonic notch filtering from raw 1 kHz gyro FFT logs and tuned TECS flare pitch-rate damping, reducing crosswind touchdown sink rate to 0.48 m/s.",
+                    "https://github.com/sit-saosc/garuda-x5-ekf3-tuning",
+                    "Standout flight-log discipline — clean IMU FFT diagnostics and well-bounded TECS flare parameters ready for Garuda-X5 coastal sorties.",
+                    sanjana["id"] if sanjana else None,
+                    sanjana["full_name"] if sanjana else "Sanjana Pai",
+                    ts(-3),
+                    portfolio_id,
+                    ts(-4),
+                ),
+            )
+
+        if ch2_id and ananya:
+            conn.execute(
+                """
+                INSERT INTO challenge_submissions (
+                    challenge_id, student_user_id, student_name, student_usn, student_email,
+                    solution_summary, artifact_url, endorsement_status, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'submitted', ?)
+                """,
+                (
+                    ch2_id,
+                    ananya["id"],
+                    ananya["full_name"],
+                    ananya["usn"],
+                    ananya["email"],
+                    "Implemented zero-phase Butterworth low-pass filtering (scipy.signal.filtfilt) on Lab 202 S-type load cell CSV logs with trapezoidal impulse integration and 95% calibration uncertainty bands.",
+                    "https://github.com/sit-lakshya/knsb-daq-reduction",
+                    ts(-1),
+                ),
+            )
+
+    existing_plb = conn.execute("SELECT COUNT(*) AS cnt FROM alumni_playbooks").fetchone()["cnt"]
+    if existing_plb == 0:
+        playbooks = [
+            (
+                f"AVT-PLB-{yr}-001",
+                sanjana["id"] if sanjana else None,
+                (sanjana["alumni_reg_no"] if sanjana else "") or "AVT-ALM-2021-002",
+                sanjana["full_name"] if sanjana else "Sanjana Pai",
+                "sanjana.alumni@uavtech.in",
+                sanjana["batch_year"] if sanjana else 2021,
+                (sanjana["company_or_title"] if sanjana else "") or "Lead GNC Engineer, AeroDynamics India",
+                "saosc",
+                "Flight Test & Avionics",
+                "ArduPlane EKF3 Tuning & Coastal Flight-Log Checklist",
+                "Field-proven pre-flight vibration audit, harmonic notch setup, and post-sortie DataFlash log review steps for SIT fixed-wing and VTOL UAVs.",
+                "https://ardupilot.org/plane/docs/common-imu-fft.html",
+                "Run raw IMU FFT on hover/cruise before raising rate P gains|Verify Pitot airspeed ratio on calm morning sorties|Check EKF3 innovation variances stay below 0.5 during crosswind turns",
+                4,
+                "[]",
+                ts(-10),
+            ),
+            (
+                f"AVT-PLB-{yr}-002",
+                deepak["id"] if deepak else None,
+                (deepak["alumni_reg_no"] if deepak else "") or "AVT-ALM-2019-001",
+                deepak["full_name"] if deepak else "Deepak M. K.",
+                "deepak.alumni@aerospace.in",
+                deepak["batch_year"] if deepak else 2019,
+                (deepak["company_or_title"] if deepak else "") or "Founder & Systems Engineer, Lakshya Space",
+                "lakshya",
+                "Propulsion & Static Fire",
+                "Lab 202 Static-Fire Test Readiness Review (TRR) & Load-Cell Calibration",
+                "Standard 1-page TRR template covering 3-point deadweight load-cell calibration, safe standoff perimeter, abort continuity checks, and thrust-curve logging.",
+                "https://github.com/sit-lakshya/trr-calibration-playbook",
+                "Calibrate S-type load cell with certified weights 24 hours prior to firing|Verify telemetry and DAQ sample rates (>= 500 Hz) on a dry-run ignition|Archive raw CSV and calibration slopes alongside asset serial tag",
+                6,
+                "[]",
+                ts(-8),
+            ),
+            (
+                f"AVT-PLB-{yr}-003",
+                aishwarya["id"] if aishwarya else None,
+                (aishwarya["alumni_reg_no"] if aishwarya else "") or "AVT-ALM-2018-004",
+                aishwarya["full_name"] if aishwarya else "Aishwarya Rao",
+                "aishwarya.alumni@nal-aero.in",
+                aishwarya["batch_year"] if aishwarya else 2018,
+                (aishwarya["company_or_title"] if aishwarya else "") or "Aerodynamics Scientist, CSIR-NAL",
+                "saosc",
+                "CAD, FEA & CFD",
+                "Subsonic NACA Airfoil Meshing & Wind-Tunnel Blockage Correction",
+                "Practical y+ < 1 inflation-layer guidelines in ANSYS Fluent paired with solid/wake blockage correction formulas for low-speed subsonic wing tests.",
+                "https://turbmodels.larc.nasa.gov/",
+                "Target y+ <= 1 for k-omega SST stall prediction near CL_max|Run a 3-mesh grid-independence study before comparing against tunnel polars|Apply Thom solid-and-wake blockage corrections above 6 deg AoA",
+                5,
+                "[]",
+                ts(-5),
+            ),
+            (
+                f"AVT-PLB-{yr}-004",
+                meera["id"] if meera else None,
+                (meera["alumni_reg_no"] if meera else "") or "AVT-ALM-2023-006",
+                meera["full_name"] if meera else "Meera Hegde",
+                "meera.alumni@tum-flight.de",
+                meera["batch_year"] if meera else 2023,
+                (meera["company_or_title"] if meera else "") or "Flight Dynamics Researcher, TU Munich",
+                "all",
+                "Careers & GATE/MS",
+                "Core Aerospace & TUM/TU Delft Research Portfolio Blueprint",
+                "How SIT Aeronautical undergraduates can convert club flight-test reports, IDT discoveries, and verified Avartan dossiers into compelling GATE/MS SOPs.",
+                "https://www.tum.de/en/studies/application",
+                "Lead your SOP with one quantified hardware or simulation outcome from SIT labs|Map VTU credit hours explicitly to European ECTS flight-mechanics modules|Attach a concise 2-page technical portfolio PDF with test plots",
+                7,
+                "[]",
+                ts(-3),
+            ),
+        ]
+        conn.executemany(
+            """
+            INSERT INTO alumni_playbooks (
+                playbook_code, alumni_user_id, alumni_reg_no, alumni_name, alumni_email,
+                alumni_batch, alumni_org, club_slug, category, title, summary,
+                resource_url, key_takeaways, helpful_count, helpful_usns_json, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            playbooks,
+        )
+

@@ -9,23 +9,33 @@
 
 ## Subdomain Architecture
 
-One zero-dependency Python 3 + SQLite application dynamically serves the departmental hub and all three club subdomains via HTTP `Host`-header routing (with clean path-based switching for effortless local browsing):
+One zero-dependency Python 3 + SQLite application dynamically serves the departmental hub, all three club subdomains, and the dedicated alumni portal via HTTP `Host`-header routing (with clean path-based switching for effortless local browsing):
 
 | Domain / Subdomain | Local Dev URL | Purpose |
 | :--- | :--- | :--- |
-| **`avartan.in`** | `http://localhost:8080` | **Avartan Hub** — Live progress across all 3 labs, Non-Monetary Alumni Workshop Circle, Selective Club Applications, HOD Command Center |
+| **`avartan.in`** | `http://localhost:8080` | **Avartan Hub** — Live progress across all 3 labs, Department Pulse, Non-Monetary Alumni Workshop Circle, Selective Club Applications, HOD Command Center |
 | **`saosc.avartan.in`** | `http://saosc.localhost:8080` (or `/saosc`) | **SAOSC** — Open-source drones & RC planes, **Digital Sensor Logbook & QR Stickers**, drone fleet tracker, workshops & competitions |
 | **`lakshya.avartan.in`** | `http://lakshya.localhost:8080` (or `/lakshya`) | **Srinivas Lakshya Innovation Centre** — CubeSats, CanSats, 3D-printed rockets, hybrid returnable/consumable/controlled stock, Faculty safety sign-off gate, 3D print queue |
 | **`parallax.avartan.in`** | `http://parallax.localhost:8080` (or `/parallax`) | **Aero Parallax** — Interactive in-browser **3D Aerospace Studio** (Turbofan Cutaway, NACA 2412 Airfoil, 1U CubeSat), XR headset & GPU workstation time-slot booking |
+| **`alumni.avartan.in`** | `http://alumni.localhost:8080` (or `/alumni`) | **Alumni Portal** — Alumni Directory, 1-to-1 Mentorship, HOD-Moderated Q&A, In-Kind Components (`AVT-SHP-*`), Careers, R&D, **Design Challenges (`AVT-CHL-*`)**, **Aerospace Playbooks (`AVT-PLB-*`)**, Orbital Honour Roll |
 
 ---
 
 ## Key Institutional Features
 
 1. **Strictly Non-Monetary Alumni Contribution Provision (Zero Financial Solicitation):**
-   - Alumni contribute **exclusively through technical knowledge**: Hands-On Workshops, Tech Talks / Guest Lectures, Project Design Reviews, Competition Mock Juries, and Industry Problem Statements.
-   - **Lab Expertise Needs Board**: Clubs post exact skills/topics needed; alumni click **Volunteer to Conduct** to match and queue a session for HOD approval.
-   - **HOD Approval -> Free Student RSVP -> Alumni Impact Wall**: Approved sessions open for free student seat registration and are archived on the Impact Wall once delivered.
+   - **Existing & Implemented Pathways (Zero Money, Zero-Retype `AVT-ALM-` / USN Identity)**:
+     - **In-Kind Hardware Contributions**: Direct physical hardware pledges and voluntary shipments addressed exclusively to the Head of Department with compulsory vendor purchase bills (`AVT-SHP-*` tracking receipts) and serialized lab induction (`AVT-HON-*` Badges of Honour).
+     - **Technical Sessions, Expertise Needs & R&D**: Hands-On Workshops, Tech Talks, Design Reviews, Mock Juries, Lab Expertise Needs Board, and Departmental R&D Collaborations.
+     - **1-to-1 Mentorship, HOD-Moderated Q&A & Careers**: Inspiring Alumni Directory, 1-to-1 mentorship requests, HOD-moderated Q&A board, and non-monetary internships/referrals linked to student verified portfolios & SITMNG IDT discoveries.
+     - **Alumni Design Challenges (`AVT-CHL-*`)**: Alumni publish scoped engineering problems with evaluation criteria and deliverable formats; students submit solutions by USN (1 submission per USN per challenge); alumni/HOD endorse standout work directly into students' verified `Research & Testing` recruiter dossiers.
+     - **Aerospace Playbooks (`AVT-PLB-*`)**: Structured, searchable technical guides and checklists contributed by alumni across `Flight Test & Avionics`, `Propulsion & Static Fire`, `CAD, FEA & CFD`, `XR & Simulation`, and `Careers & GATE/MS`, with student helpfulness votes and Honour Roll recognition.
+   - **Recommended Future Non-Monetary Alumni Avenues**:
+     1. **Dossier / SOP Clinic** — Structured async Statement-of-Purpose, CV, and GATE/MS portfolio critiques for final-year applicants.
+     2. **Campus Lab Immersion & Alumni Office Hours** — Scheduled recurring hybrid/in-person lab walkthroughs and 1-to-1 mentoring blocks at Labs 104, 202, and 305.
+     3. **External Facility / Wind-Tunnel Access Passes** — Alumni-sponsored industry/research lab testbed visits and external wind-tunnel/anechoic/flight-range observation slots.
+     4. **Mock Competition Jury & NAAC/NBA Advisory Panel** — Pre-competition Flight Readiness Review (FRR) mock juries and curriculum/accreditation industry feedback panels.
+     5. **Sanitized Telemetry / CAD Library Sharing** — Anonymized non-proprietary flight logs, open-source CFD/FEA benchmark meshes, and CAD reference assemblies for student validation.
 2. **Digital Sensor & Hardware Logbook (Replaces Physical Register):**
    - Mobile-friendly **10-Second QR Asset Lookup** + built-in **ISO QR Code Sticker & Printable Sheet Generator** (works 100% offline).
    - Strict Custodian-only issue/return controls, non-member USN borrowing policy flags, Faculty sign-off enforcement for controlled propellant stock, overdue escalation, and full chain-of-custody audit trail.
@@ -45,7 +55,7 @@ Requires only **Python 3.9+** (standard library + built-in `sqlite3`). No `npm`,
 python3 server.py
 ```
 
-Open **`http://localhost:8080`** in your browser (or visit `http://saosc.localhost:8080`, `http://lakshya.localhost:8080`, `http://parallax.localhost:8080` directly).
+Open **`http://localhost:8080`** in your browser (or visit `http://saosc.localhost:8080`, `http://lakshya.localhost:8080`, `http://parallax.localhost:8080`, `http://alumni.localhost:8080` directly).
 
 ### Trial Accounts (Password for all: `avartan2026`)
 Sign in using either **Email** or **USN / Faculty ID** (or use **Sign In / Role Preview** in the top bar):
@@ -60,7 +70,7 @@ Sign in using either **Email** or **USN / Faculty ID** (or use **Sign In / Role 
 | **Student — Parallax Lead** | Rohan Kulal | `rohan.parallax@sitmng.ac.in` | `4SN24AE029` | Manages Aero Parallax XR inventory, books VR headsets & GPU workstations |
 | **Student — Graduating Senior** | Nikhil Hegde | `nikhil.grad@sitmng.ac.in` | `4SN22AE021` | Outgoing Batch 2026 SAOSC custodian (great for testing Annual Batch Handover) |
 | **Student — General (Non-Member)** | Meghana Bhat | `meghana.student@sitmng.ac.in` | `4SN24AE018` | Non-member student (Vault locked; can apply to join clubs & RSVP to workshops) |
-| **Verified Alumni (₹0 Knowledge)** | Deepak M. K. | `deepak.alumni@aerospace.in` | `4SN15AE011` | Proposes non-monetary workshops/tech talks & volunteers on Lab Expertise Needs |
+| **Verified Alumni (In-Kind & Mentorship)** | Deepak M. K. | `deepak.alumni@aerospace.in` | `4SN15AE011` | Proposes non-monetary workshops/tech talks, Design Challenges, Playbooks & volunteers on Lab Expertise Needs |
 
 > In production, set `DISABLE_DEMO_LOGIN=1` to disable 1-click demo role switching and require password authentication.
 
@@ -95,11 +105,12 @@ This repository includes a ready-to-use **`render.yaml`** Blueprint configured f
    - `DISABLE_DEMO_LOGIN` = `0` *(keep `0` while demoing with faculty/leads; change to `1` before going live for students)*
 
 ### Connecting Custom Club Subdomains on Render
-Once you have a domain (e.g., `avartan.in`), in Render -> **Settings -> Custom Domains**, add all four hosts to this **single** Web Service (Render provisions free HTTPS certificates automatically):
+Once you have a domain (e.g., `avartan.in`), in Render -> **Settings -> Custom Domains**, add all five hosts to this **single** Web Service (Render provisions free HTTPS certificates automatically):
 - `avartan.in`
 - `saosc.avartan.in`
 - `lakshya.avartan.in`
 - `parallax.avartan.in`
+- `alumni.avartan.in`
 
 Then add one environment variable `COOKIE_DOMAIN` = `.avartan.in` so sign-in sessions persist smoothly across all subdomains.
 

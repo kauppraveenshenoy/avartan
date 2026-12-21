@@ -14,6 +14,32 @@
       .replace(/'/g, "&#39;");
   }
 
+  function accessibleClubAccent(clubOrColor, fallback = "#0f766e") {
+    const slug =
+      clubOrColor && typeof clubOrColor === "object"
+        ? String(clubOrColor.slug || clubOrColor.club_slug || clubOrColor.linked_club || "").trim().toLowerCase()
+        : "";
+    const raw =
+      clubOrColor && typeof clubOrColor === "object"
+        ? String(clubOrColor.accent_color || "").trim().toLowerCase()
+        : String(clubOrColor || "").trim().toLowerCase();
+
+    if (slug === "saosc" || raw === "saosc" || raw === "#0d9488") return "#0f766e";
+    if (slug === "lakshya" || raw === "lakshya" || raw === "#ea580c") return "#c2410c";
+    if (slug === "parallax" || raw === "parallax" || raw === "#7c3aed") return "#4338ca";
+    if (slug === "hub" || raw === "hub") return "#1e3a5f";
+    if (slug === "alumni" || raw === "alumni") return "#92400e";
+    if (raw === "#0284c7" || slug === "department") return "#0369a1";
+
+    if (/^#[0-9a-f]{3,8}$/i.test(raw)) return raw;
+    const fb = String(fallback || "#0f766e").trim().toLowerCase();
+    if (fb === "#0d9488") return "#0f766e";
+    if (fb === "#ea580c") return "#c2410c";
+    if (fb === "#0284c7") return "#0369a1";
+    if (fb === "#7c3aed") return "#4338ca";
+    return fallback || "#0f766e";
+  }
+
   function showToast(message, type = "info") {
     const stack = document.getElementById("toast-root");
     if (!stack) return;
@@ -456,7 +482,7 @@
           ${item.specs ? `<div style="margin-top:6px;font-size:0.8rem;color:var(--ink-muted);">${esc(item.specs)}</div>` : ""}
           ${
             item.requires_faculty_signoff
-              ? `<div style="margin-top:6px;font-size:0.78rem;color:var(--amber);font-weight:700;">Controlled Propulsion / High-Risk Stock: Requires Dr. Praveen Shenoy (Head of Department) sign-off before release.</div>`
+              ? `<div style="margin-top:6px;font-size:0.78rem;color:var(--amber);font-weight:700;">Controlled Propulsion / High-Risk Stock: Requires Head of Department (HOD) sign-off before release.</div>`
               : ""
           }
         </div>
@@ -1812,11 +1838,11 @@
     const itemsHtml = (d.contributions || [])
       .map(
         (c) => `
-      <div style="border-left:3px solid #0284c7;padding:8px 14px;margin-bottom:10px;background:#f8fafc;">
+      <div style="border-left:3px solid #0369a1;padding:8px 14px;margin-bottom:10px;background:#f8fafc;">
         <div style="font-size:11px;color:#475569;"><strong>${esc(c.club_short_name)}</strong> · ${esc(c.category)} · ${esc(c.date_label)} · <strong>${esc(c.impact_metric)}</strong></div>
         <div style="font-weight:700;font-size:14px;margin:2px 0;">${esc(c.title)}</div>
         <div style="font-size:12px;color:#1e293b;">Role: ${esc(c.role_played)} — ${esc(c.description)}</div>
-        <div style="font-size:11px;color:#059669;margin-top:3px;">✓ ${esc(c.verified_by)}</div>
+        <div style="font-size:11px;color:#047857;margin-top:3px;">✓ ${esc(c.verified_by)}</div>
       </div>`
       )
       .join("");
@@ -1843,7 +1869,7 @@
                ${d.idt_projects
                  .map(
                    (p) => `
-                 <div style="border-left:3px solid #0d9488;padding:8px 14px;margin-bottom:10px;background:#f0fdfa;">
+                 <div style="border-left:3px solid #0f766e;padding:8px 14px;margin-bottom:10px;background:#f0fdfa;">
                    <div style="font-size:11px;color:#0f766e;"><strong>${esc(p.discovery_code)}</strong> · ${esc(p.side_stage)} · ${esc(p.stakeholders_interviewed)} Stakeholders Interviewed</div>
                    <div style="font-weight:700;font-size:14px;margin:2px 0;">${esc(p.title)}</div>
                    <div style="font-size:12px;color:#1e293b;">Field Site: ${esc(p.field_site)} — ${esc(p.problem_statement)}</div>
@@ -1866,19 +1892,23 @@
 
     const clubPills = (dossier.memberships || [])
       .map(
-        (m) =>
-          `<span class="badge badge-blue" style="border-color:${esc(m.accent_color)}55;color:${esc(m.accent_color)};background:${esc(m.accent_color)}16;">${esc(m.club_short_name)} · ${esc(m.club_role.replace("_", " "))}</span>`
+        (m) => {
+          const accent = accessibleClubAccent(m);
+          return `<span class="badge badge-blue" style="border-color:${esc(accent)}55;color:${esc(accent)};background:${esc(accent)}16;">${esc(m.club_short_name)} · ${esc(m.club_role.replace("_", " "))}</span>`;
+        }
       )
       .join("");
 
     const timelineHtml = (dossier.contributions || []).length
       ? dossier.contributions
           .map(
-            (c) => `
-          <div class="timeline-item" style="border-left-color:${esc(c.accent_color)}">
+            (c) => {
+              const cAccent = accessibleClubAccent(c);
+              return `
+          <div class="timeline-item" style="border-left-color:${esc(cAccent)}">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
               <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-                <span class="badge badge-slate" style="color:${esc(c.accent_color)}">${esc(c.club_short_name)}</span>
+                <span class="badge badge-slate" style="color:${esc(cAccent)}">${esc(c.club_short_name)}</span>
                 <span class="chip">${esc(c.category)}</span>
                 <span class="mono" style="font-size:0.74rem;color:var(--ink-subtle);">${esc(c.date_label)}</span>
               </div>
@@ -1887,8 +1917,9 @@
             <strong style="display:block;font-size:0.98rem;margin:3px 0;">${esc(c.title)}</strong>
             <div style="font-size:0.82rem;color:var(--accent-dark);font-weight:600;margin-bottom:4px;">Role: ${esc(c.role_played)}</div>
             <p style="margin:0 0 6px;font-size:0.84rem;color:var(--ink-muted);">${esc(c.description)}</p>
-            <div style="font-size:0.74rem;color:var(--emerald);font-weight:700;">✓ Verified by ${esc(c.verified_by)}</div>
-          </div>`
+              <div style="font-size:0.74rem;color:var(--emerald);font-weight:700;">✓ Verified by ${esc(c.verified_by)}</div>
+          </div>`;
+            }
           )
           .join("")
       : `<div class="empty-state">No individual project contributions logged yet.</div>`;
@@ -1947,7 +1978,7 @@
                 ${dossier.idt_projects
                   .map(
                     (p) => `
-                  <div class="timeline-item" style="border-left-color:#0d9488;">
+                  <div class="timeline-item" style="border-left-color:#0f766e;">
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
                       <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
                         <span class="asset-tag-pill">${esc(p.discovery_code)}</span>
@@ -2706,7 +2737,9 @@
             }
           }
 
-          const idts = Array.isArray(prof.idt_projects) ? prof.idt_projects : [];
+          const idts = (Array.isArray(prof.idt_projects) ? prof.idt_projects : []).filter(
+            (p) => !p.approval_status || p.approval_status === "published"
+          );
           if (idtListEl) {
             if (idts.length) {
               idtListEl.innerHTML = `
@@ -2805,7 +2838,7 @@
       wide: true,
       bodyHtml: `
         <div class="callout callout-info" style="margin-bottom:14px;">
-          <strong>Departmental R&amp;D Channel:</strong> Proposals submitted here are routed directly to <strong>Dr. Praveen Shenoy</strong> (Professor &amp; Head of Department, Aeronautical Engineering, SIT Mangaluru) for collaborative R&amp;D, joint prototypes, capstones, or MoU discussions.
+          <strong>Departmental R&amp;D Channel:</strong> Proposals submitted here are routed directly to the <strong>Head of Department (HOD)</strong>, Department of Aeronautical Engineering, SIT Mangaluru, for collaborative R&amp;D, joint prototypes, capstones, or MoU discussions.
         </div>
         <div id="rd-identity-slot" style="margin-bottom:14px;"></div>
         <form id="rd-collab-form" class="form-grid">
@@ -2833,7 +2866,7 @@
             </select>
           </div>
           <div class="form-field">
-            <label>Preferred Discussion Slot with Dr. Praveen Shenoy</label>
+            <label>Preferred Discussion Slot with the Head of Department (HOD)</label>
             <input class="input" name="preferred_slot" placeholder="e.g., Saturdays 11 AM IST (Campus or Video Call)" />
           </div>
           <div class="form-field full">
@@ -2842,7 +2875,7 @@
           </div>
           <div class="form-field full">
             <label>Technical Scope &amp; Proposed Role of SIT Students / Labs *</label>
-            <textarea class="textarea" name="technical_scope" required placeholder="Describe the technical challenge, hardware/software scope, and how your team would collaborate with Dr. Praveen Shenoy and SIT students..."></textarea>
+            <textarea class="textarea" name="technical_scope" required placeholder="Describe the technical challenge, hardware/software scope, and how your team would collaborate with the department and SIT students..."></textarea>
           </div>
           <div class="form-field full">
             <label>Expected Academic / Research Outcome *</label>
@@ -2850,7 +2883,7 @@
           </div>
           <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
             <button type="button" class="btn btn-secondary" id="cancel-rd">Cancel</button>
-            <button type="submit" class="btn btn-primary">Send Proposal to Dr. Praveen Shenoy</button>
+            <button type="submit" class="btn btn-primary">Send Proposal to Head of Department</button>
           </div>
         </form>
       `,
@@ -2913,7 +2946,7 @@
           </div>
           <p style="font-size:16px;line-height:1.7;max-width:650px;margin:0 auto 18px;color:#1e293b;">${esc(h.citation_note)}</p>
           <div style="font-family:-apple-system,sans-serif;font-size:12px;color:#0f766e;font-weight:700;">
-            Verified Contribution: ${h.components_count || 0} Laboratory Component(s) · ${h.workshops_count || 0} Workshop(s) · ${h.jobs_count || 0} Career Opening(s) · ${h.rd_count || 0} R&amp;D Collaboration(s)
+            Verified Contribution: ${h.components_count || 0} Laboratory Component(s) · ${h.workshops_count || 0} Workshop(s) · ${h.jobs_count || 0} Career Opening(s) · ${h.rd_count || 0} R&amp;D Collaboration(s) · ${h.challenges_count || 0} Design Challenge(s) · ${h.playbooks_count || 0} Playbook(s) · ${h.qa_answers_count || 0} Q&amp;A · ${h.mentorships_answered_count || 0} Mentorship(s)
           </div>
           ${
             (h.component_items || []).length
@@ -2964,6 +2997,10 @@
             <span class="badge badge-blue">${h.workshops_count || 0} Workshop(s) / Lecture(s)</span>
             <span class="badge badge-slate">${h.jobs_count || 0} Career Opening(s)</span>
             <span class="badge badge-amber">${h.rd_count || 0} R&amp;D Collaboration(s)</span>
+            <span class="badge badge-blue">${h.challenges_count || 0} Design Challenge(s)</span>
+            <span class="badge badge-green">${h.playbooks_count || 0} Playbook(s)</span>
+            <span class="badge badge-slate">${h.qa_answers_count || 0} Q&amp;A Answer(s)</span>
+            <span class="badge badge-amber">${h.mentorships_answered_count || 0} Mentorship(s)</span>
           </div>
           <div style="border-top:1px solid var(--border);padding-top:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;text-align:left;font-size:0.8rem;">
             <div>
@@ -2985,7 +3022,7 @@
 
   function openConferHonorModal(honorees, onSuccess) {
     openModal({
-      title: "Confer Official Avartan Honour & HOD Citation (Dr. Praveen Shenoy)",
+      title: "Confer Official Avartan Honour & HOD Citation",
       bodyHtml: `
         <form id="confer-honor-form" class="form-grid">
           <div class="form-field full">
@@ -3363,7 +3400,7 @@
                 ${esc(shippingAddress.street)}, ${esc(shippingAddress.city_pin)}
               </div>
               <div class="mono" style="font-size:0.73rem;color:#7dd3fc;margin-top:6px;">
-                All shipments must be addressed exclusively to Dr. Praveen Shenoy (HOD) — no other recipient. Attach the vendor purchase bill below; your unique Shipment Number (AVT-SHP-YYYY-XXXX) &amp; printable receipt are issued immediately.
+                All shipments must be addressed exclusively to the Head of Department (HOD) per the label above — no other recipient. Attach the vendor purchase bill below; your unique Shipment Number (AVT-SHP-YYYY-XXXX) &amp; printable receipt are issued immediately.
               </div>
             </div>
             <button type="button" class="btn btn-hero-ghost btn-xs" id="btn-copy-modal-addr">Copy HoD Address</button>
@@ -3416,13 +3453,13 @@
             </div>
           </div>
           <div class="form-field full">
-            <label>Note for Dr. Praveen Shenoy &amp; Laboratory Team</label>
+            <label>Note for Head of Department &amp; Laboratory Team</label>
             <textarea class="textarea" name="notes" placeholder="Optional accessories, calibration certificates, or shipment notes..."></textarea>
           </div>
           <div class="form-field full">
             <label class="checkbox-card" style="background:var(--surface-alt);border-color:var(--border-strong);">
               <input type="checkbox" name="is_anonymous" id="chk-pledge-anonymous" />
-              <span><strong>Prefer Anonymous Public Recognition:</strong> Display as <em>Anonymous SIT Alumnus (Batch Year)</em> on public leaderboards, donor walls, and laboratory inventory tags. Your verified Alumni ID remains visible only on your private receipt and to Dr. Praveen Shenoy.</span>
+              <span><strong>Prefer Anonymous Public Recognition:</strong> Display as <em>Anonymous SIT Alumnus (Batch Year)</em> on public leaderboards, donor walls, and laboratory inventory tags. Your verified Alumni ID remains visible only on your private receipt and to the Head of Department (HOD).</span>
             </label>
           </div>
           <div class="form-field full">
@@ -3524,7 +3561,7 @@
             ${esc(addr.street || "Valachil, Merlapadavu")}, ${esc(addr.city_pin || "Mangaluru — 574143, Karnataka, India")}
           </div>
           <div class="mono" style="font-size:0.73rem;color:#7dd3fc;margin-top:8px;">
-            All parcels must be addressed exclusively to Dr. Praveen Shenoy (HOD) — never to students or club rooms. Attach the component purchase bill below; your unique Shipment Number (AVT-SHP-YYYY-XXXX) &amp; printable receipt are issued immediately.
+            All parcels must be addressed exclusively to the Head of Department (HOD) per the shipping label above — never to students or club rooms. Attach the component purchase bill below; your unique Shipment Number (AVT-SHP-YYYY-XXXX) &amp; printable receipt are issued immediately.
           </div>
         </div>
 
@@ -3560,7 +3597,7 @@
             <label>Authorized Receiver (Exclusive — HOD Only)</label>
             <input class="input" type="text" value="Dr. Praveen Shenoy — Head of Department (Only)" readonly style="background:var(--surface-alt);font-weight:600;color:var(--ink);cursor:not-allowed;" />
             <div style="font-size:0.73rem;color:var(--ink-muted);margin-top:4px;">
-              Received exclusively by the HOD (no other recipient). Internal lab allocation is performed by Dr. Praveen Shenoy upon arrival.
+              Received exclusively by the HOD (no other recipient). Internal lab allocation is performed by the Head of Department upon arrival.
             </div>
           </div>
           <div class="form-field">
@@ -3619,13 +3656,13 @@
             </div>
           </div>
           <div class="form-field full">
-            <label>Note for Dr. Praveen Shenoy &amp; Laboratory Team (Optional)</label>
+            <label>Note for Head of Department &amp; Laboratory Team (Optional)</label>
             <textarea class="textarea" name="notes" placeholder="Optional handling guidance, recommended student projects, or bench setup advice..."></textarea>
           </div>
           <div class="form-field full">
             <label class="checkbox-card" style="background:var(--surface-alt);border-color:var(--border-strong);">
               <input type="checkbox" name="is_anonymous" />
-              <span><strong>Prefer Anonymous Public Recognition:</strong> Display as <em>Anonymous SIT Alumnus (Batch Year)</em> on public donor walls, leaderboards, and laboratory inventory tags. Your verified Alumni ID remains visible only on your private receipt and to Dr. Praveen Shenoy.</span>
+              <span><strong>Prefer Anonymous Public Recognition:</strong> Display as <em>Anonymous SIT Alumnus (Batch Year)</em> on public donor walls, leaderboards, and laboratory inventory tags. Your verified Alumni ID remains visible only on your private receipt and to the Head of Department (HOD).</span>
             </label>
           </div>
           <div class="form-field full">
@@ -3990,7 +4027,7 @@
     const reqCode = (reqContext && reqContext.request_code) || contrib.request_code || "";
     const unit = (reqContext && reqContext.unit) || contrib.unit || "units";
     const coList = Array.isArray(contrib.co_contributors) ? contrib.co_contributors : [];
-    const isJoint = Boolean(contrib.is_joint_collab || coList.length > 0 || (reqContext && reqContext.allow_joint_pledge) || contrib.pledge_type === "joint_share");
+    const isJoint = Boolean(contrib.is_joint_collab || coList.length > 0 || contrib.pledge_type === "joint_share");
     const isVoluntary = Boolean((reqContext && reqContext.is_alumni_initiated) || contrib.is_alumni_initiated);
     const isHodAssign = Boolean((reqContext && reqContext.hod_assign_lab) || contrib.hod_assign_lab);
     const totalCollabAlumni = 1 + coList.length;
@@ -4042,12 +4079,12 @@
               <p style="margin:0 0 10px;font-size:0.8rem;color:rgba(226,232,240,0.88);line-height:1.5;">
                 Enter your HOD password to authenticate receipt against the attached component bill, induct the equipment directly into the assigned laboratory's <strong>Serialized Inventory</strong>, and issue an official <strong>Badge of Honour</strong> with your personalized note on the Alumni Leaderboard${coList.length ? " (crediting the Lead Alumnus and all Co-Contributors)" : ""}.
               </p>
-              <input class="input" type="password" name="hod_password" required autocomplete="current-password" placeholder="Enter HOD Authentication Password (Dr. Praveen Shenoy)" style="background:#ffffff;color:#0f172a;" />
+              <input class="input" type="password" name="hod_password" required autocomplete="current-password" placeholder="Enter HOD Authentication Password" style="background:#ffffff;color:#0f172a;" />
             </div>
           </div>
 
           <div class="form-field full">
-            <label>Internal Laboratory Allocation by HOD (After Physical Receipt by Dr. Praveen Shenoy) *</label>
+            <label>Internal Laboratory Allocation by HOD (After Physical Receipt) *</label>
             <select class="select" name="target_club_slug" id="hod-rec-club-select" required>
               <option value="saosc" ${slug === "saosc" ? "selected" : ""}>SAOSC — Open-Source Drones &amp; RC Planes (Lab 104)</option>
               <option value="lakshya" ${slug === "lakshya" ? "selected" : ""}>Srinivas Lakshya Innovation Centre — Rockets &amp; CubeSats (Lab 202)</option>
@@ -4077,7 +4114,7 @@
             <input class="input mono" name="serial_numbers" placeholder="Auto-generated if blank" />
           </div>
           <div class="form-field full">
-            <label>Personalized Note from Dr. Praveen Shenoy (Displayed on Leaderboard &amp; Badge of Honour) *</label>
+            <label>Personalized HOD Note (Displayed on Leaderboard &amp; Badge of Honour) *</label>
             <textarea class="textarea" name="hod_personal_note" required placeholder="Write a personal note of gratitude describing how this equipment elevates SIT Aeronautical students' lab work...">${esc(
               `${contrib.is_anonymous ? "Dear Alumnus," : `${contrib.alumni_name}${coList.length ? " and collaborating alumni," : ","}`} thank you for equipping ${clubLabel} with ${compName}. Your contribution directly strengthens hands-on aeronautical engineering education at Srinivas Institute of Technology.`
             )}</textarea>
@@ -4117,7 +4154,7 @@
               asset_tag: fd.get("asset_tag"),
               bin_location: fd.get("bin_location"),
               serial_numbers: fd.get("serial_numbers"),
-              induct_entire_consortium: isJoint,
+              induct_entire_consortium: false,
               recognition_message: fd.get("hod_personal_note"),
             });
             showToast(res.message, "success");
@@ -4203,7 +4240,7 @@
         <div class="callout callout-info" style="font-size:0.84rem;">
           <strong>Srinivas Innovation Hub (SIDE Framework) &rarr; Avartan Public Visibility:</strong>
           Publish your real-world problem discovery, stakeholder interviews, UN SDG mapping, and working prototype from <a href="https://sitmng.ac.in/idt/" target="_blank" rel="noopener noreferrer" style="color:var(--accent-dark);font-weight:700;">sitmng.ac.in/idt/</a> so alumni mentors and recruiters can review your work.
-          ${isHod ? " As Head of Department, your entry publishes immediately." : " Student submissions are verified by Dr. Praveen Shenoy prior to public listing."}
+          ${isHod ? " As Head of Department, your entry publishes immediately." : " Student submissions are verified by the Head of Department (HOD) prior to public listing."}
         </div>
         <form id="idt-submit-form" class="form-grid">
           <div class="form-field full">
@@ -4507,7 +4544,7 @@
         <div class="callout callout-info" style="margin-bottom:14px;">
           <strong>Mentor: ${esc(alumnus.full_name)}</strong> (${alumnus.batch_year ? `SIT Batch ${esc(alumnus.batch_year)}` : "SIT Alumnus"} · ${esc(alumnus.company_or_title || "")})<br/>
           ${alumnus.mentorship_topics ? `<span style="font-size:0.8rem;color:var(--ink-muted);">Mentorship Areas: ${esc(alumnus.mentorship_topics)}</span><br/>` : ""}
-          <span style="font-size:0.79rem;color:var(--ink-muted);">Your request is routed directly to <strong>${esc(alumnus.full_name)}</strong> with academic oversight by <strong>Dr. Praveen Shenoy (Head of Department)</strong>.</span>
+          <span style="font-size:0.79rem;color:var(--ink-muted);">Your request is routed directly to <strong>${esc(alumnus.full_name)}</strong> with academic oversight by the <strong>Head of Department (HOD)</strong>.</span>
         </div>
         <div id="ment-req-identity-slot" style="margin-bottom:14px;"></div>
         <form id="ment-req-form" class="form-grid">
@@ -4744,7 +4781,7 @@
       bodyHtml: `
         <div class="callout callout-info" style="margin-bottom:14px;font-size:0.83rem;">
           <strong>Ask Once, Inspire Every Batch:</strong> Post your technical, career, higher-studies, or IDT question using your SIT Enrollment Number (USN).
-          ${isHod ? " As Head of Department, your prompt publishes immediately." : " Questions are briefly moderated by Dr. Praveen Shenoy (Head of Department) before appearing to SIT alumni."}
+          ${isHod ? " As Head of Department, your prompt publishes immediately." : " Questions are briefly moderated by the Head of Department (HOD) before appearing to SIT alumni."}
         </div>
         <div id="qa-ask-identity-slot" style="margin-bottom:14px;"></div>
         <form id="qa-ask-form" class="form-grid">
@@ -4855,8 +4892,333 @@
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // R3: Alumni Design Challenges & Aerospace Playbooks Modals
+  // ---------------------------------------------------------------------------
+  function openPostChallengeModal(clubs, user, onSuccess) {
+    if (typeof user === "function") {
+      onSuccess = user;
+      user = null;
+    }
+    const clubOptions = (clubs && clubs.length ? clubs : [
+      { slug: "saosc", short_name: "SAOSC", name: "SAOSC — Drones & RC Planes" },
+      { slug: "lakshya", short_name: "Srinivas Lakshya", name: "Srinivas Lakshya — Rockets & CubeSats" },
+      { slug: "parallax", short_name: "Aero Parallax", name: "Aero Parallax — AR/VR Studio" },
+    ]);
+    openModal({
+      title: "Post Alumni Design Challenge (Non-Monetary Skill Brief)",
+      wide: true,
+      bodyHtml: `
+        <div class="callout callout-info" style="margin-bottom:14px;font-size:0.83rem;">
+          <strong>Verified Portfolio Endorsements:</strong> Challenge SIT Aeronautical students with a real-world engineering problem. Top solutions receive your technical feedback and an official <strong>Standout Endorsement</strong> logged to their verified student portfolio.
+        </div>
+        <div id="post-chl-identity-slot" style="margin-bottom:14px;"></div>
+        <form id="post-challenge-form" class="form-grid">
+          <div class="form-field">
+            <label>Target Laboratory / Scope *</label>
+            <select class="select" name="club_slug" required>
+              <option value="all">Department-Wide (All Aeronautical Labs)</option>
+              ${clubOptions.map((c) => `<option value="${esc(c.slug)}">${esc(c.short_name || c.name)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="form-field">
+            <label>Skill Track *</label>
+            <input class="input" name="skill_track" required placeholder="e.g., GNC &amp; Flight Log Analysis, Propulsion DAQ, CAD &amp; FEA" />
+          </div>
+          <div class="form-field full">
+            <label>Challenge Title *</label>
+            <input class="input" name="title" required placeholder="e.g., Fixed-Wing PID Auto-Tune Benchmarking on ArduPlane Logs" />
+          </div>
+          <div class="form-field full">
+            <label>Problem Brief &amp; Engineering Context *</label>
+            <textarea class="textarea" name="problem_brief" required placeholder="Describe the technical scenario, constraints, baseline data, and what students need to solve..."></textarea>
+          </div>
+          <div class="form-field full">
+            <label>Evaluation Criteria *</label>
+            <textarea class="textarea" name="evaluation_criteria" required placeholder="List objective engineering metrics, validation plots, or rubric items..."></textarea>
+          </div>
+          <div class="form-field">
+            <label>Deliverable Format *</label>
+            <input class="input" name="deliverable_format" required placeholder="e.g., GitHub Repo / PDF Report + Parameter Diff" />
+          </div>
+          <div class="form-field">
+            <label>Submission Deadline *</label>
+            <input class="input" type="date" name="deadline" value="${defaultDueDate(30)}" required />
+          </div>
+          <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
+            <button type="button" class="btn btn-secondary" id="cancel-post-chl">Cancel</button>
+            <button type="submit" class="btn btn-primary">Publish Design Challenge</button>
+          </div>
+        </form>
+      `,
+      onMount(root) {
+        const resolver = mountIdentityResolver(root.querySelector("#post-chl-identity-slot"), user, {
+          mode: "alumni",
+          stepLabel: "Step 1 — Map Alumni Profile (AVT-ALM-YYYY-XXX, USN, or Email)",
+        });
+        root.querySelector("#cancel-post-chl").addEventListener("click", closeModal);
+        root.querySelector("#post-challenge-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          if (!(await resolver.ensureResolved())) return;
+          const fd = new FormData(e.target);
+          try {
+            const res = await global.AvartanAPI.createDesignChallenge({
+              alumni_identifier: resolver.getIdentifier(),
+              club_slug: fd.get("club_slug"),
+              skill_track: fd.get("skill_track"),
+              title: fd.get("title"),
+              problem_brief: fd.get("problem_brief"),
+              evaluation_criteria: fd.get("evaluation_criteria"),
+              deliverable_format: fd.get("deliverable_format"),
+              deadline: fd.get("deadline"),
+            });
+            showToast(res.message || "Design challenge published.", "success");
+            closeModal();
+            if (onSuccess) onSuccess(res);
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      },
+    });
+  }
+
+  function openSubmitChallengeModal(challenge, user, onSuccess) {
+    if (typeof user === "function") {
+      onSuccess = user;
+      user = null;
+    }
+    if (!challenge) return;
+    openModal({
+      title: `Submit Solution — ${challenge.challenge_code || "Design Challenge"}`,
+      wide: true,
+      bodyHtml: `
+        <div class="callout callout-info" style="margin-bottom:14px;font-size:0.83rem;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+            <strong>${esc(challenge.title)}</strong>
+            <span class="asset-tag-pill">${esc(challenge.challenge_code)}</span>
+          </div>
+          <div style="color:var(--ink-muted);">Expected Deliverable: <strong>${esc(challenge.deliverable_format)}</strong> · Deadline: <span class="mono">${esc(challenge.deadline)}</span></div>
+        </div>
+        <div id="submit-chl-identity-slot" style="margin-bottom:14px;"></div>
+        <form id="submit-challenge-form" class="form-grid">
+          <div class="form-field full">
+            <label>Solution Summary &amp; Engineering Approach (min 10 characters) *</label>
+            <textarea class="textarea" name="solution_summary" minlength="10" required placeholder="Summarize your methodology, key results, validation plots, or test observations..."></textarea>
+          </div>
+          <div class="form-field full">
+            <label>Artifact / Repository / Report URL (Optional)</label>
+            <input class="input" type="text" name="artifact_url" placeholder="https://github.com/... or github.com/... link" />
+          </div>
+          <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
+            <button type="button" class="btn btn-secondary" id="cancel-sub-chl">Cancel</button>
+            <button type="submit" class="btn btn-primary">Submit Solution</button>
+          </div>
+        </form>
+      `,
+      onMount(root) {
+        const resolver = mountIdentityResolver(root.querySelector("#submit-chl-identity-slot"), user, {
+          mode: "participant",
+          stepLabel: "Step 1 — Map Student Profile (SIT USN, Alumni Code, or Email)",
+        });
+        root.querySelector("#cancel-sub-chl").addEventListener("click", closeModal);
+        root.querySelector("#submit-challenge-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          if (!(await resolver.ensureResolved())) return;
+          const fd = new FormData(e.target);
+          const manual = resolver.getManualParticipant();
+          const payload = manual
+            ? {
+                student_name: manual.student_name,
+                usn: manual.usn,
+                email: manual.email,
+                solution_summary: fd.get("solution_summary"),
+                artifact_url: fd.get("artifact_url") || "",
+              }
+            : {
+                participant_identifier: resolver.getIdentifier(),
+                solution_summary: fd.get("solution_summary"),
+                artifact_url: fd.get("artifact_url") || "",
+              };
+          try {
+            const res = await global.AvartanAPI.submitChallengeSolution(challenge.id, payload);
+            showToast(res.message || "Solution submitted successfully.", "success");
+            closeModal();
+            if (onSuccess) onSuccess(res);
+          } catch (err) {
+            // Keep modal open cleanly (including 409 duplicate USN error) so user sees full feedback
+            showToast(err.message, "error");
+          }
+        });
+      },
+    });
+  }
+
+  function openReviewSubmissionModal(submission, challenge, user, onSuccess) {
+    if (typeof user === "function") {
+      onSuccess = user;
+      user = null;
+    }
+    if (!submission || !challenge) return;
+    const isHod = Boolean(user && user.global_role === "hod");
+    openModal({
+      title: `Review Challenge Submission — ${challenge.challenge_code || ""}`,
+      wide: true,
+      bodyHtml: `
+        <div class="callout callout-info" style="margin-bottom:14px;font-size:0.83rem;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+            <strong>${esc(submission.student_name)}</strong>
+            <span class="asset-tag-pill">${esc(submission.student_usn)}</span>
+          </div>
+          <p style="margin:0 0 6px;color:var(--ink);line-height:1.5;">${esc(submission.solution_summary)}</p>
+          ${
+            submission.artifact_url
+              ? `<a href="${esc(submission.artifact_url)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent-dark);font-weight:700;">Open Submitted Artifact &rarr;</a>`
+              : `<span style="color:var(--ink-subtle);">No external artifact URL attached.</span>`
+          }
+        </div>
+        ${isHod ? "" : `<div id="review-chl-identity-slot" style="margin-bottom:14px;"></div>`}
+        <form id="review-submission-form" class="form-grid">
+          <div class="form-field full">
+            <label>Review Decision &amp; Portfolio Endorsement *</label>
+            <select class="select" name="endorsement_status" required>
+              <option value="reviewed" ${submission.endorsement_status === "reviewed" ? "selected" : ""}>Reviewed — Record Technical Feedback</option>
+              <option value="endorsed_standout" ${submission.endorsement_status === "endorsed_standout" ? "selected" : ""}>Standout Solution — Endorse &amp; Log to Student Portfolio</option>
+            </select>
+          </div>
+          <div class="form-field full">
+            <label>Alumni Technical Feedback *</label>
+            <textarea class="textarea" name="alumni_feedback" required placeholder="Provide specific engineering feedback on methodology, plots, or next steps...">${esc(submission.alumni_feedback || "")}</textarea>
+          </div>
+          <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
+            <button type="button" class="btn btn-secondary" id="cancel-rev-chl">Cancel</button>
+            <button type="submit" class="btn btn-primary">Save Review &amp; Endorsement</button>
+          </div>
+        </form>
+      `,
+      onMount(root) {
+        const slot = root.querySelector("#review-chl-identity-slot");
+        const resolver = slot
+          ? mountIdentityResolver(slot, user, {
+              mode: "alumni",
+              stepLabel: "Verify Reviewer Identity (Challenge Author AVT-ALM- Code or HOD)",
+            })
+          : null;
+        root.querySelector("#cancel-rev-chl").addEventListener("click", closeModal);
+        root.querySelector("#review-submission-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          if (resolver && !(await resolver.ensureResolved())) return;
+          const fd = new FormData(e.target);
+          try {
+            const payload = {
+              endorsement_status: fd.get("endorsement_status"),
+              alumni_feedback: fd.get("alumni_feedback"),
+            };
+            if (resolver) payload.alumni_identifier = resolver.getIdentifier();
+            const res = await global.AvartanAPI.reviewChallengeSubmission(submission.id, payload);
+            showToast(res.message || "Submission reviewed.", "success");
+            closeModal();
+            if (onSuccess) onSuccess(res);
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      },
+    });
+  }
+
+  function openPublishPlaybookModal(clubs, user, onSuccess) {
+    if (typeof user === "function") {
+      onSuccess = user;
+      user = null;
+    }
+    const clubOptions = (clubs && clubs.length ? clubs : [
+      { slug: "saosc", short_name: "SAOSC", name: "SAOSC — Drones & RC Planes" },
+      { slug: "lakshya", short_name: "Srinivas Lakshya", name: "Srinivas Lakshya — Rockets & CubeSats" },
+      { slug: "parallax", short_name: "Aero Parallax", name: "Aero Parallax — AR/VR Studio" },
+    ]);
+    openModal({
+      title: "Publish Aerospace Playbook / Technical Checklist",
+      wide: true,
+      bodyHtml: `
+        <div class="callout callout-info" style="margin-bottom:14px;font-size:0.83rem;">
+          <strong>Field-Tested Engineering Knowledge:</strong> Share repeatable lab checklists, test protocols, simulation workflows, or career prep guides for SIT Aeronautical cohorts (zero monetary fields).
+        </div>
+        <div id="publish-plb-identity-slot" style="margin-bottom:14px;"></div>
+        <form id="publish-playbook-form" class="form-grid">
+          <div class="form-field">
+            <label>Target Laboratory *</label>
+            <select class="select" name="club_slug" required>
+              <option value="all">Department-Wide (All Aeronautical Labs)</option>
+              ${clubOptions.map((c) => `<option value="${esc(c.slug)}">${esc(c.short_name || c.name)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="form-field">
+            <label>Playbook Category *</label>
+            <select class="select" name="category" required>
+              <option value="Flight Test & Avionics">Flight Test &amp; Avionics</option>
+              <option value="Propulsion & Static Fire">Propulsion &amp; Static Fire</option>
+              <option value="CAD, FEA & CFD">CAD, FEA &amp; CFD</option>
+              <option value="XR & Simulation">XR &amp; Simulation</option>
+              <option value="Careers & GATE/MS">Careers &amp; GATE/MS</option>
+            </select>
+          </div>
+          <div class="form-field full">
+            <label>Playbook Title *</label>
+            <input class="input" name="title" required placeholder="e.g., Pre-Flight ArduPilot EKF3 &amp; Vibration Isolation Checklist" />
+          </div>
+          <div class="form-field full">
+            <label>Technical Summary &amp; Scope *</label>
+            <textarea class="textarea" name="summary" required placeholder="Explain when students should use this checklist and what failures it prevents..."></textarea>
+          </div>
+          <div class="form-field full">
+            <label>Key Takeaways / Step-by-Step Checklist *</label>
+            <textarea class="textarea" name="key_takeaways" required placeholder="Enter 3–5 concise takeaways (one per line or separated by |)..."></textarea>
+          </div>
+          <div class="form-field full">
+            <label>Reference URL (GitHub, Guide, or Spec Sheet — Optional)</label>
+            <input class="input" type="text" name="resource_url" placeholder="https://github.com/... or github.com/..." />
+          </div>
+          <div class="form-field full" style="flex-direction:row;justify-content:flex-end;gap:10px;">
+            <button type="button" class="btn btn-secondary" id="cancel-pub-plb">Cancel</button>
+            <button type="submit" class="btn btn-primary">Publish Playbook</button>
+          </div>
+        </form>
+      `,
+      onMount(root) {
+        const resolver = mountIdentityResolver(root.querySelector("#publish-plb-identity-slot"), user, {
+          mode: "alumni",
+          stepLabel: "Step 1 — Map Alumni Profile (AVT-ALM-YYYY-XXX, USN, or Email)",
+        });
+        root.querySelector("#cancel-pub-plb").addEventListener("click", closeModal);
+        root.querySelector("#publish-playbook-form").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          if (!(await resolver.ensureResolved())) return;
+          const fd = new FormData(e.target);
+          try {
+            const res = await global.AvartanAPI.createAlumniPlaybook({
+              alumni_identifier: resolver.getIdentifier(),
+              club_slug: fd.get("club_slug"),
+              category: fd.get("category"),
+              title: fd.get("title"),
+              summary: fd.get("summary"),
+              key_takeaways: fd.get("key_takeaways"),
+              resource_url: fd.get("resource_url") || "",
+            });
+            showToast(res.message || "Aerospace playbook published.", "success");
+            closeModal();
+            if (onSuccess) onSuccess(res);
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      },
+    });
+  }
+
   global.AvartanUI = {
     esc,
+    accessibleClubAccent,
     showToast,
     openModal,
     closeModal,
@@ -4908,5 +5270,9 @@
     openEditAlumniProfileModal,
     openAskQaQuestionModal,
     openAnswerQaModal,
+    openPostChallengeModal,
+    openSubmitChallengeModal,
+    openReviewSubmissionModal,
+    openPublishPlaybookModal,
   };
 })(window);

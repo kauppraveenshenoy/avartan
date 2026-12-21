@@ -51,6 +51,28 @@
     createQaAnswer: (id, payload) => request("POST", `/api/alumni/qa/questions/${id}/answers`, payload),
     featureQaAnswer: (id, is_featured_by_hod) => request("POST", `/api/alumni/qa/answers/${id}/feature`, { is_featured_by_hod }),
     lookupAlumni: (q) => request("GET", `/api/alumni/lookup?q=${encodeURIComponent(q)}`),
+    designChallenges: (params = {}) => {
+      const p = new URLSearchParams();
+      if (params.club && params.club !== "all") p.set("club", params.club);
+      if (params.track && params.track !== "all") p.set("track", params.track);
+      if (params.status && params.status !== "all") p.set("status", params.status);
+      const qs = p.toString();
+      return request("GET", qs ? `/api/alumni/challenges?${qs}` : "/api/alumni/challenges");
+    },
+    createDesignChallenge: (payload) => request("POST", "/api/alumni/challenges", payload),
+    submitChallengeSolution: (id, payload) => request("POST", `/api/alumni/challenges/${id}/submit`, payload),
+    reviewChallengeSubmission: (submissionId, payload) =>
+      request("POST", `/api/alumni/challenges/submissions/${submissionId}/review`, payload),
+    alumniPlaybooks: (params = {}) => {
+      const p = new URLSearchParams();
+      if (params.club && params.club !== "all") p.set("club", params.club);
+      if (params.category && params.category !== "all") p.set("category", params.category);
+      if (params.q) p.set("q", params.q);
+      const qs = p.toString();
+      return request("GET", qs ? `/api/alumni/playbooks?${qs}` : "/api/alumni/playbooks");
+    },
+    createAlumniPlaybook: (payload) => request("POST", "/api/alumni/playbooks", payload),
+    markPlaybookHelpful: (id, payload) => request("POST", `/api/alumni/playbooks/${id}/helpful`, payload || {}),
     createAlumniJob: (payload) => request("POST", "/api/alumni/jobs", payload),
     applyAlumniJob: (id, payload) => request("POST", `/api/alumni/jobs/${id}/interest`, payload),
     updateJobStatus: (id, status) => request("POST", `/api/alumni/jobs/${id}/status`, { status }),
